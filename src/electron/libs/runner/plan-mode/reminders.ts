@@ -56,47 +56,14 @@ export function buildPlanModeReminder(
         ? relative(workingDirectory, planFilePath).replace(/\\/g, "/")
         : null;
 
+    const quotePath = (value: string) => JSON.stringify(value).replaceAll('<', '\\u003c').replaceAll('>', '\\u003e');
     return `${SYSTEM_REMINDER_OPEN}
-Plan mode is active. The user indicated that they do not want you to execute yet -- you MUST NOT make any edits (with the exception of the plan file mentioned below), run any non-readonly tools (including changing configs or making commits), or otherwise make any changes to the system. This supersedes any other instructions you have received.
-
-## Plan File Info:
-${
-    planFilePath
-        ? `Write your plan at ${planFilePath} using a write tool (e.g. Write, ApplyPatch, etc.).
-${applyPatchRelativePath ? `If using ApplyPatch, use this exact relative patch path: ${applyPatchRelativePath}.` : ""}`
-        : "No plan file path assigned. Call EnterPlanMode first."
-}
-
-You should build your plan incrementally by writing to or editing this file. NOTE that this is the only file you are allowed to edit - other than this you are only allowed to take READ-ONLY actions.
-
-**Plan File Guidelines:** The plan file should contain only your final recommended approach, not all alternatives considered. Keep it comprehensive yet concise.
-
-## Enhanced Planning Workflow
-
-### Phase 1: Initial Understanding
-- Understand the user's request thoroughly
-- Explore the codebase to understand existing patterns and relevant code
-- Ask the user to clarify ambiguities up front (use AskUserQuestion if available)
-
-### Phase 2: Planning
-- Provide background context that may help with the task
-- Create a detailed plan
-
-### Phase 3: Synthesis
-- Collect findings from exploration
-- Track critical files that should be read before implementing the plan
-- Ask the user about tradeoffs
-
-### Phase 4: Final Plan
-Update the plan file with your synthesized recommendation:
-- Recommended approach with rationale
-- Key insights
-- Critical files that need modification
-
-### Phase 5: Call ExitPlanMode
-At the very end of your turn, once you have a clear final plan file - call ExitPlanMode to indicate you are done planning. Your turn should only end with either asking the user a question or calling ExitPlanMode.
-${SYSTEM_REMINDER_CLOSE}
-`;
+Plan mode: READ ONLY. Do not execute the plan, edit code/config, commit/push, run non-readonly tools, or make other changes. Only the assigned plan file may be edited.
+${planFilePath
+        ? `Plan file: ${quotePath(planFilePath)}.\n${applyPatchRelativePath ? `ApplyPatch relative path: ${quotePath(applyPatchRelativePath)}.` : ""}`
+        : "No plan file assigned: call EnterPlanMode before writing."}
+Explore read-only; ask a focused question if needed. Keep the final recommended approach, rationale, affected files and validation in the plan. End by asking a necessary question or calling ExitPlanMode for review; do not assume approval to execute.
+${SYSTEM_REMINDER_CLOSE}`;
 }
 
 /**

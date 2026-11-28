@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
+import { formatMemoryNotice, UNAVAILABLE_MEMORY_NOTICE } from '../dist-electron/services/memfs/memory-notice.js';
 import { DesktopSdkSession } from '../dist-electron/libs/runner/sdk/session.js';
 import { DesktopNativeControls } from '../dist-electron/libs/runner/sdk/native-controls.js';
 import { SdkToolScheduler } from '../dist-electron/libs/runner/sdk/tool-scheduler.js';
@@ -153,7 +154,7 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
           conversation,
         });
       else if (m.type === 'runtime_start') {
-        alias = m.external_tools?.[0]?.tools?.[0]?.name;
+        alias = options.aliasContains ? m.external_tools?.[0]?.tools?.find(t=>t.name.includes(options.aliasContains))?.name : m.external_tools?.[0]?.tools?.[0]?.name;
         reply({
           type: 'runtime_start_response',
           request_id: m.request_id,
@@ -194,7 +195,7 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
             request_id: 'rpc-' + i,
             tool_call_id: 'repeat-id',
             tool_name: alias,
-            input: { target },
+            input: options.toolInput?options.toolInput(target):{ target },
           });
       } else if (m.type === 'external_tool_call_response') {
         responses.push(m);
@@ -274,6 +275,34 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
     },
   };
 }
+test('actual SDK input keeps the original user text and compact scoped memory without sync or repository dumps',async()=>{
+ const f=await fixture();let syncs=0;const snapshot={agentId:A,state:'cached',sharedDiscovery:'verified',memoryDir:'/private-fixture/primary',sampledAt:'2026-11-28T00:00:00Z',repositories:[{name:'private-fixture-repo',path:'/private-fixture/repo',state:'cached',isPrimary:true,readOnly:false,revision:'a'.repeat(40)}]};
+ const memory={notice:()=>formatMemoryNotice(snapshot),snapshot:async()=>snapshot,sync:async()=>{syncs++;throw Error('No automatic sync permitted');},withRead:async()=>{throw Error('No reads needed');}};
+ const s=f.make({memoryDisabled:false},{createMemory:()=>memory});
+ try{const question='Keep my exact question, including <agent_memory> as quoted data.';await s.send(question);await collect(s);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(input);const raw=JSON.stringify(input.payload.messages);assert.ok(raw.includes(question));assert.ok(raw.includes('Local memory: cached'));assert.ok(!raw.includes('private-fixture'));assert.ok(!raw.includes('a'.repeat(40)));assert.equal(syncs,0);assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}
+});
+test('inherited memory access is preserved and fallback does not incorrectly call it unavailable',async()=>{const f=await fixture();const access={snapshot:async()=>({agentId:A,state:'cached',memoryDir:null,repositories:[],sharedDiscovery:'verified',sampledAt:'fixture'}),refresh:async()=>{throw Error('No refresh needed');}};const s=f.make({memoryDisabled:false,inheritedContext:{signal:new AbortController().signal,runtimeEnv:{},agentMemory:access}},{createMemory:()=>assert.fail('Use inherited scoped access')});try{await s.send('Keep inherited memory access.');await collect(s);assert.equal(s.memoryAccess,access);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(JSON.stringify(input.payload.messages).includes('Local memory status not reported'));assert.ok(!JSON.stringify(input.payload.messages).includes('Local memory unavailable'));assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}});
+test('memory preparation failure still submits one input with a bounded safe fallback',async()=>{const f=await fixture(),s=f.make({memoryDisabled:false},{createMemory:()=>{throw Error('fixture memory unavailable');}});try{await s.send('Continue without local memory.');await collect(s);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(JSON.stringify(input.payload.messages).includes(UNAVAILABLE_MEMORY_NOTICE));assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}});
+test('progressive SDK invocation uses actual target approval, updated args, receipt deduplication and runtime attribution',async()=>{
+ for(const update of [false,true]){
+ const effects=[];const name='DesktopProgressiveFixture';const unregister=registerClientTool({name,description:'Synthetic progressive target',parameters:{type:'object',properties:{target:{type:'string'}},required:['target'],additionalProperties:false},run:async(args,ctx)=>{effects.push({args,agentId:ctx.agentId,callId:ctx.toolCallId});return{output:'Fixture only'};}});
+ const f=await fixture(true,false,'end_turn',{aliasContains:'DesktopCallTool',toolInput:target=>({args:{target},toolName:name})});const approvals=[];const s=f.make({tools:undefined,canUseTool:async(tool,args)=>{approvals.push({tool,args});return update?{behavior:'allow',updatedInput:{target:'human-updated'}}:{behavior:'allow'};}});
+ try{await s.send('Synthetic gateway test; no real operations.');await collect(s);assert.equal(effects.length,1);assert.deepEqual(effects[0].args,{target:update?'human-updated':'fixture'});assert.equal(effects[0].agentId,A);assert.equal(effects[0].callId,'repeat-id');assert.equal(approvals.length,1);assert.equal(approvals[0].tool,name);const start=f.frames.find(m=>m.type==='runtime_start');const names=start.external_tools.flatMap(g=>g.tools.map(t=>t.name));assert.ok(names.some(n=>n.includes('DesktopCallTool')));assert.ok(!names.some(n=>n.includes(name)));assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();unregister();}
+ }
+});
+test('deferred AskUserQuestion still gets a fresh human decision and its answers under Full Access',async()=>{let prompts=0;const args={questions:[{question:'Synthetic choice?',header:'Fixture',options:[{label:'A',description:'First fixture'},{label:'B',description:'Second fixture'}]}]};const f=await fixture(true,false,'end_turn',{aliasContains:'DesktopCallTool',toolInput:()=>({toolName:'AskUserQuestion',args})});const grants={pendingPermissions:new Map(),permissionGrants:{allowAll:true,allowedTools:new Set(['DesktopCallTool','AskUserQuestion'])}};const policy=createCanUseToolHandler(grants,(id,name)=>{prompts++;assert.equal(name,'AskUserQuestion');const request=grants.pendingPermissions.get(id);assert.deepEqual(request.input,args);request.resolve({behavior:'allow',updatedInput:{...request.input,answers:{'Synthetic choice?':'A'}}});},'unrestricted');const s=f.make({tools:undefined,canUseTool:policy});try{await s.send('Synthetic question permission test; no real user interaction.');await collect(s);assert.equal(prompts,1);assert.ok(JSON.stringify(f.responses).includes('User has answered'));assert.equal(grants.pendingPermissions.size,0);}finally{await s.abort().catch(()=>undefined);await f.close();}});
+test('deferred AgentMemory status retains the scoped access without implicit sync',async()=>{let syncs=0;const snapshot={agentId:A,state:'cached',memoryDir:null,repositories:[],sharedDiscovery:'verified',sampledAt:'fixture'};const access={snapshot:async()=>snapshot,refresh:async()=>{syncs++;throw Error('No sync authorized');}};const f=await fixture(true,false,'end_turn',{aliasContains:'DesktopCallTool',toolInput:()=>({toolName:'AgentMemory',args:{action:'status'}})});const s=f.make({tools:undefined,inheritedContext:{signal:new AbortController().signal,runtimeEnv:{},agentMemory:access}});try{await s.send('Synthetic scoped memory-status test only.');await collect(s);assert.equal(syncs,0);assert.ok(JSON.stringify(f.responses).includes(A));assert.ok(JSON.stringify(f.responses).includes('cached'));}finally{await s.abort().catch(()=>undefined);await f.close();}});
+test('progressive discovery uses the owned SDK turn without dispatching discovered tools',async()=>{const f=await fixture(true,false,'end_turn',{aliasContains:'DesktopListTools',toolInput:()=>({query:'Write',limit:1})}),s=f.make({tools:undefined});try{await s.send('Metadata-only discovery fixture.');await collect(s);assert.equal(f.responses.length,2);const raw=JSON.stringify(f.responses);assert.ok(raw.includes('executionAuthorized'));assert.ok(raw.includes('file_path'));assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}});
+test('progressive execution is blocked if the target schema changes while permission is pending',async()=>{let effects=0;const name='DesktopSchemaChangeFixture',def={name,description:'Synthetic changing definition',parameters:{type:'object',properties:{target:{type:'string'}},required:['target']},run:async()=>{effects++;return{output:'Must not run'};}};const unregister=registerClientTool(def);const f=await fixture(true,false,'end_turn',{aliasContains:'DesktopCallTool',toolInput:target=>({toolName:name,args:{target}})});const s=f.make({tools:undefined,canUseTool:async()=>{def.parameters.properties.target.type='number';return{behavior:'allow'};}});try{await s.send('Synthetic schema-change negative test.');await collect(s);assert.equal(effects,0);assert.ok(JSON.stringify(f.responses).includes('DESKTOP_TOOL_CHANGED'));}finally{await s.abort().catch(()=>undefined);await f.close();unregister();}});
+test('progressive calls cannot bypass plan mode or use a generic invocation grant for a real write',async()=>{
+ const f=await fixture(true,false,'end_turn',{aliasContains:'DesktopCallTool',toolInput:()=>({toolName:'Write',args:{file_path:'/fixture/not-the-plan.ts',content:'Must never be written'}})});let prompts=0;const s=f.make({tools:undefined,canUseTool:async()=>{prompts++;return{behavior:'allow'};}});
+ try{await s.initialize();s.planMode.setMode('plan');await s.send('Read-only negative gateway fixture.');await collect(s);assert.equal(prompts,0);assert.equal(f.responses.length,2);assert.ok(f.responses.every(r=>r.result?.is_error===true||r.result?.isError===true||JSON.stringify(r).includes('denied')||JSON.stringify(r).includes('DENIED')));}finally{await s.abort().catch(()=>undefined);await f.close();}
+});
+test('progressive protected fixture retains a fresh exact human approval even under Full Access',async()=>{
+ let effects=0,prompts=0;const unregister=registerClientTool({name:'OdooAttachPdf',description:'Synthetic protected test; no ERP adapter',parameters:{type:'object',properties:{target:{type:'string'}},required:['target']},run:async(args,ctx)=>{assert.equal(consumeAttachmentApproval(ctx.attachmentApproval,args),true);assert.equal(consumeAttachmentApproval(ctx.attachmentApproval,args),false);effects++;return{output:'Synthetic fixture; no ERP write'};}});
+ const f=await fixture(true,false,'end_turn',{aliasContains:'DesktopCallTool',toolInput:target=>({toolName:'OdooAttachPdf',args:{target}})});const grants={pendingPermissions:new Map(),permissionGrants:{allowAll:true,allowedTools:new Set(['DesktopCallTool','OdooAttachPdf'])}};const policy=createCanUseToolHandler(grants,(id,name)=>{prompts++;assert.equal(name,'OdooAttachPdf');grants.pendingPermissions.get(id).resolve({behavior:'allow'});},'unrestricted');const s=f.make({tools:undefined,canUseTool:policy});
+ try{await s.send('Synthetic protected gateway test only.');await collect(s);assert.equal(prompts,1);assert.equal(effects,1);assert.equal(grants.pendingPermissions.size,0);}finally{await s.abort().catch(()=>undefined);await f.close();unregister();}
+});
 const deferred = () => {
   let resolve;
   const promise = new Promise((yes) => { resolve = yes; });

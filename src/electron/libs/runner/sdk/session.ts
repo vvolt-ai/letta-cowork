@@ -1,3 +1,5 @@
+import {DesktopToolCatalog,DESKTOP_DISCOVER,DESKTOP_INVOKE,type DesktopOperation} from './tool-catalog.js';
+import { UNAVAILABLE_MEMORY_NOTICE } from '../../../services/memfs/memory-notice.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import {
@@ -58,6 +60,8 @@ export interface DesktopSdkSessionOptions {
   scope?: DesktopSdkScope;
   inheritedContext?: ToolRunContext;
   tools?: readonly string[];
+  /** Default on for broad catalogs; thin allowlists remain direct. */
+  progressiveTools?: boolean;
   maxTurns?: number;
   timing?:StartupTiming;
 }
@@ -177,6 +181,7 @@ export class DesktopSdkSession {
   private readonly reminderState = createReminderState();
   private readonly aliasPrefix = 'cowork_' + randomUUID().replace(/-/g, '').slice(0, 10) + '_';
   private readonly aliases = new Map<string, string>();
+  private toolCatalog?: DesktopToolCatalog;
   private readonly permissions = new Map<
     string,
     { identity: string; decision: CanUseToolResponse }
@@ -370,9 +375,8 @@ export class DesktopSdkSession {
     // canonical ownership validation. Normal chat does not refresh local Git.
     await Promise.all([this.prepareMemory(),this.prepareRuntimeEnv()]);
     this.checkOpen();
-    const definitions = getClientToolsForWire().filter(
-      (tool) => !this.options.tools || this.options.tools.includes(tool.name),
-    );
+    this.toolCatalog=new DesktopToolCatalog(this.enabledDefinitions(),this.options.progressiveTools!==false);
+    const definitions = this.toolCatalog.bootstrap();
     const tools: AnyAgentTool[] = definitions.map((tool, index) => {
       const alias =
         this.aliasPrefix + tool.name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 38) + '_' + index;
@@ -431,15 +435,19 @@ export class DesktopSdkSession {
             behavior: 'deny',
             message: 'Only registered, correlated Cowork tools are available.',
           };
-        const decision = await this.permission(name, input);
-        this.permissions.set(context.toolCallId, {
-          identity:
-            alias +
-            ':' +
-            json(decision.behavior === 'allow' ? (decision.updatedInput ?? input) : input),
-          decision,
-        });
-        return decision;
+        try{
+          const operation=this.resolveTool(alias,input);
+          const decision=await this.permission(operation.name,operation.args);
+          let wireInput=input;
+          if(decision.behavior==='allow'){
+            const args=decision.updatedInput??operation.args;
+            if(operation.kind==='discovery')this.toolCatalog!.resolve(DESKTOP_DISCOVER,args,this.enabledDefinitions());
+            else if(name===DESKTOP_INVOKE)this.toolCatalog!.validate(operation.name,args,this.enabledDefinitions());
+            if(decision.updatedInput!==undefined)wireInput=name===DESKTOP_INVOKE?{toolName:operation.name,args}:args;
+          }
+          this.permissions.set(context.toolCallId,{identity:alias+':'+json(decision.behavior==='allow'?wireInput:input),decision});
+          return decision.behavior==='allow'&&decision.updatedInput?{...decision,updatedInput:wireInput as Record<string,unknown>}:decision;
+        }catch(error){return {behavior:'deny',message:this.safe(error instanceof Error?error.message:'Desktop tool target unavailable.')};}
       },
     });
     const ready = await this.timing.measure('native_ready',()=>this.native!.ready());
@@ -453,6 +461,11 @@ export class DesktopSdkSession {
       sessionId: this._conversationId!,
       model: this.model,
     };
+  }
+  private enabledDefinitions(){return getClientToolsForWire().filter(tool=>!this.options.tools||this.options.tools.includes(tool.name));}
+  private resolveTool(alias:string,input:unknown):DesktopOperation{
+    const name=this.aliases.get(alias);if(!name||!this.toolCatalog)throw Error('Unregistered desktop tool.');
+    return this.toolCatalog.resolve(name,input,this.enabledDefinitions());
   }
   private permission(name: string, input: unknown): Promise<CanUseToolResponse> {
     const operation = this.requestPermission(name, input);
@@ -509,18 +522,24 @@ export class DesktopSdkSession {
         this.controls.assertExclusive();
         if (!this.controls.ownedRuns.size) throw Error('SDK_TOOL_HAS_NO_OWNED_RUN');
         if (signal?.aborted) throw Error('Tool cancelled.');
-        const name = this.aliases.get(alias);
-        if (!name) throw Error('Unregistered tool.');
+        const operation=this.resolveTool(alias,input),name=operation.name;
         const cached = this.permissions.get(id);
         if (cached && cached.identity !== identity) throw Error('Approval input identity changed.');
-        const decision = cached?.decision ?? (await this.permission(name, input));
+        const decision = cached?.decision ?? (await this.permission(name, operation.args));
         this.checkOpen();
         if (decision.behavior !== 'allow')
           return {
             content: [{ type: 'text' as const, text: decision.message ?? 'Tool denied.' }],
             isError: true,
           };
-        const args = decision.updatedInput ?? (input as Record<string, unknown>);
+        const args = decision.updatedInput ?? operation.args;
+        if(operation.kind==='discovery'){
+          this.toolCatalog!.resolve(DESKTOP_DISCOVER,args,this.enabledDefinitions());
+          this.checkOpen();signal?.throwIfAborted();
+          if(this.proof||this.controls.hasTerminalProof())throw Error('SDK_TOOL_AFTER_TERMINAL_DENIED');
+          return {content:[{type:'text' as const,text:this.toolCatalog!.discovery(args,this.enabledDefinitions())}],isError:false};
+        }
+        if(this.aliases.get(alias)===DESKTOP_INVOKE)this.toolCatalog!.validate(name,args,this.enabledDefinitions());
         const executionSignal = signal
           ? AbortSignal.any([this.ctrl.signal, signal])
           : this.ctrl.signal;
@@ -554,6 +573,7 @@ export class DesktopSdkSession {
             throw Error('SDK_TOOL_AFTER_TERMINAL_DENIED');
           const plan = this.planMode.checkPermission(name, args);
           if (plan.decision === 'deny') throw Error(plan.reason ?? 'Plan mode denied this tool.');
+          if(this.aliases.get(alias)===DESKTOP_INVOKE)this.toolCatalog!.validate(name,args,this.enabledDefinitions());
           return runClientTool(name, args, context);
         });
         return {
@@ -631,6 +651,7 @@ export class DesktopSdkSession {
           runtimeEnv: request.agentId === this._agentId ? this.runtimeEnv : undefined,
         },
         tools: delegatedToolNames(getClientToolsForWire().map(tool=>tool.name),this.options.tools),
+        progressiveTools: this.options.progressiveTools,
         maxTurns: 25,
       },
       this.dependencies,
@@ -677,7 +698,7 @@ export class DesktopSdkSession {
       this.checkOpen();
       const memoryNotice =
         this.memory?.notice() ??
-        'Automatic local/shared Git-memory refresh is off for chat turns. Existing server-side prompt memory is separate. Use AgentMemory sync explicitly before relying on a local checkout; no files were deleted.';
+        UNAVAILABLE_MEMORY_NOTICE;
       const context = [
         memoryNotice,
         buildTurnReminders({
@@ -777,7 +798,7 @@ export class DesktopSdkSession {
       const value = {...message,clientRunId:this.controls!.messageId,turnSeq:1} as SDKMessage & {clientRunId:string;turnSeq:number};
       if (value.type === 'queue_update') this.controls!.observeQueue(value.queue);
       if (value.type === 'assistant' && value.content?.trim()) this.timing.markOnce('first_assistant_text');
-      if (value.type === 'tool_call') { this.timing.markOnce('first_tool_call'); value.toolName=this.aliases.get(value.toolName) ?? value.toolName; }
+      if (value.type === 'tool_call') { this.timing.markOnce('first_tool_call'); const alias=value.toolName;value.toolName=this.aliases.get(alias) ?? alias;try{if(value.toolName===DESKTOP_INVOKE){const operation=this.resolveTool(alias,(value as unknown as {toolInput?:unknown;input?:unknown}).toolInput??(value as unknown as {input?:unknown}).input);value.toolName=operation.name;if('toolInput' in value)(value as unknown as {toolInput:unknown}).toolInput=operation.args;else if('input' in value)(value as unknown as {input:unknown}).input=operation.args;}}catch{/* Invalid targets stay visible as rejected gateway calls. */} }
       for (const key of ['content','result','error','errorDetail','message'] as const) if (key in value && typeof (value as unknown as Record<string,unknown>)[key] === 'string') (value as unknown as Record<string,unknown>)[key]=this.safe((value as unknown as Record<string,string>)[key]);
       if (value.type === 'result') {
         this.controls!.validateSdkResult(value);

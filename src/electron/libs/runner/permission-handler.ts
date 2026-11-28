@@ -8,6 +8,7 @@ import type { CanUseToolResponse } from '@letta-ai/letta-agent-sdk';
 
 export type SendPermissionRequest = (toolUseId: string, toolName: string, input: unknown) => void;
 const READ_ONLY_TOOLS = new Set([
+  'DesktopListTools',
   'Read',
   'FileManagerHealth',
   'ReadLSP',

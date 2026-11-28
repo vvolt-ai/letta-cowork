@@ -1,3 +1,4 @@
+import { formatMemoryNotice } from './memory-notice.js';
 import { promises as fs } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -736,16 +737,7 @@ export function createScopedMemory(options: ScopedMemoryOptions) {
         : { AGENT_ID: o.agentId, LETTA_AGENT_ID: o.agentId };
     },
     notice(): string {
-      const s = status();
-      return `<agent_memory>\nAgent: ${s.agentId}; state=${s.state}; shared discovery=${s.sharedDiscovery}\nMEMORY_DIR: ${s.memoryDir ?? 'unavailable'}\n${s.repositories
-        .slice(0, 20)
-        .map(
-          (r) =>
-            `${r.name}: ${r.state}; ${r.path ?? 'unavailable'}; revision=${r.revision ?? 'unverified'}; ${r.readOnly ? 'read-only transport' : 'own memory'}`,
-        )
-        .join(
-          '\n',
-        )}\nAutomatic local Git refresh is off on normal chat turns. Use AgentMemory sync explicitly to prepare/refresh local files; existing files are preserved and server-side prompt memory is separate. Use AgentMemory status/list/read/search/sync. To publish already committed own-primary memory on a supported writable transport, use action=push with confirm=true and exact expectedRevision from status; no credentials in shell commands. Shared repositories cannot be pushed through this tool; read-only Vera transport stays read-only. File tools need literal absolute paths. Cached/dirty/error states are not current. A local pull does not prove compiled blocks were reloaded. No automatic commit, push, reset or tag changes.\n</agent_memory>`;
+      return formatMemoryNotice(status());
     },
   };
 }
