@@ -31,12 +31,12 @@ Offline current built-in registry, no real tool handlers/model/provider requests
 | Component | Before | After |
 |---|---:|---:|
 | Initial exposed definitions | 83 | 4 |
-| Serialized definition bytes | 49,416 | 3,550 |
-| Reduction | | **92.82%** |
+| Serialized definition bytes (current descriptions) | 47,884 | 1,766 |
+| Reduction versus current full catalog | | **96.31%** |
 | Focused Write discovery response | | 546 bytes |
-| Bootstrap plus that discovery response | 49,416 | 4,096 (**91.71% smaller**) |
+| Bootstrap plus that discovery response | 47,884 | 2,312 (**95.17% smaller**) |
 
-The earlier 14-tool intermediate bootstrap was 10,211 bytes; the four-gateway version is another 65.23% smaller. SDK regressions specifically cover deferred AskUserQuestion human answers under Full Access and deferred scoped AgentMemory status without implicit sync.
+The earlier 14-tool intermediate bootstrap was 10,211 bytes. Its initial four-gateway replacement was 3,550 bytes; shorter descriptions reduce that further to 1,766 bytes (50.25% smaller). Only description text/fields changed in this last step: a regression fingerprints all names and non-description schema structure against the pre-edit value. Verbose redundant parameter descriptions were removed, while types, enums, limits, required fields, handlers and execution checks remain unchanged. The measured description-free schema/name floor is 1,164 bytes; deleting all useful descriptions still would not remove that necessary structure. SDK regressions specifically cover deferred AskUserQuestion human answers under Full Access and deferred scoped AgentMemory status without implicit sync.
 
 The raw serialized desktop-definition payload is measured, not full SDK wire framing, model tokens or the entire prompt. Extensions and enabled-tool restrictions change these numbers. Agent memory, history, user data and SDK-generated context remain separate costs.
 

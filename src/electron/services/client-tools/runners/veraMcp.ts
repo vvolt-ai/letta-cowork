@@ -78,33 +78,28 @@ function namespacedFetchOutput(output: string): string {
 const veraMcpListTools: ClientToolDefinition = {
   name: "VeraMcpListTools",
   description:
-    "Discover Vera native, governed graph and configured-connector tools under the signed-in user. Default: all catalogs with coverage diagnostics. Use area=remote for native remote computers, area=email/channels/schedules/knowledge/identity/native/graph, or area=configured_connectors with serverSlug for connectors. Listed tools are not resource access grants; ACLs, agent policy, sharing, confirmation and offline-machine checks still apply. No match is not an access denial. Use exact returned toolName/schema; never infer prod/stage or switch identity after a denial.",
+    "Discover Vera tools by area/query; page with nextOffset. Use exact returned slugs/names/schemas. Listing grants no access; no match is not denial.",
   parameters: {
     type: "object",
     properties: {
-      area:{type:'string',enum:['all','native','configured_connectors','remote','channels','email','schedules','knowledge','graph','identity'],description:'Catalog/capability area. Defaults to all, or configured_connectors for an explicit non-native serverSlug.'},
+      area:{type:'string',enum:['all','native','configured_connectors','remote','channels','email','schedules','knowledge','graph','identity']},
       serverSlug: {
         type: "string",
-        description: "Exact configured connector slug, or vera_native/vera_graph. Omit to discover catalogs; area=configured_connectors lists only connectors.",
       },
       query: {
         type: "string",
-        description: "Optional server-owned tool search; native or namespaced search input is supported. Does not rewrite invocation names.",
       },
       searchAllConnectors: {
         type: "boolean",
-        description: "Search tools across authorized visible connectors. Empty args still lists connectors.",
       },
       offset: {
         type: "integer",
         minimum: 0,
-        description: "Pagination offset from nextOffset, using the same search input.",
       },
       limit: {
         type: "integer",
         minimum: 1,
         maximum: 50,
-        description: "Maximum tool definitions to return. Defaults to 20.",
       },
     },
     additionalProperties: false,
@@ -144,17 +139,15 @@ const veraMcpListTools: ClientToolDefinition = {
 const veraMcpCallTool: ClientToolDefinition = {
   name: "VeraMcpCallTool",
   description:
-    "Invoke an exact tool returned by VeraMcpListTools under the signed-in user. Native vera_* tools use /mcp; native neo4j_* use governed /neo4j-mcp; configured tools retain exact connector__tool names. No arbitrary endpoint/identity fallback. Existing server ACL, sharing, agent policy and confirmations remain enforced. Never retry an uncertain send/write; inspect its original receipt.",
+    "Invoke an exact discovered Vera tool. ACLs/confirmations apply. No endpoint/identity fallback or uncertain-write retry.",
   parameters: {
     type: "object",
     properties: {
       toolName: {
         type: "string",
-        description: "Exact Vera MCP namespaced tool name, for example '<server_slug>__<tool_name>'.",
       },
       args: {
         type: "object",
-        description: "JSON arguments matching the parameters schema returned by VeraMcpListTools.",
         additionalProperties: true,
       },
     },

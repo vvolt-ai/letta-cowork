@@ -16,7 +16,7 @@ export function desktopGatewayDefinitions(): ClientToolWireDef[] {
     {
       name: DESKTOP_DISCOVER,
       description:
-        'Other desktop tools are loaded on demand. Search enabled names/descriptions. A focused query returns exact schemas; an empty query returns summaries unless includeSchemas=true. Paginate with nextOffset; inspect schemaUnavailable. Discovery grants no execution permission.',
+        'Discover enabled desktop tools. Query for schemas; empty query lists summaries. Follow nextOffset; check schemaUnavailable. Not approval.',
       parameters: {
         type: 'object',
         properties: {
@@ -31,7 +31,7 @@ export function desktopGatewayDefinitions(): ClientToolWireDef[] {
     {
       name: DESKTOP_INVOKE,
       description:
-        'Invoke one exact enabled desktop tool using its discovered schema. The actual tool is validated, approved, scheduled and audited by the normal desktop pipeline. No arbitrary shell/ERP/remote fallback or approval bypass. Do not retry uncertain writes.',
+        'Invoke a discovered desktop tool with args. Target validation/approval applies. No shell/ERP/remote bypass or uncertain-write retry.',
       parameters: {
         type: 'object',
         properties: {
