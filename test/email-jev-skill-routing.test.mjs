@@ -22,7 +22,11 @@ test('routing clarification preserves instruction hierarchy and write safety', (
 });
 
 test('JEV complete-setup contract remains intact after the routing fix', () => {
-  assert.match(skill, /version: "1\.2\.1"/);
+  assert.match(skill, /version: "1\.2\.2"/);
+  assert.match(skill, /each Run prompt <=8192 characters/);
+  assert.match(skill, /each JEV question instruction <=4096/);
+  assert.match(skill, /each criterion <=2048/);
+  assert.match(skill, /JEV_CONFIG_VALIDATION_FAILED/);
   assert.match(skill, /^name: email-automation-with-jev-webhooks$/m);
   assert.match(skill, /Mandatory complete-setup checklist/);
   const examples = [...skill.matchAll(/```json\s*([\s\S]*?)```/g)].map(match => JSON.parse(match[1]));
