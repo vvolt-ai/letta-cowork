@@ -1,7 +1,7 @@
 ---
 name: cowork-mcp
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 description: Discovers and invokes authorized configured MCP tools through Vera. Use for namespaced connector tools, Odoo/ERP routing, current tool schemas, stale connector names and scoped discovery; never uses retired Odoo REST adapters or direct ERP credentials.
 ---
 
@@ -13,7 +13,8 @@ Use the current runtime's Vera discovery/invocation tools. The active Vera mod's
 
 - **Cowork desktop:** `VeraMcpListTools` with no arguments lists visible connectors. Select the intended connector/account and pass its exact `serverSlug`, optionally `query` and `limit`, to inspect enabled schemas. Invoke with `VeraMcpCallTool`.
 - **Letta Code Vera mod:** `vera_mcp_list_tools` with `area:"configured_connectors"`, a narrow query and `includeSchemas:true`; invoke with `vera_mcp_call_tool`.
-- **Server/channel/web:** use that session's exposed scoped discovery/call gateway. Native `McpFetchTools` can list connectors or search their schemas; `McpInvokeTool` takes the selected serverSlug plus the returned nativeName in its toolName field. Do not copy mod-only fields into another runtime's schema.
+- **Public Discord/other public-channel profile:** use only the exposed `PublicMcpListTools` and `PublicMcpCallTool`. When the trusted runtime supplies a `<cowork-mcp scope="public-channel">` block, that restricted variant is already loaded for this turn; do not require a second Skill/list_skills call, global installation or member login merely to repeat those instructions. Discover an explicitly shared tool, inspect its exact schema, then invoke the user's authorized read through the matching public gateway. Inspect the result before claiming search/read success. The supplied variant is not the complete member/global filesystem skill and does not grant private identity, files, repositories, mailboxes, ERP/business writes, automation edits or remote access. Preserve every public-sharing/argument/credential check. If the guide/gateway is absent, identify that runtime wiring limitation; do not bypass a higher-priority instruction, permission denial or missing sharing, and do not default to moving the user into another account/session.
+- **Server/channel/web with member-scoped tools:** use that session's exposed scoped discovery/call gateway. Native `McpFetchTools` can list connectors or search their schemas; `McpInvokeTool` takes the selected serverSlug plus the returned nativeName in its toolName field. Do not copy mod-only fields into another runtime's schema.
 - An empty Letta-native MCP-server list does not establish that Vera has no connectors. Check actual Vera discovery. If it is not exposed, report that runtime limitation, not that an integration does not exist.
 
 When supported, `searchAllConnectors:true` searches only currently visible, enabled configured connectors. Do not combine it with an explicit serverSlug. On older schemas, list connectors and inspect the intended one instead of inventing a parameter. Keep native/email/remote/Neo4j areas separate from configured-connector searches.
