@@ -1,4 +1,4 @@
-# Complete email flow: authoring and acceptance
+# Complete email automation flow: authoring and acceptance
 
 Read when a user asks for email automation setup. Author and persist the flow; do not hand the user an empty form or a JSON-writing assignment. The examples below are starting designs, not universal company policy. Replace business criteria with the owner's actual purpose/background. Use exact discovered schemas and authorized resource IDs.
 

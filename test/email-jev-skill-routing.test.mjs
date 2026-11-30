@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const skill = readFileSync(new URL('../skills/creating-email-jev-webhooks/SKILL.md', import.meta.url), 'utf8');
+const skill = readFileSync(new URL('../skills/email-automation-with-jev-webhooks/SKILL.md', import.meta.url), 'utf8');
 
 test('JEV skill does not impose a namespace-only configured-MCP prerequisite on native automation tools', () => {
   assert.doesNotMatch(skill, /Load `cowork-mcp` before invoking namespaced tools/);
@@ -22,7 +22,8 @@ test('routing clarification preserves instruction hierarchy and write safety', (
 });
 
 test('JEV complete-setup contract remains intact after the routing fix', () => {
-  assert.match(skill, /version: "1\.1\.1"/);
+  assert.match(skill, /version: "1\.2\.0"/);
+  assert.match(skill, /^name: email-automation-with-jev-webhooks$/m);
   assert.match(skill, /Mandatory complete-setup checklist/);
   const examples = [...skill.matchAll(/```json\s*([\s\S]*?)```/g)].map(match => JSON.parse(match[1]));
   const flow = examples.find(example => example.jevConfig).jevConfig;
@@ -31,7 +32,7 @@ test('JEV complete-setup contract remains intact after the routing fix', () => {
   assert.equal(flow.decisionContext.kind, 'saved_user_background');
   assert.ok(flow.questions.route.instructions.length > 200);
   assert.ok(flow.routes.process.prompt.length > 300);
-  const blueprint = readFileSync(new URL('../skills/creating-email-jev-webhooks/references/complete-email-flow.md', import.meta.url), 'utf8');
+  const blueprint = readFileSync(new URL('../skills/email-automation-with-jev-webhooks/references/complete-email-flow.md', import.meta.url), 'utf8');
   assert.match(blueprint, /email\.recipient/);
   assert.match(blueprint, /complete expanded prompt/);
 });
