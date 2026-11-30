@@ -1,5 +1,9 @@
 # Dependency maintenance
 
+## Code-only runtime upgrade — 2026-11-30
+
+Exact Letta Code0.34.73 replaces0.34.63; SDK0.8.90, Electron and other direct pins are unchanged. Bun lock and native handshake/pool identity match the installed Code package. Full build,45 targeted runtime tests, broad Node suite448 pass/2 explicit skips and frozen Bun installation pass. No fresh audit count, all-UI-tests claim, app reload or release is inferred. See [current runtime pair and retained backend MemFS rollout gate](desktop-agent-sdk-runtime.md).
+
 ## Applied compatible updates — 2026-11-26
 
 Bun-owned package.json/bun.lock now include compatible updates: ws8.23.0 (direct pin/override aligned), Playwright1.65.1 (no browser installation), @types/node26.6.11, @types/react19.3.3, react-refresh lint plugin0.5.8, typescript-eslint8.74.0 and explicit Prettier3.10.1. Compatible fresh transitive resolution removed the reported Undici/brace-expansion/Hono high/low findings without forcing one major across their consumers. An interrupted partial lock needed re-resolution; final frozen Bun install passes without changes. No npm lock was introduced.

@@ -1,6 +1,14 @@
 # Desktop Agent SDK execution
 
-## Current pair — 2026-11-16 (local, not activated)
+## Current pair — 2026-11-30 (local, not activated)
+
+Exact Code **0.34.73** (upstream tag `70b7b2b594c372f92be07462c49a4a97a9b39324`) with unchanged SDK **0.8.90**. Published SDK peer range `>=0.34.60 <0.35.0` and Code Node engine requirements remain compatible with Electron45.3.0/embedded Node24.22.2. Package/Bun lock, strict handshake, lifecycle fixture and versioned shared-pool key are aligned. No global CLI update, running-app reload or release is implied.
+
+Validated: full desktop build,45 targeted runtime/lifecycle/shared-pool tests and broad Node suite448 pass/2 explicit skips; frozen Bun install passes unchanged; paired Vera build,210 targeted Jest tests and10 actual installed SDK/native fixtures. Synthetic/local fixture validation only, no live model or agent-memory operation. Upstream MemFS403 removal still lacks a dirty-worktree check at0.34.73, so the backend rollout gate below remains. Desktop native-memory-off policy is unchanged. Upstream Antigravity/ListAgents/WatchPR/model additions are not a claim that every optional feature has a Cowork UI integration.
+
+Source: [Code delta](https://github.com/letta-ai/letta-code/compare/v0.34.63...v0.34.73), reviewed tagged source and npm package metadata.
+
+## Historical pair — 2026-11-16 (validation at that date)
 
 Exact pins: SDK **0.8.90** (`088b1585d6d8065f80311214863e42bd87185031`) / Code **0.34.63** (`eadef1c6c3594d1bf81517efd4b68fce54644ad4`). Registry latest metadata, Git tags and SDK peer range `>=0.34.60 <0.35.0` were verified. Electron45.3.0 / embedded Node24.22.2 is unchanged and supported; no global CLI/Node/Electron installation. Package/Bun lock, strict handshake, lifecycle fixture and versioned shared-pool identity move together. The CLI's nested SDK0.8.38 is its own upstream dependency, not the desktop adapter's direct SDK pin.
 
@@ -42,7 +50,7 @@ Bundled email-processing1.3.2 matches the complete canonical VerivoltDev/Skills 
 
 ## Current architecture
 
-Electron main runs **Letta Agent SDK 0.8.90 with Letta Code 0.34.63**, using a pooled local native App Server's **API harness**. The main-owned pool persists hosts per trusted provider/account/connection and agent-scoped disabled-memory policy; conversations and later turns reuse them. See [local shared App Server design](desktop-shared-app-server.md). The SDK owns model turns, tool continuations, streaming and native retry policy. There is no custom REST/SSE model pump or legacy execution fallback.
+Electron main runs **Letta Agent SDK 0.8.90 with Letta Code 0.34.73**, using a pooled local native App Server's **API harness**. The main-owned pool persists hosts per trusted provider/account/connection and agent-scoped disabled-memory policy; conversations and later turns reuse them. See [local shared App Server design](desktop-shared-app-server.md). The SDK owns model turns, tool continuations, streaming and native retry policy. There is no custom REST/SSE model pump or legacy execution fallback.
 
 `libs/runner/session-manager.ts` selects the SDK adapter; `libs/runner/sdk/session.ts` supplies Cowork's UI/tool lifecycle and owns a per-turn SDK client plus shared-host lease. `services/letta-runtime/desktop-app-server-pool.ts` owns process lifetime, runtime admission and fences. Chat, continuation and existing background callers continue through `runLetta`. Task/Agent use a protected parent capability to create another SDK session; the delegated manager supplies policy, not another model loop.
 
