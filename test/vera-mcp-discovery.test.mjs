@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
+import {veraTransportFailure} from '../dist-electron/services/client-tools/runners/vera-tool-errors.js';
 const source=fs.readFileSync(new URL('../src/electron/services/client-tools/runners/veraMcp.ts',import.meta.url),'utf8');
-const transportModule={exports:{}};new Function('module','exports',ts.transpileModule(fs.readFileSync(new URL('../src/electron/services/client-tools/runners/vera-tool-errors.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(transportModule,transportModule.exports);
+const transportModule={exports:{veraTransportFailure}};
 function load(client){const module={exports:{}};const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;new Function('require','module','exports',js)(id=>{if(id.includes('vera-tool-errors'))return transportModule.exports;assert.ok(id.includes('api/index.js'));return {getVeraCoworkApiClient:()=>client};},module,module.exports);return module.exports.veraMcpTools;}
 test('desktop preserves structured unavailable-connector errors and suggestions',async()=>{
  const payload={code:'CONNECTOR_NOT_AVAILABLE',suggestedTools:[{toolName:'stage__odoo_search',name:'stage__odoo_search',serverSlug:'stage'}],selectionRequired:true,executed:false};let input;

@@ -1,5 +1,7 @@
 # Authenticated Vera tool access in Cowork
 
+Tool failures follow the [actual error-reason contract](./tool-error-details.md): sanitized underlying messages, exact known status and explicit scope/unavailable markers.
+
 Cowork's fixed `VeraMcpListTools`/`VeraMcpCallTool` bridge covers three distinct catalogs under the selected signed-in Vera user/server:
 
 - **native**: stateless JSON-RPC `/mcp` (remote environments/machines, channels, email, schedules, identity and knowledge);

@@ -1,3 +1,4 @@
+import { toolErrorDetails } from '../tool-error-details.js';
 /** Errors reaching this catch are Vera API/transport failures, not provider tool results.
  * Provider diagnostics returned as result.output remain unchanged by the relay. */
 export function veraTransportFailure(error: unknown, phase: 'discovery' | 'invocation') {
@@ -13,7 +14,13 @@ export function veraTransportFailure(error: unknown, phase: 'discovery' | 'invoc
   else if (name === 'AbortError') { errorCode = 'VERA_TRANSPORT_CANCELLED'; message = 'The transport was cancelled. This is not proof that server-side work stopped or was undone.'; }
   else if (name === 'TimeoutError' || [408, 504].includes(httpStatus ?? 0)) { errorCode = 'VERA_TRANSPORT_TIMEOUT'; message = 'The Vera request timed out. Check original status before repeating any operation.'; }
   else { errorCode = 'VERA_TRANSPORT_UNAVAILABLE'; message = 'The Vera API or connection could not return a verified result. Check this server/runtime rather than reinstalling or changing identities blindly.'; }
+  const restricted = httpStatus === 401 || httpStatus === 403;
+  const rawMessage=(error as {message?:unknown})?.message;
+  const structuredHttp=!httpStatus||(typeof rawMessage==='string'&&/^API error:\s*\d{3}\s*-/i.test(rawMessage));
+  const details = restricted || !structuredHttp ? undefined : toolErrorDetails(error);
   return {
+    errorDetailsStatus: details ? 'provided' : restricted ? 'redacted_for_scope' : 'unsafe_or_not_supplied',
+    ...(details ? {errorDetails:details} : {errorDetailsReason:restricted?'Authentication/access response details are restricted; the actual HTTP status is retained.':'The failing layer supplied no safe reason.'}),
     code: phase === 'discovery' ? 'VERA_DISCOVERY_UNAVAILABLE' : 'VERA_TOOL_ACCESS_UNCONFIRMED',
     errorCode, phase, origin: 'vera_api',
     reason: httpStatus === 401 ? 'not_authenticated' : httpStatus === 403 ? 'permission_or_policy_denied' : 'server_or_network_error',
@@ -21,6 +28,6 @@ export function veraTransportFailure(error: unknown, phase: 'discovery' | 'invoc
     execution: phase === 'discovery' ? 'not_started' : 'unconfirmed',
     ...(phase === 'discovery' ? { executed: false } : {}),
     retried: false, retryable: false,
-    message: message + (phase === 'invocation' ? ' An action may already have run; verify its original result before retrying.' : ' No target tool was invoked by this discovery attempt.'),
+    message: (details?.message ?? message) + (details && name === 'AbortError' ? ' Transport cancellation is not proof that server-side work stopped or was undone.' : '') + (phase === 'invocation' ? ' An action may already have run; verify its original result before retrying.' : ' No target tool was invoked by this discovery attempt.'),
   };
 }

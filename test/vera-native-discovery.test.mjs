@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import fs from 'node:fs';import ts from 'typescript';
+import {veraTransportFailure} from '../dist-electron/services/client-tools/runners/vera-tool-errors.js';
 const source=fs.readFileSync(new URL('../src/electron/api/endpoints/vera-native.ts',import.meta.url),'utf8');
-const transportModule={exports:{}};new Function('module','exports',ts.transpileModule(fs.readFileSync(new URL('../src/electron/services/client-tools/runners/vera-tool-errors.ts',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(transportModule,transportModule.exports);
+const transportModule={exports:{veraTransportFailure}};
 const module={exports:{}};new Function('require','module','exports',ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText)(id=>{if(id.includes('vera-tool-errors'))return transportModule.exports;if(id.includes('caller-session-tools'))return{CALLER_SESSION_ONLY_TOOLS:new Set(['SafetyAuditListOwn','VeraMcpListTools','VeraMcpCallTool'])};assert.match(id,/runtime-secrets/);return{redactRuntimeSecrets:(text,_env,values)=>values.filter(Boolean).reduce((s,v)=>s.replaceAll(v,'[REDACTED_SECRET]'),text)};},module,module.exports);
 const {fetchVeraTools,callVeraTool}=module.exports;
 const definition=name=>({name,description:'Synthetic '+name,inputSchema:{type:'object'}});

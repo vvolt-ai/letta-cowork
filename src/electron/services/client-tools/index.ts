@@ -111,6 +111,8 @@ export function getClientToolsForWire(): ClientToolWireDef[] {
     }));
 }
 
+import { localToolFailure } from './tool-error-details.js';
+
 export async function runClientTool(name: string, args: Record<string, unknown>, ctx: ToolRunContext): Promise<ToolRunResult> {
     if(ctx.agentId&&ctx.agentMemory){try{const memory=await ctx.agentMemory.snapshot();ctx=memory.agentId===ctx.agentId?{...ctx,memoryDir:memory.memoryDir??undefined}:{...ctx,memoryDir:undefined,agentMemory:undefined};}catch{ctx={...ctx,memoryDir:undefined};}}
     return runWithRuntimeContext({
@@ -136,6 +138,7 @@ async function executeClientTool(
     let argsToRun = args;
     let status: ToolTraceStatus = "error";
     let result: ToolRunResult;
+    let invoked = false;
 
     if (!def) {
         result = {
@@ -161,14 +164,13 @@ async function executeClientTool(
                     isError: true,
                 };
             } else {
+                invoked = true;
                 result = await runWithRuntimeSecrets(runtimeSecrets, () => def.run(argsToRun, ctx));
                 status = result.isError ? "error" : "success";
             }
         } catch (err) {
             result = {
-                output: `Client tool '${name}' threw: ${
-                    err instanceof Error ? (err.stack ?? err.message) : String(err)
-                }`,
+                output: JSON.stringify(localToolFailure(err, invoked, runtimeSecrets)),
                 isError: true,
             };
         }

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import ts from 'typescript';
+import {toolErrorDetails} from '../dist-electron/services/client-tools/tool-error-details.js';
 function load(path, dependencies = {}) {
   const source = fs.readFileSync(new URL(path, import.meta.url), 'utf8'), module = { exports: {} };
   new Function('require', 'module', 'exports', ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText)(id => {
@@ -9,7 +10,7 @@ function load(path, dependencies = {}) {
   }, module, module.exports);
   return module.exports;
 }
-const helpers = load('../src/electron/services/client-tools/runners/vera-tool-errors.ts');
+const helpers = load('../src/electron/services/client-tools/runners/vera-tool-errors.ts', {'../tool-error-details.js':{toolErrorDetails}});
 for (const [status, code] of [[401, 'VERA_HTTP_AUTH_REQUIRED'], [403, 'VERA_HTTP_ACCESS_DENIED'], [400, 'VERA_HTTP_INVALID_ARGUMENTS'], [422, 'VERA_HTTP_INVALID_ARGUMENTS'], [409, 'VERA_HTTP_CONFLICT'], [429, 'VERA_HTTP_RATE_LIMITED'], [504, 'VERA_TRANSPORT_TIMEOUT'], [502, 'VERA_TRANSPORT_UNAVAILABLE']]) {
   test('Vera transport status ' + status + ' is specific, safe and not replayable', () => {
     const error = Object.assign(Error('PRIVATE_TOKEN PRIVATE_RESPONSE_BODY'), { httpStatus: status });
