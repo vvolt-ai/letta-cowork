@@ -1,3 +1,4 @@
+import { veraTransportFailure } from './vera-tool-errors.js';
 import { getVeraCoworkApiClient } from "../../../api/index.js";
 
 import type { ClientToolDefinition, ToolRunContext, ToolRunResult } from "../types.js";
@@ -130,7 +131,7 @@ const veraMcpListTools: ClientToolDefinition = {
     } catch (error) {
       return {
         isError: true,
-        output: JSON.stringify({code:'VERA_DISCOVERY_UNAVAILABLE',phase:'discovery',reason:(error as {httpStatus?:number})?.httpStatus===401?'not_authenticated':(error as {httpStatus?:number})?.httpStatus===403?'permission_or_policy_denied':'server_or_network_error',httpStatus:(error as {httpStatus?:number})?.httpStatus,executed:false}),
+        output: JSON.stringify(veraTransportFailure(error, 'discovery')),
       };
     }
   },
@@ -173,7 +174,7 @@ const veraMcpCallTool: ClientToolDefinition = {
     } catch (error) {
       return {
         isError: true,
-        output: JSON.stringify({code:'VERA_TOOL_ACCESS_UNCONFIRMED',toolName,phase:'invocation',reason:(error as {httpStatus?:number})?.httpStatus===401?'not_authenticated':(error as {httpStatus?:number})?.httpStatus===403?'permission_or_policy_denied':'server_or_network_error',httpStatus:(error as {httpStatus?:number})?.httpStatus,execution:'unconfirmed',retried:false}),
+        output: JSON.stringify(veraTransportFailure(error, 'invocation')),
       };
     }
   },
