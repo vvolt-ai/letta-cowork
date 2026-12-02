@@ -48,6 +48,8 @@ jobs:
         run: node --test test/ci-build-workflow.test.mjs test/macos-packaging.test.mjs
       - name: Rebuild native modules
         run: bunx --no-install electron-rebuild -f
+      - name: Verify pinned native MemFS package variants
+        run: node --test test/native-memfs-package.test.mjs
       - name: Build Windows app
         run: bun run dist:win
       - name: Verify repaired runtime contracts
@@ -94,6 +96,8 @@ jobs:
         run: node --test test/ci-build-workflow.test.mjs test/macos-packaging.test.mjs
       - name: Rebuild native modules
         run: bunx --no-install electron-rebuild -f
+      - name: Verify pinned native MemFS package variants
+        run: node --test test/native-memfs-package.test.mjs
       - name: Build Linux app
         run: bun run dist:linux
       - name: Verify repaired runtime contracts
@@ -139,6 +143,8 @@ jobs:
         run: node --test test/ci-build-workflow.test.mjs test/macos-packaging.test.mjs
       - name: Rebuild native modules
         run: bunx --no-install electron-rebuild -f
+      - name: Verify pinned native MemFS package variants
+        run: node --test test/native-memfs-package.test.mjs
       - name: Build ad-hoc-signed macOS Apple Silicon app
         run: bun run dist:mac-arm64
       - name: Verify macOS bundle and disk image integrity

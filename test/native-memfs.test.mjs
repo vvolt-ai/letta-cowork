@@ -9,7 +9,8 @@ import vm from 'node:vm';
 import {DesktopSdkSession} from '../dist-electron/libs/runner/sdk/session.js';
 import {desktopPoolBoundary} from '../dist-electron/services/letta-runtime/desktop-app-server-pool.js';
 import {desktopNativeEnvironment} from '../dist-electron/services/letta-runtime/native-host.js';
-import {verifyNativeMemoryDirectory,nativeMemoryAccess} from '../dist-electron/services/letta-runtime/native-memory.js';
+import {cliVariants} from './native-memfs-bundles.fixture.mjs';
+import {assertNativeMemoryPrepared,verifyNativeMemoryDirectory,nativeMemoryAccess} from '../dist-electron/services/letta-runtime/native-memory.js';
 const require=createRequire(import.meta.url),safety=require('../scripts/patch-native-memfs-safety.cjs');
 const A='agent-11111111-1111-4111-8111-111111111111',C='conv-22222222-2222-4222-8222-222222222222';
 async function repo(){const root=await fs.realpath(await fs.mkdtemp(join(tmpdir(),'cowork-memfs-fixture-')));await fs.mkdir(join(root,'.git'));return root;}
@@ -23,6 +24,12 @@ test('native MemFS is the default session policy and verified before user input 
  const root=await repo();let options,launch,posts=0;const native={ready:async()=>({agentId:A,conversationId:C}),bootstrapState:async()=>({agentId:A,conversationId:C,memfsEnabled:true}),getDeviceStatus:async()=>({memoryDirectory:root}),send:async()=>{posts++;},close(){},stream:async function*(){}};
  const session=new DesktopSdkSession({agentId:A,conversationId:C,scope:{key:randomUUID(),assertCurrent(){},config:{baseURL:'https://fixture.invalid/v1',apiKey:'fixture'},client:{conversations:{retrieve:async()=>({id:C,agent_id:A,model:'fixture'})}}},inheritedContext:{runtimeEnv:{},signal:new AbortController().signal},tools:[]},{launch:async request=>{launch=request;return{url:'ws://127.0.0.1:1',authToken:'fixture',memoryDirectory:root,close:async()=>{}};},open:async()=>({resumeSession:(_id,input)=>{options=input;return native;},close:async()=>{}})});
  try{const init=await session.initialize();assert.equal(launch.memoryEnabled,true);assert.equal(options.stateless,false);assert.equal(init.memfsEnabled,true);assert.equal(session.runtimeEnv.MEMORY_DIR,root);assert.equal((await session.memoryAccess.snapshot()).memoryDir,root);assert.equal(posts,0);}finally{await session.abort();await fs.rm(root,{recursive:true,force:true});}
+});
+test('runtime verifies both pinned launcher variants and rejects tampered bytes',async()=>{
+ const root=await fs.mkdtemp(join(tmpdir(),'cowork-memfs-launcher-'));const cli=join(root,'letta.js');
+ try{await fs.writeFile(join(root,'package.json'),JSON.stringify({version:'0.34.73'}));
+  for(const source of Object.values(cliVariants())){const prepared=safety.prepareSource(source,'0.34.73');await fs.writeFile(cli,prepared);await assertNativeMemoryPrepared(cli);await fs.writeFile(cli,prepared+'unexpected');await assert.rejects(assertNativeMemoryPrepared(cli),/FINGERPRINT/);}
+ }finally{await fs.rm(root,{recursive:true,force:true});}
 });
 test('memory-on and memory-off hosts have distinct boundaries and the preservation environment is explicit',()=>{
  const request={scopeKey:'scope',agentId:A,conversationId:C,provider:{baseURL:'https://fixture.invalid/v1',apiKey:'fixture'}};

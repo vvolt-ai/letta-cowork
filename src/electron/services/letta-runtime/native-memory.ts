@@ -3,7 +3,12 @@ import { promises as fs } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { abortableSetupRead } from '../../libs/runner/sdk/startup-timing.js';
 import type { AgentMemorySnapshot, SessionMemoryAccess } from '../memfs/scoped-memory.js';
-const STOCK = 'f1450dd7df2c5eed2417aa7e908131029eb529ec5c8d5b02e0b0a93644e29f86';
+// Exact package bodies: pristine Node launcher and the upstream install-time
+// Bun polyglot launcher. No arbitrary prologue normalization or hash bypass.
+const STOCK = new Set([
+  'f1450dd7df2c5eed2417aa7e908131029eb529ec5c8d5b02e0b0a93644e29f86',
+  '7ca37816050f674966cfb53d2957cd44b7909dcf13ea660b7a89513a01a50033',
+]);
 const START = '/* COWORK_MEMFS_PRESERVE_V1_START */';
 const END = '/* COWORK_MEMFS_PRESERVE_V1_END */';
 const NEEDLE = 'await removeRefusedCheckout(agentId, err);';
@@ -14,7 +19,7 @@ export async function assertNativeMemoryPrepared(cli: string): Promise<void> {
   const start=source.indexOf(START), end=source.indexOf(END);
   if(version!=='0.34.73'||start<0||end<start||source.indexOf(START,start+START.length)>=0||source.indexOf(END,end+END.length)>=0||source.slice(start+START.length,end)!=='\n'+VALUE+'\n')throw Error('SDK_MEMFS_PRESERVATION_NOT_PREPARED');
   const original=source.slice(0,start)+NEEDLE+source.slice(end+END.length);
-  if(createHash('sha256').update(original).digest('hex')!==STOCK)throw Error('SDK_MEMFS_BUNDLE_FINGERPRINT_MISMATCH');
+  if(!STOCK.has(createHash('sha256').update(original).digest('hex')))throw Error('SDK_MEMFS_BUNDLE_FINGERPRINT_MISMATCH');
 }
 export async function verifyNativeMemoryDirectory(expected: string, reported: string | null, enabled: boolean | undefined): Promise<string> {
   if(enabled!==true||!reported||resolve(expected)!==resolve(reported))throw Error('SDK_MEMFS_NOT_LOADED');

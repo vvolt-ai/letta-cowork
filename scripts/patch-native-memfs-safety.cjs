@@ -4,6 +4,10 @@ const path = require('node:path');
 const {createHash} = require('node:crypto');
 const VERSION = '0.34.73';
 const STOCK_SHA256 = 'f1450dd7df2c5eed2417aa7e908131029eb529ec5c8d5b02e0b0a93644e29f86';
+// Same lockfile-SRI-verified 0.34.73 artifact, with ONLY its own upstream
+// postinstall-patches.js Node -> Bun polyglot launcher replacement applied.
+const BUN_STOCK_SHA256 = '7ca37816050f674966cfb53d2957cd44b7909dcf13ea660b7a89513a01a50033';
+const STOCK_SHA256S = Object.freeze([STOCK_SHA256, BUN_STOCK_SHA256]);
 const NEEDLE = 'await removeRefusedCheckout(agentId, err);';
 const START = '/* COWORK_MEMFS_PRESERVE_V1_START */';
 const END = '/* COWORK_MEMFS_PRESERVE_V1_END */';
@@ -15,9 +19,11 @@ function prepareSource(source, version) {
   const start = source.indexOf(START), end = source.indexOf(END);
   if (start >= 0 || end >= 0) {
     if (start < 0 || end < start || source.indexOf(START,start+START.length)>=0 || source.indexOf(END,end+END.length)>=0) throw Error('MEMFS_SAFETY_AMBIGUOUS_PATCH');
+    if (source.slice(start+START.length,end) !== '\n'+VALUE+'\n') throw Error('MEMFS_SAFETY_PATCH_CONTENT_MISMATCH');
     original = source.slice(0,start) + NEEDLE + source.slice(end+END.length);
   }
-  if (hash(original) !== STOCK_SHA256 || original.split(NEEDLE).length !== 2) throw Error('MEMFS_SAFETY_BUNDLE_FINGERPRINT_MISMATCH');
+  const observed = hash(original), sites = original.split(NEEDLE).length - 1;
+  if (!STOCK_SHA256S.includes(observed) || sites !== 1) throw Error('MEMFS_SAFETY_BUNDLE_FINGERPRINT_MISMATCH: version='+version+' sha256='+observed+' refusalSites='+sites+'; expected a pinned Node or upstream Bun launcher bundle.');
   return original.replace(NEEDLE, START+'\n'+VALUE+'\n'+END);
 }
 function main() {
@@ -31,4 +37,4 @@ function main() {
   console.log('Native MemFS preservation verified for Letta Code '+version+'; access-refusal disabling remains unchanged.');
 }
 if (require.main === module) main();
-module.exports = {prepareSource,VERSION,STOCK_SHA256,NEEDLE,START,END,VALUE};
+module.exports = {prepareSource,VERSION,STOCK_SHA256,BUN_STOCK_SHA256,STOCK_SHA256S,NEEDLE,START,END,VALUE};
