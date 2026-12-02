@@ -64,18 +64,6 @@ export async function runScheduledPrompt(
   let error: string | null = null;
   let finalStatus: "running" | "completed" | "error" = "running";
 
-  let resolveStatus: (() => void) | null = null;
-  const completionPromise = new Promise<void>((resolve) => {
-    resolveStatus = resolve;
-  });
-
-  const maybeResolve = () => {
-    if (resolveStatus) {
-      resolveStatus();
-      resolveStatus = null;
-    }
-  };
-
   const handleEvent = (event: ServerEvent) => {
     // Note: the original sessionId filter on stream / status events was
     // dropped intentionally. runScheduledPrompt only ever runs ONE session
@@ -84,6 +72,18 @@ export async function runScheduledPrompt(
     // the very status event we are waiting for.
     if (event.type === "stream.message") {
       const msg = event.payload.message as any;
+      // The interactive runner intentionally does not emit a second, unstamped
+      // completed status. Headless consumers must observe its terminal result.
+      if (msg?.type === "result") {
+        if (msg.success === true) {
+          if (finalStatus !== "error") finalStatus = "completed";
+        } else {
+          finalStatus = "error";
+          const reason = [msg.error, msg.errorDetail, msg.errorMessage, msg.message, msg.errorCode]
+            .find((value) => typeof value === "string" && value.trim().length > 0);
+          error = reason ?? (msg.cancelled ? "Scheduled run was cancelled; completion is unconfirmed." : "Scheduled runner reported an unsuccessful result.");
+        }
+      }
       if (msg?.type === "assistant" || msg?.type === "assistant_message") {
         const text = extractAssistantText(msg);
         if (text) {
@@ -101,26 +101,24 @@ export async function runScheduledPrompt(
 
     if (event.type === "session.status") {
       if (event.payload.status === "completed" || event.payload.status === "error") {
-        finalStatus = event.payload.status;
+        if (event.payload.status === "error" || finalStatus !== "error") finalStatus = event.payload.status;
         if (event.payload.error) {
           error = event.payload.error;
-        } else if (event.payload.status === "error") {
+        } else if (event.payload.status === "error" && !error) {
           // status=error but no error string - capture so diagnostics aren't empty
           error = "Session ended with status=error (no error message provided by runner)";
         }
-        maybeResolve();
       }
     }
 
     if (event.type === "runner.error") {
       error = event.payload.message;
       finalStatus = "error";
-      maybeResolve();
     }
   };
 
   try {
-    await runLetta({
+    const handle = await runLetta({
       prompt,
       session,
       preferredAgentId: agentId,
@@ -132,6 +130,10 @@ export async function runScheduledPrompt(
         }
       },
     });
+    // Initialization is not completion. Keep run logging and IPC settlement
+    // behind the owned stream/cleanup promise, even if a result arrived early.
+    actualConversationId = handle.sessionId;
+    await handle.done;
   } catch (err) {
     // runLetta itself rejected (e.g. session.initialize() threw because of
     // a 404 agent or invalid API key). Capture the message so the caller
@@ -140,10 +142,12 @@ export async function runScheduledPrompt(
     console.error("[runScheduledPrompt] runLetta threw:", err);
     error = message;
     finalStatus = "error";
-    maybeResolve();
   }
 
-  await completionPromise;
+  if (finalStatus === "running") {
+    finalStatus = "error";
+    error = "SCHEDULE_RUN_OUTCOME_UNCONFIRMED: Runner ended without a terminal result. Inspect the original conversation before retrying; work may already have run.";
+  }
 
   // Join all assistant messages in the order they were emitted. Blank
   // line between messages so multi-part responses (e.g. "here's the
