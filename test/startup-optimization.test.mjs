@@ -1,4 +1,8 @@
 import test from 'node:test';
+import {promises as fs} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {createScopedMemory} from '../dist-electron/services/memfs/scoped-memory.js';
 import assert from 'node:assert/strict';
 import {DesktopSdkSession} from '../dist-electron/libs/runner/sdk/session.js';
 import {executeAgentMemory} from '../dist-electron/services/memfs/agent-memory-access.js';
@@ -9,8 +13,8 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));let counter=0;
 function fixture(options={},dependencies={}){
  const events=[],calls=[];let current=true,model='fixture-model';
  const scope={key:'startup-fixture-'+(++counter),config:{source:'local',baseURL:'https://fixture.invalid',apiKey:'PRIVATE_FIXTURE_KEY'},assertCurrent:()=>{if(!current)throw Error('SDK_ACCOUNT_SCOPE_CHANGED');},client:{conversations:{retrieve:async()=>{calls.push('lookup');return{id:C,agent_id:A,model};},update:async(_id,body)=>{calls.push('update');model=body.model;return{id:C,agent_id:A,model};}},agents:{retrieve:async()=>({id:A,name:'Fixture display'})}}};
- const native={ready:async()=>{calls.push('ready');return{agentId:A,conversationId:C};},send:async()=>{calls.push('send');},stream:async function*(){yield{type:'loop_status'};yield{type:'assistant',content:'Synthetic fixture text',uuid:'fixture-message'};},close:()=>{calls.push('native-close');}};
- const session=new DesktopSdkSession({agentId:A,conversationId:C,scope,memoryDisabled:true,inheritedContext:{signal:new AbortController().signal,runtimeEnv:{}},tools:[],timing:new StartupTiming(event=>events.push(event)),...options},{launch:async()=>{calls.push('launch');return{url:'ws://127.0.0.1:1',authToken:'PRIVATE_FIXTURE_RELAY',close:async()=>{calls.push('binding-close');}};},open:async()=>({resumeSession:()=>native,close:async()=>{}}),...dependencies});
+ const native={getDeviceStatus:async()=>({memoryDirectory:options.fixtureMemoryDirectory??null}),ready:async()=>{calls.push('ready');return{agentId:A,conversationId:C};},send:async()=>{calls.push('send');},stream:async function*(){yield{type:'loop_status'};yield{type:'assistant',content:'Synthetic fixture text',uuid:'fixture-message'};},close:()=>{calls.push('native-close');}};
+ const session=new DesktopSdkSession({agentId:A,conversationId:C,scope,memoryDisabled:true,inheritedContext:{signal:new AbortController().signal,runtimeEnv:{}},tools:[],timing:new StartupTiming(event=>events.push(event)),...options},{launch:async()=>{calls.push('launch');return{memoryDirectory:options.fixtureMemoryDirectory??null,url:'ws://127.0.0.1:1',authToken:'PRIVATE_FIXTURE_RELAY',close:async()=>{calls.push('binding-close');}};},open:async()=>({resumeSession:()=>native,close:async()=>{}}),...dependencies});
  return{session,scope,events,calls,native,invalidate:()=>{current=false;}};
 }
 test('unchanged model retains canonical lookup but makes no PATCH or redundant confirmation request',async()=>{
@@ -19,14 +23,15 @@ test('unchanged model retains canonical lookup but makes no PATCH or redundant c
 test('changed model is updated once then re-read and confirmed',async()=>{
  const f=fixture({model:'new-fixture-model'});try{await f.session.initialize();assert.deepEqual(f.calls.filter(c=>c==='lookup'||c==='update'),['lookup','update','lookup']);}finally{await f.session.abort();}
 });
-test('chat startup constructs manual memory access without refreshing or waiting for Git',async()=>{
+test('native memory startup does not refresh or wait for the separate manual-cache adapter',async()=>{
+ const root=await fs.realpath(await fs.mkdtemp(join(tmpdir(),'startup-memory-')));await fs.mkdir(join(root,'.git'));
  const memory=defer(),env=defer();let refreshes=0,envStarted=false;
- const f=fixture({inheritedContext:undefined,memoryDisabled:false},{runtimeActor:()=> 'fixture-actor',createMemory:()=>({sync:()=>{refreshes++;return memory.promise;},snapshot:async()=>({agentId:A,state:'unavailable',memoryDir:null,repositories:[]}),notice:()=>'',withRead:async()=>{},push:async()=>{}}),loadRuntimeEnv:async()=>{envStarted=true;return env.promise;}});
- try{const init=f.session.initialize();await tick();assert.equal(refreshes,0);assert.equal(envStarted,true);assert(!f.calls.includes('launch'));env.resolve({FIXTURE_VALUE:'private fixture'});await init;assert(f.calls.includes('launch'));assert.equal(refreshes,0);assert(f.events.some(e=>e.stage==='memory_checkpoint'&&e.outcome==='skipped'));assert.equal(f.session.runtimeEnv.FIXTURE_VALUE,'private fixture');const explicit=f.session.memoryAccess.refresh();assert.equal(refreshes,1);memory.resolve({state:'ready'});await explicit;assert(!JSON.stringify(f.events).includes('private fixture'));}finally{memory.resolve({});env.resolve({});await f.session.abort();}
+ const f=fixture({inheritedContext:undefined,memoryDisabled:false,fixtureMemoryDirectory:root},{runtimeActor:()=> 'fixture-actor',createMemory:()=>({sync:()=>{refreshes++;return memory.promise;},snapshot:async()=>({agentId:A,state:'unavailable',memoryDir:null,repositories:[]}),notice:()=>'',withRead:async()=>{},push:async()=>{}}),loadRuntimeEnv:async()=>{envStarted=true;return env.promise;}});
+ try{const init=f.session.initialize();await tick();assert.equal(refreshes,0);assert.equal(envStarted,true);assert(!f.calls.includes('launch'));env.resolve({FIXTURE_VALUE:'private fixture'});await init;assert(f.calls.includes('launch'));assert.equal(refreshes,0);assert(f.events.some(e=>e.stage==='memory_checkpoint'&&e.outcome==='skipped'));assert.equal(f.session.runtimeEnv.FIXTURE_VALUE,'private fixture');await assert.rejects(f.session.memoryAccess.refresh(),/NATIVE_MEMFS_SYNC_NOT_SUPPORTED_BY_ADAPTER/);assert.equal((await f.session.memoryAccess.snapshot()).memoryDir,root);assert.equal(refreshes,0);assert(!JSON.stringify(f.events).includes('private fixture'));}finally{memory.resolve({});env.resolve({});await f.session.abort();await fs.rm(root,{recursive:true,force:true});}
 });
 test('real memory helper is inert at startup and reports explicit sync required',async()=>{
- const originalFetch=globalThis.fetch;let requests=0;globalThis.fetch=async()=>{requests++;throw Error('No real network permitted');};const f=fixture({memoryDisabled:false});
- try{await f.session.initialize();assert.equal(requests,0);const memory=await f.session.memoryAccess.snapshot();assert.equal(memory.memoryDir,null);assert.equal(memory.errorCode,'MEMORY_SYNC_REQUIRED');await assert.rejects(executeAgentMemory({action:'read',path:'reference/fixture.md'},f.session.memoryAccess,A),/MEMORY_SYNC_REQUIRED/);assert.equal(requests,0);}finally{globalThis.fetch=originalFetch;await f.session.abort();}
+ const originalFetch=globalThis.fetch;let requests=0;globalThis.fetch=async()=>{requests++;throw Error('No real network permitted');};const access=createScopedMemory({agentId:A,baseURL:'https://fixture.invalid',apiKey:'fixture'});
+ try{assert.equal(requests,0);const memory=await access.snapshot();assert.equal(memory.memoryDir,null);assert.equal(memory.errorCode,'MEMORY_SYNC_REQUIRED');await assert.rejects(executeAgentMemory({action:'read',path:'reference/fixture.md'},access,A),/MEMORY_SYNC_REQUIRED/);assert.equal(requests,0);}finally{globalThis.fetch=originalFetch;}
 });
 test('deadline ignores late secret results and does not leak or borrow environment data',async()=>{
  const pending=defer();let observedSignal;const keepAlive=setTimeout(()=>{},1000);

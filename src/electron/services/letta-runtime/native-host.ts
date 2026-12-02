@@ -3,7 +3,9 @@ import { createHash, randomBytes } from 'node:crypto';
 import { createServer, type ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { promises as fs, existsSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
+import { nativeRelayAuthorization } from './native-git-auth.js';
+import { assertNativeMemoryPrepared } from './native-memory.js';
 import { join } from 'node:path';
 import type { Socket } from 'node:net';
 
@@ -27,11 +29,13 @@ export interface DesktopNativeOptions {
   executablePath?: string;
   cliPath?: string;
   profileRoot?: string;
+  memoryEnabled?: boolean;
 }
 export interface DesktopNativeBinding {
   url: string;
   authToken: string;
   secretValues?: readonly string[];
+  memoryDirectory?: string | null;
   close(): Promise<void>;
   isAlive?(): boolean;
   poolReused?: boolean;
@@ -51,6 +55,7 @@ export function desktopNativeEnvironment(
   home: string,
   providerURL: string,
   token: string,
+  memoryEnabled = false,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const key of [
@@ -74,8 +79,10 @@ export function desktopNativeEnvironment(
     HOME: home,
     USERPROFILE: home,
     ELECTRON_RUN_AS_NODE: '1',
+    LETTA_DISABLE_CRON_SCHEDULER: '1',
     LETTA_BASE_URL: providerURL,
     LETTA_MEMFS_BASE_URL: providerURL,
+    ...(memoryEnabled ? { VERA_MANAGED_MEMFS_PRESERVE: '1' } : {}),
     LETTA_API_KEY: token,
   };
 }
@@ -178,7 +185,9 @@ export async function startDesktopAppServer(
   )
     throw Error('SDK_PROVIDER_SCOPE_INVALID');
   base.pathname = base.pathname.replace(/\/$/, '').replace(/\/v1$/, '') + '/v1/';
-  const root = options.profileRoot ?? tmpdir();
+  const memoryEnabled = options.memoryEnabled === true;
+  if (memoryEnabled) await assertNativeMemoryPrepared(resolveNativeCli(options.cliPath));
+  const root = options.profileRoot ?? (memoryEnabled ? join(homedir(), '.letta', 'cowork-native') : tmpdir());
   await fs.mkdir(root, { recursive: true, mode: 0o700 });
   const home = await fs.mkdtemp(join(root, 'cowork-sdk-'));
   await fs.chmod(home, 0o700);
@@ -197,12 +206,14 @@ export async function startDesktopAppServer(
       if (!res.writableEnded) ctrl.abort();
     });
     try {
-      if (closed || req.headers.authorization !== `Bearer ${relayToken}`) {
+      const raw = req.url ?? '/';
+      const gitAgent = /^\/(?:v1\/)?git\/([^/]+)(?:\/|$)/.exec(raw.split('?')[0]);
+      const upstreamAuthorization = nativeRelayAuthorization(req.headers.authorization, raw, relayToken, options.provider.apiKey, options.agentId, memoryEnabled);
+      if (closed || !upstreamAuthorization || (gitAgent && (!memoryEnabled || gitAgent[1] !== options.agentId))) {
         res.writeHead(403).end();
         return;
       }
       options.assertCurrent();
-      const raw = req.url ?? '/';
       const path = raw.split('?')[0];
       const decoded = decodeURIComponent(path);
       if (
@@ -243,12 +254,13 @@ export async function startDesktopAppServer(
           throw Error('SDK_UNOWNED_CANCELLATION_DENIED');
       }
       const headers = new Headers(options.provider.defaultHeaders);
-      headers.set('Authorization', `Bearer ${options.provider.apiKey}`);
+      headers.set('Authorization', upstreamAuthorization);
       for (const key of [
         'accept',
         'content-type',
         'x-letta-response-state',
         'x-letta-request-id',
+        'git-protocol',
       ]) {
         const value = req.headers[key];
         if (typeof value === 'string') headers.set(key, value);
@@ -318,7 +330,8 @@ export async function startDesktopAppServer(
         await new Promise<void>((resolve) => relay.close(() => resolve()));
       }
       // Own fresh scratch only; never an existing user checkout/profile.
-      await fs.rm(home, { recursive: true, force: true });
+      if (!memoryEnabled) await fs.rm(home, { recursive: true, force: true });
+      // Native memory and any unpushed edits remain in this private home.
     })();
     void stopping.catch(() => undefined);
     return stopping;
@@ -335,7 +348,7 @@ export async function startDesktopAppServer(
     const settings = {
       createDefaultAgents: false,
       reflectionTrigger: 'off',
-      agents: [{ agentId: options.agentId, baseUrl: `127.0.0.1:${port}`, memfs: false }],
+      agents: [{ agentId: options.agentId, baseUrl: `127.0.0.1:${port}`, memfs: memoryEnabled }],
     };
     await fs.writeFile(join(home, '.letta', 'settings.json'), JSON.stringify(settings), {
       mode: 0o600,
@@ -360,7 +373,7 @@ export async function startDesktopAppServer(
       ],
       {
         cwd: home,
-        env: desktopNativeEnvironment(home, `http://127.0.0.1:${port}`, relayToken),
+        env: desktopNativeEnvironment(home, `http://127.0.0.1:${port}`, relayToken, memoryEnabled),
         detached: process.platform !== 'win32',
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -391,7 +404,7 @@ export async function startDesktopAppServer(
     options.signal.throwIfAborted();
     options.assertCurrent();
     options.signal.removeEventListener('abort', abortStartup);
-    return { url, authToken, secretValues: [relayToken, authToken], close,
+    return { url, authToken, secretValues: [relayToken, authToken], memoryDirectory: memoryEnabled ? join(home, '.letta', 'agents', options.agentId, 'memory') : null, close,
       isAlive: () => !closed && Boolean(child?.pid) && child?.exitCode === null && child?.signalCode === null };
   } catch (error) {
     await close();

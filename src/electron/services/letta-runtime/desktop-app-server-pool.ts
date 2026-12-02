@@ -23,12 +23,12 @@ function providerBase(value: string) {
 }
 export function desktopPoolBoundary(request: DesktopPoolRequest): string {
   if (!request.scopeKey || !request.agentId || !request.conversationId || !request.provider.apiKey) throw Error('SDK_POOL_SCOPE_REQUIRED');
-  // Native MemFS is OFF: preserve per-agent cached settings policy, like Vera's
-  // explicit memory-off boundary. CWD/tools/permissions remain per lease.
+  // Native memory policy and agent identity remain isolated. Old memory-off
+  // hosts cannot be reused as memory-enabled hosts; CWD/tools remain per lease.
   return digest([request.scopeKey, providerBase(request.provider.baseURL), request.provider.source ?? 'local',
     request.provider.source === 'vera' ? null : digest(request.provider.apiKey),
     new Headers(request.provider.defaultHeaders).get('x-letta-connection-id'),
-    request.agentId, 'desktop-stateless-memfs-off-v1', '0.34.73']);
+    request.agentId, request.memoryEnabled ? 'desktop-native-memfs-preserve-v1' : 'desktop-stateless-memfs-off-v1', '0.34.73']);
 }
 function runtimeKey(request: DesktopPoolRequest) {
   return digest([providerBase(request.provider.baseURL), request.agentId, request.conversationId]);
@@ -170,7 +170,7 @@ export class DesktopAppServerPool {
         } else shared.fences.add(runtime);
       };
       return {url: host.binding.url, authToken: host.binding.authToken, secretValues: host.binding.secretValues,
-        poolReused: reused,
+        poolReused: reused, memoryDirectory: host.binding.memoryDirectory,
         isAlive: () => !shared.retired && shared.binding.isAlive?.() !== false,
         release, close: () => release(false)};
     } catch (error) {

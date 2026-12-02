@@ -1,5 +1,21 @@
 # Desktop Agent SDK execution
 
+## Current native memory policy — 2026-12-01 (source, activation separate)
+
+Native MemFS is now the default for trusted desktop sessions, with explicit internal memory-off compatibility paths retained. Startup verifies the fresh scoped native memory directory and real checkout before sending model input. Managed0.34.73 refusal handling preserves dirty checkouts while still disabling denied memory; memory-enabled homes survive shutdown. The scope-versioned pool cannot reuse old memory-off hosts as enabled ones. No native cron scheduler or automatic reflection is enabled. The prior memory-off notes below describe earlier validations, not the current source policy.
+
+See [native MemFS policy, preservation, supported access and activation evidence](native-memfs.md). This does not deploy code, synchronize real memory, migrate old dirty homes or prove a user's profile is in current compiled context.
+
+## Stale conversation ownership recovery — 2026-12-01
+
+A new turn no longer rejects every retained unverified owner as `SDK_CONVERSATION_ALREADY_OWNED`. It makes one recovery attempt bounded to five seconds, then claims the same canonical account/conversation normally. No new ownership queue, polling loop, expanded initialization deadline, automatic Stop, prompt replay, conversation replacement or identity fallback is added. Existing active-turn IPC serialization is unchanged.
+
+Recovery can release an abandoned never-submitted owner, reconcile a consumed SDK terminal result with late native terminal evidence, or verify every known original run as terminal through exact agent/conversation/run readback after a failed consumer. Approval-dependent, mismatched, missing or active evidence cannot release ownership. Local tool/permission work and children must settle; ownership is checked again before claiming it to prevent concurrent takeover. A cleanup-only handoff does not fabricate an SDK success/Stop receipt, and its worker is not returned as verified/reusable. Failed local disposal can be attempted again instead of permanently caching a rejected cleanup promise.
+
+Genuinely active or still-unverifiable execution fails promptly with an explicit not-sent notice, rather than hanging or displaying an unrelated authentication/retry-five-minutes message. Other conversations retain independent ownership. This is not permission to overlap active work or assume an earlier business operation failed. Activating new code does not itself stop remote work.
+
+Validation: Electron compilation, synthetic real-SDK lifecycle regressions for new-turn dispatch after abandoned/late-terminal recovery, scoped terminal-readback/approval/tool-effect tests and the full Node suite. No live conversation/model, business system, credentials or agent-memory operations were used for testing. Source/tests do not imply installation, release or live acceptance.
+
 ## Current pair — 2026-11-30 (local, not activated)
 
 Exact Code **0.34.73** (upstream tag `70b7b2b594c372f92be07462c49a4a97a9b39324`) with unchanged SDK **0.8.90**. Published SDK peer range `>=0.34.60 <0.35.0` and Code Node engine requirements remain compatible with Electron45.3.0/embedded Node24.22.2. Package/Bun lock, strict handshake, lifecycle fixture and versioned shared-pool key are aligned. No global CLI update, running-app reload or release is implied.

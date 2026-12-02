@@ -1,4 +1,5 @@
 import {DesktopToolCatalog,DESKTOP_DISCOVER,DESKTOP_INVOKE,type DesktopOperation} from './tool-catalog.js';
+import { nativeMemoryAccess, nativeMemoryNotice, waitNativeMemoryDirectory } from '../../../services/letta-runtime/native-memory.js';
 import { UNAVAILABLE_MEMORY_NOTICE } from '../../../services/memfs/memory-notice.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -202,6 +203,7 @@ export class DesktopSdkSession {
   private controls?: DesktopNativeControls;
   private memory?: ReturnType<typeof createScopedMemory>;
   private memoryAccess?: SessionMemoryAccess;
+  private nativeMemoryNotice?: string;
   private runtimeEnv: Readonly<Record<string, string>> = {};
   private init?: Promise<SDKInitMessage>;
   private sendSettled?: Promise<void>;
@@ -220,6 +222,8 @@ export class DesktopSdkSession {
   private readonly eventWaiters = new Set<() => void>();
   private resolveSdkTerminal!: () => void;
   private readonly sdkTerminalArrival = new Promise<void>(resolve => { this.resolveSdkTerminal = resolve; });
+  private closeRequested = false;
+  private handoffVerified = false;
   private closed = false;
   private sent = false;
   private streaming = false;
@@ -306,6 +310,63 @@ export class DesktopSdkSession {
       return agent.name||undefined;
     });
   }
+  private async claimConversationOwner(): Promise<void> {
+    const key = this.ownerKey!;
+    const previous = owners.get(key);
+    if (previous && previous !== this) {
+      // One bounded read/cleanup attempt, never a queue or model replay.
+      const signal = AbortSignal.any([this.ctrl.signal, AbortSignal.timeout(5000)]);
+      let released = false;
+      try { released = await previous.releaseForContinuation(signal); } catch { this.checkOpen(); }
+      if (!released) throw Error('SDK_PREVIOUS_TURN_ACTIVE_OR_UNVERIFIED');
+    }
+    this.checkOpen();
+    // Another caller may have claimed ownership while recovery was awaiting IO.
+    if (owners.has(key)) throw Error('SDK_CONVERSATION_ACTIVE');
+    owners.set(key, this);
+  }
+  private async releaseForContinuation(signal: AbortSignal): Promise<boolean> {
+    signal.throwIfAborted(); this.scope!.assertCurrent();
+    try {
+      if (this.isVerified || this.handoffVerified) { if (this.sdkAbortSent) await abortableSetupRead(this.waitBackendCancellation(), signal); await abortableSetupRead(this.dispose(), signal); return true; }
+      // Do not steal an initializing/live owner. Cleanup intent or a finished
+      // consumer is necessary; Stop is never sent merely to continue chatting.
+      if (!this.closeRequested && !this.pumpFinished) return false;
+      if (this.init) await abortableSetupRead(this.init.catch(() => undefined), signal);
+      if (this.sendSettled) await abortableSetupRead(this.sendSettled, signal);
+      if (this.sdkTerminalSeen && this.controls?.hasTerminalProof()) {
+        await abortableSetupRead(this.settle(), signal);
+        if (this.sdkAbortSent) await abortableSetupRead(this.waitBackendCancellation(), signal);
+        await abortableSetupRead(this.dispose(), signal); return true;
+      }
+      let checkedIds: string[] | undefined;
+      if (this.sent && this.controls?.hasSubmitted) {
+        if (!this.pumpFinished || this.streaming) return false;
+        this.controls.assertExclusive();
+        const ids = [...this.controls.ownedRuns].sort(); checkedIds = ids;
+        if (!ids.length) { if (!this.controls.snapshot().rejected) return false; }
+        else {
+          const records = await readWithDeadline(readSignal => Promise.all(ids.map(id => this.scope!.client.runs.retrieve(id, { signal: readSignal }))), signal, 2000, 'SDK_CONTINUATION_READ_TIMEOUT');
+          this.scope!.assertCurrent(); this.controls.assertExclusive();
+          if ([...this.controls.ownedRuns].sort().join(',') !== ids.join(',')) return false;
+          if (!records.every((run, index) => run.id === ids[index] && run.agent_id === this._agentId && run.conversation_id === this._conversationId && ['completed','failed','cancelled','expired'].includes(run.status ?? '') && (run as { stop_reason?: string }).stop_reason !== 'requires_approval')) return false;
+        }
+      }
+      await abortableSetupRead(Promise.allSettled([...this.work]), signal);
+      for (const child of this.children) if (!(await child.releaseForContinuation(signal))) return false;
+      signal.throwIfAborted(); this.scope!.assertCurrent();
+      if (this.work.size) return false;
+      if (checkedIds) { this.controls!.assertExclusive(); if ([...this.controls!.ownedRuns].sort().join(',') !== checkedIds.join(',')) return false; }
+      // Quiescent execution is handoff proof only, not a successful SDK result
+      // or a fabricated Stop receipt. Unverified workers are not reused.
+      this.handoffVerified = true;
+      this.ctrl.abort(); // Local callbacks only; no native/backend abort is issued.
+      await abortableSetupRead(this.dispose(), signal);
+      return true;
+    } catch {
+      signal.throwIfAborted(); this.scope!.assertCurrent(); return false;
+    }
+  }
   private async readConversation(timeoutCode = 'SDK_CONVERSATION_LOOKUP_TIMEOUT') {
     this.checkOpen();
     const conversation = await readWithDeadline(
@@ -354,14 +415,7 @@ export class DesktopSdkSession {
     this.model = this.options.model ?? conversation.model ?? '';
     this.checkOpen();
     this.ownerKey = this.scope.key + ':' + this._conversationId;
-    const previous = owners.get(this.ownerKey);
-    if (previous) {
-      if (!previous.isVerified) throw Error('SDK_CONVERSATION_ALREADY_OWNED');
-      await this.timing.measure('previous_cleanup',()=>bounded(previous.dispose(), 30000, 'SDK_PREVIOUS_CLEANUP_UNVERIFIED'));
-      this.checkOpen();
-    }
-    if (owners.has(this.ownerKey)) throw Error('SDK_CONVERSATION_ALREADY_OWNED');
-    owners.set(this.ownerKey, this);
+    await this.claimConversationOwner();
     if (this.options.model&&this.options.model!==conversation.model) {
       await this.timing.measure('model_update',()=>client.conversations.update(this._conversationId!, { model: this.options.model }));
       this.checkOpen();
@@ -402,6 +456,7 @@ export class DesktopSdkSession {
       agentId: this._agentId!,
       conversationId: this._conversationId!,
       cwd: this.cwd,
+      memoryEnabled: this.options.memoryDisabled !== true,
       provider: this.scope!.config,
       assertCurrent: () => this.scope!.assertCurrent(),
       authorizeCancellation: (agentId, ids) => {
@@ -424,7 +479,7 @@ export class DesktopSdkSession {
       tools,
       toolset: { base: 'none' },
       skillSources: [],
-      stateless: true,
+      stateless: this.options.memoryDisabled === true,
       // All registered aliases ask the SDK callback first. User-selected modes
       // are enforced by Cowork's policy, including AskUserQuestion in auto mode.
       permissionMode: 'standard',
@@ -454,12 +509,24 @@ export class DesktopSdkSession {
     this.checkOpen();
     if (ready.agentId !== this._agentId || ready.conversationId !== this._conversationId)
       throw Error('SDK_RUNTIME_IDENTITY_MISMATCH');
+    if (this.options.memoryDisabled !== true) {
+      if (!this.binding.memoryDirectory) throw Error('SDK_MEMFS_NOT_LOADED');
+      // SDK0.8.90 types declare bootstrap.memfsEnabled but its runtime omits
+      // that field. Fresh native device status reports the active directory;
+      // verify that scope/path plus the real checkout instead of trusting types.
+      const directory = await waitNativeMemoryDirectory(this.binding.memoryDirectory, true, () => this.native!.getDeviceStatus(), this.ctrl.signal);
+      this.memoryAccess = nativeMemoryAccess(this._agentId!, directory, () => this.checkOpen());
+      this.nativeMemoryNotice = nativeMemoryNotice(await this.memoryAccess.snapshot());
+      this.runtimeEnv = Object.freeze({ ...this.runtimeEnv, MEMORY_DIR: directory });
+      this.checkOpen();
+    }
     return {
       type: 'init',
       agentId: this._agentId,
       conversationId: this._conversationId!,
       sessionId: this._conversationId!,
       model: this.model,
+      memfsEnabled: this.options.memoryDisabled !== true,
     };
   }
   private enabledDefinitions(){return getClientToolsForWire().filter(tool=>!this.options.tools||this.options.tools.includes(tool.name));}
@@ -697,7 +764,7 @@ export class DesktopSdkSession {
       await this.initialize();
       this.checkOpen();
       const memoryNotice =
-        this.memory?.notice() ??
+        this.nativeMemoryNotice ?? this.memory?.notice() ??
         UNAVAILABLE_MEMORY_NOTICE;
       const context = [
         memoryNotice,
@@ -910,6 +977,7 @@ export class DesktopSdkSession {
     return attempt;
   }
   close() {
+    this.closeRequested = true;
     // Cleanup is not cancellation. An unknown active owner must remain
     // available to explicit Stop; never quietly abort from close().
     if (!this.isVerified) return;
@@ -933,12 +1001,14 @@ export class DesktopSdkSession {
         else await this.binding?.close();
       }
       if (this.proof) this.controls!.assertSnapshot(this.proof);
-      if (this.isVerified) {
+      if (this.isVerified || this.handoffVerified) {
         if (this.ownerKey && owners.get(this.ownerKey) === this) owners.delete(this.ownerKey);
         sessions.delete(this);
       }
     })();
-    return this.shutdown;
+    const attempt = this.shutdown;
+    void attempt.catch(() => { if (this.shutdown === attempt) this.shutdown = undefined; });
+    return attempt;
   }
 }
 export function createDesktopSdkSession(options: DesktopSdkSessionOptions): DesktopSdkSession {

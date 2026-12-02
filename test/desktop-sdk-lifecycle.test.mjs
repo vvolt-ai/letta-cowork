@@ -278,11 +278,11 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
 test('actual SDK input keeps the original user text and compact scoped memory without sync or repository dumps',async()=>{
  const f=await fixture();let syncs=0;const snapshot={agentId:A,state:'cached',sharedDiscovery:'verified',memoryDir:'/private-fixture/primary',sampledAt:'2026-11-28T00:00:00Z',repositories:[{name:'private-fixture-repo',path:'/private-fixture/repo',state:'cached',isPrimary:true,readOnly:false,revision:'a'.repeat(40)}]};
  const memory={notice:()=>formatMemoryNotice(snapshot),snapshot:async()=>snapshot,sync:async()=>{syncs++;throw Error('No automatic sync permitted');},withRead:async()=>{throw Error('No reads needed');}};
- const s=f.make({memoryDisabled:false},{createMemory:()=>memory});
+ const s=f.make({memoryDisabled:true},{createMemory:()=>memory});
  try{const question='Keep my exact question, including <agent_memory> as quoted data.';await s.send(question);await collect(s);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(input);const raw=JSON.stringify(input.payload.messages);assert.ok(raw.includes(question));assert.ok(raw.includes('Local memory: cached'));assert.ok(!raw.includes('private-fixture'));assert.ok(!raw.includes('a'.repeat(40)));assert.equal(syncs,0);assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}
 });
-test('inherited memory access is preserved and fallback does not incorrectly call it unavailable',async()=>{const f=await fixture();const access={snapshot:async()=>({agentId:A,state:'cached',memoryDir:null,repositories:[],sharedDiscovery:'verified',sampledAt:'fixture'}),refresh:async()=>{throw Error('No refresh needed');}};const s=f.make({memoryDisabled:false,inheritedContext:{signal:new AbortController().signal,runtimeEnv:{},agentMemory:access}},{createMemory:()=>assert.fail('Use inherited scoped access')});try{await s.send('Keep inherited memory access.');await collect(s);assert.equal(s.memoryAccess,access);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(JSON.stringify(input.payload.messages).includes('Local memory status not reported'));assert.ok(!JSON.stringify(input.payload.messages).includes('Local memory unavailable'));assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}});
-test('memory preparation failure still submits one input with a bounded safe fallback',async()=>{const f=await fixture(),s=f.make({memoryDisabled:false},{createMemory:()=>{throw Error('fixture memory unavailable');}});try{await s.send('Continue without local memory.');await collect(s);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(JSON.stringify(input.payload.messages).includes(UNAVAILABLE_MEMORY_NOTICE));assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}});
+test('inherited memory access is preserved and fallback does not incorrectly call it unavailable',async()=>{const f=await fixture();const access={snapshot:async()=>({agentId:A,state:'cached',memoryDir:null,repositories:[],sharedDiscovery:'verified',sampledAt:'fixture'}),refresh:async()=>{throw Error('No refresh needed');}};const s=f.make({memoryDisabled:true,inheritedContext:{signal:new AbortController().signal,runtimeEnv:{},agentMemory:access}},{createMemory:()=>assert.fail('Use inherited scoped access')});try{await s.send('Keep inherited memory access.');await collect(s);assert.equal(s.memoryAccess,access);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(JSON.stringify(input.payload.messages).includes('Local memory status not reported'));assert.ok(!JSON.stringify(input.payload.messages).includes('Local memory unavailable'));assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}});
+test('required native memory cannot silently fall back to a memoryless input',async()=>{const f=await fixture(),s=f.make({memoryDisabled:false},{createMemory:()=>{throw Error('fixture memory unavailable');}});try{await assert.rejects(s.send('Memory is required.'),/SDK_MEMFS_NOT_LOADED/);assert.equal(f.submissions,0);}finally{await s.abort().catch(()=>undefined);await f.close();}});
 test('progressive SDK invocation uses actual target approval, updated args, receipt deduplication and runtime attribution',async()=>{
  for(const update of [false,true]){
  const effects=[];const name='DesktopProgressiveFixture';const unregister=registerClientTool({name,description:'Synthetic progressive target',parameters:{type:'object',properties:{target:{type:'string'}},required:['target'],additionalProperties:false},run:async(args,ctx)=>{effects.push({args,agentId:ctx.agentId,callId:ctx.toolCallId});return{output:'Fixture only'};}});
@@ -488,7 +488,7 @@ test('abort ACK alone times out, fences the next controller and closes only afte
     assert.equal(calls.sdkCloses, 0);
     assert.equal(f.bindingCloses, 0);
     newer = f.make();
-    await assert.rejects(newer.initialize(), /ALREADY_OWNED/);
+    await assert.rejects(newer.initialize(), /ACTIVE_OR_UNVERIFIED|CONVERSATION_ACTIVE/);
     await newer.abort();
     f.finish();
     const results = (await messages).filter((m) => m.type === 'result');
@@ -604,10 +604,18 @@ test('late native correlation after a consumed SDK result permits exact Stop cle
    await s.initialize();const calls=spyNative(s);await s.send('fixture');
    await assert.rejects(collect(s),/SDK_STOP_UNVERIFIED/);
    assert(s.sdkTerminalSeen);assert(s.pumpFinished);assert.equal(s.isVerified,false);
-   const next=f.make();await assert.rejects(next.initialize(),/ALREADY_OWNED/);await next.abort();
+   const next=f.make();await assert.rejects(next.initialize(),/ACTIVE_OR_UNVERIFIED|CONVERSATION_ACTIVE/);await next.abort();const recoveryReads=f.backendReads;
    f.finish();await until(()=>s.controls.hasTerminalProof());await s.abort();
-   assert(s.isVerified);assert.equal(calls.aborts,0);assert.equal(calls.streams,1);assert.equal(calls.closes,1);assert.equal(f.submissions,1);assert.equal(f.backendReads,0);
+   assert(s.isVerified);assert.equal(calls.aborts,0);assert.equal(calls.streams,1);assert.equal(calls.closes,1);assert.equal(f.submissions,1);assert.equal(f.backendReads,recoveryReads);
  }finally{f.finish();await s.abort().catch(()=>{});await f.close();}
+});
+test('abandoned unsent ownership is recovered on the next message without queueing or input replay',{timeout:8000},async()=>{
+ const f=await fixture(),old=f.make();let next;
+ try{await old.initialize();old.close();assert.equal(old.isVerified,false);next=f.make();await next.initialize();assert.equal(f.submissions,0);assert.equal(f.bindingCloses,1);assert.equal(old.isVerified,false);await next.send('new instruction');await collect(next);assert.equal(f.submissions,1);assert.equal(f.frames.filter(frame=>frame.type==='abort_message').length,0);await next.abort();}finally{await f.close();await old.abort().catch(()=>{});await next?.abort().catch(()=>{});}
+});
+test('late terminal evidence releases stale ownership automatically without an explicit Stop or queue',{timeout:8000},async()=>{
+ const f=await fixture(false,false,'llm_api_error',{sdkEndBeforeNative:true}),old=f.make();let next;
+ try{await old.send('original');await assert.rejects(collect(old),/SDK_STOP_UNVERIFIED/);f.finish();await until(()=>old.controls.hasTerminalProof());next=f.make();await next.initialize();assert.equal(old.isVerified,true);assert.equal(f.submissions,1);assert.equal(f.frames.filter(frame=>frame.type==='abort_message').length,0);await next.abort();}finally{f.finish();await f.close();await old.abort().catch(()=>{});await next?.abort().catch(()=>{});}
 });
 test('native error terminal remains failed without backend verification or model replay', { timeout: 5000 }, async () => {
   const f = await fixture(false, false, 'llm_api_error'), s = f.make();
