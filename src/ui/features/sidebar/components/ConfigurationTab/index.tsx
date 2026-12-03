@@ -1,6 +1,7 @@
 import { memo, useEffect, useState } from "react";
 
 import { ChannelsManager } from "../../../channels/components/ChannelsManager";
+import { BusinessRoleSettings } from './BusinessRoleSettings';
 import { IntegrationList } from "../IntegrationList";
 
 interface ConfigurationTabProps {
@@ -419,6 +420,7 @@ export const ConfigurationTab = memo(function ConfigurationTab({
               </span>
             ) : null}
           </div>
+          <BusinessRoleSettings />
         </Panel>
       </Section> : null}
 

@@ -252,6 +252,9 @@ electron.contextBridge.exposeInMainWorld("electron", {
   // Authentication
   apiIsAuthenticated: () =>
     electron.ipcRenderer.invoke("api:is-authenticated"),
+  apiListBusinessRoles: () => electron.ipcRenderer.invoke('api:business-roles-list'),
+  apiGetBusinessRoleProfile: () => electron.ipcRenderer.invoke('api:business-role-profile-get'),
+  apiSaveBusinessRoleProfile: (data: import('./api/types/business-role.js').SaveBusinessRoleProfile) => electron.ipcRenderer.invoke('api:business-role-profile-save', data),
   apiGetCurrentUser: () =>
     electron.ipcRenderer.invoke("api:get-current-user"),
   apiUpdateCurrentUserProfile: (data: { firstName?: string; lastName?: string | null; }) =>

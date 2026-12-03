@@ -18,19 +18,38 @@ export type MemorySyncState =
   | 'disabled'
   | 'unavailable'
   | 'error';
-export interface MemoryRepositorySnapshot {
+export interface MemoryRevisionEvidence {
+  /** Local HEAD reference only; not remote/projection or object-validation proof. */
+  revision?: string;
+  revisionStatus?: 'available' | 'unborn' | 'unavailable';
+  revisionSource?: 'local_git_head';
+  revisionVerification?: 'reference_only';
+  revisionErrorCode?: string;
+  workingTree?: 'not_checked';
+}
+export interface AgentMemoryCapabilities {
+  status: boolean; list: boolean; read: boolean; search: boolean;
+  sync: boolean; commit: boolean; push: boolean;
+}
+export interface MemoryRepositorySnapshot extends MemoryRevisionEvidence {
   name: string;
   isPrimary: boolean;
   path: string | null;
   readOnly: boolean;
   state: MemorySyncState;
-  revision?: string;
   lastSuccessfulSyncAt?: string;
   errorCode?: string;
   lastPushedRevision?: string;
   lastSuccessfulPushAt?: string;
 }
-export interface AgentMemorySnapshot {
+export interface AgentMemorySnapshot extends MemoryRevisionEvidence {
+  adapter?: 'native';
+  adapterReadOnly?: boolean;
+  capabilities?: AgentMemoryCapabilities;
+  verification?: 'runtime_bound_checkout_revalidated';
+  remoteFreshness?: 'not_checked';
+  publication?: 'not_checked';
+  compiledContextRevision?: 'not_checked';
   agentId: string;
   state: MemorySyncState;
   memoryDir: string | null;

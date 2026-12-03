@@ -100,6 +100,10 @@ export function initializeApiIpcHandlers(): void {
     return result;
   });
 
+  ipcMain.handle('api:business-roles-list', async () => api.listBusinessRoles());
+  ipcMain.handle('api:business-role-profile-get', async () => api.getBusinessRoleProfile());
+  ipcMain.handle('api:business-role-profile-save', async (_, data) => api.saveBusinessRoleProfile(data));
+
   ipcMain.handle("api:get-current-user", async () => {
     console.log('[API IPC] get-current-user:', api.currentUser?.email);
     return api.currentUser;

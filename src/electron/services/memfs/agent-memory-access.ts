@@ -9,7 +9,7 @@ export const AGENT_MEMORY_PARAMETERS = {
     action: { type: 'string', enum: ['status', 'list', 'read', 'search', 'sync', 'push'] },
     repository: { type: 'string' },
     confirm: { type: 'boolean', description: 'Required true for explicit primary-memory push.' },
-    expectedRevision: { type: 'string', pattern: '^[a-fA-F0-9]{40}([a-fA-F0-9]{24})?$', description: 'Exact committed HEAD returned by status; required for push.' },
+    expectedRevision: { type: 'string', pattern: '^[a-fA-F0-9]{40}([a-fA-F0-9]{24})?$', description: 'Exact committed HEAD from status, required only for supported push. A local revision does not imply push capability; inspect status capabilities first.' },
     path: {
       type: 'string',
       description: 'Relative file/directory in your returned memory repository.',
@@ -19,7 +19,7 @@ export const AGENT_MEMORY_PARAMETERS = {
   },
 };
 export const AGENT_MEMORY_DESCRIPTION =
-  'Inspect your current agent memory checkout and attached shared repositories: status, bounded list/read/search, or safe download/sync. Runtime supplies identity and roots; no arbitrary agentId. For the manual-cache adapter, explicit sync prepares the scoped checkout before reads; otherwise MEMORY_SYNC_REQUIRED is returned. For an active native MemFS adapter, status/list/read/search use the runtime-verified mounted checkout directly. Native sync/push may be unsupported by that adapter; report this without a credential, identity or filesystem fallback. Chat never starts a separate manual-cache Git refresh. Sync does not commit, push, reset, stash or enable agents. Explicit push publishes only the current agent primary memory using scoped credentials, requires confirm=true and expectedRevision from status, and never commits, writes shared repos or force-pushes. Read-only transports remain unsupported for push. Do not bypass governance/managed-memory ownership. A local file or verified remote Git ref is not proof current compiled memory was loaded.';
+  'Inspect your current agent memory checkout and attached shared repositories: status, bounded list/read/search, or safe download/sync. Runtime supplies identity and roots; no arbitrary agentId. For the manual-cache adapter, explicit sync prepares the scoped checkout before reads; otherwise MEMORY_SYNC_REQUIRED is returned. For an active native MemFS adapter, status/list/read/search use the runtime-verified mounted checkout directly. Status explicitly reports adapter capabilities. The current native adapter does not support sync, commit or push; a local HEAD reference is not publication capability, a clean-tree assertion or remote/compiled freshness proof. Check capabilities first; report limitations without a credential, identity or filesystem fallback. Chat never starts a separate manual-cache Git refresh. Sync does not commit, push, reset, stash or enable agents. Explicit push publishes only the current agent primary memory using scoped credentials, requires confirm=true and expectedRevision from status, and never commits, writes shared repos or force-pushes. Read-only transports remain unsupported for push. Do not bypass governance/managed-memory ownership. A local file or verified remote Git ref is not proof current compiled memory was loaded.';
 const MAX = 256 * 1024;
 function rel(value: unknown) {
   if (value === undefined || value === '') return '';
@@ -138,7 +138,7 @@ export async function executeAgentMemory(
     if (args.repository !== undefined && args.repository !== 'memory') throw Error('SHARED_MEMORY_PUSH_NOT_ALLOWED');
     if (args.path !== undefined || args.query !== undefined || args.limit !== undefined) throw Error('INVALID_MEMORY_PUSH_ARGUMENT');
     const before = await access.snapshot(); if (before.agentId !== agentId) throw Error('MEMORY_IDENTITY_MISMATCH');
-    if (!access.push) throw Error('MEMORY_PUSH_UNAVAILABLE');
+    if (before.capabilities?.push === false || !access.push) throw Error('MEMORY_PUSH_UNAVAILABLE');
     return access.push({ confirm: true, expectedRevision: typeof args.expectedRevision === 'string' ? args.expectedRevision : '', signal });
   }
   if (args.confirm !== undefined || args.expectedRevision !== undefined) throw Error('INVALID_MEMORY_ACTION_ARGUMENT');

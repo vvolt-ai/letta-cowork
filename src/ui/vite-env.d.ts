@@ -217,6 +217,9 @@ interface Window {
 
     // Authentication
     apiIsAuthenticated: () => Promise<boolean>;
+    apiListBusinessRoles: () => Promise<import('../electron/api/types/business-role').BusinessRole[]>;
+    apiGetBusinessRoleProfile: () => Promise<import('../electron/api/types/business-role').BusinessRoleProfile>;
+    apiSaveBusinessRoleProfile: (data: import('../electron/api/types/business-role').SaveBusinessRoleProfile) => Promise<import('../electron/api/types/business-role').BusinessRoleProfile>;
     apiGetCurrentUser: () => Promise<{
       id: string;
       email: string;

@@ -6,6 +6,7 @@
  */
 
 import { BaseHttpClient } from "./base-client.js";
+import type { BusinessRole, BusinessRoleProfile, SaveBusinessRoleProfile } from '../types/business-role.js';
 import { RuntimeSecretCache, logRuntimeSecretEvent, type RuntimeSecretCacheOutcome } from './runtime-secret-cache.js';
 import { ChannelEndpoints } from "../endpoints/channels.js";
 import { ConnectorEndpoints } from "../endpoints/connectors.js";
@@ -209,6 +210,10 @@ export class VeraCoworkApiClient extends BaseHttpClient {
 
     return user;
   }
+
+  async listBusinessRoles(): Promise<BusinessRole[]> { return this.request('/business-roles'); }
+  async getBusinessRoleProfile(): Promise<BusinessRoleProfile> { return this.request('/business-roles/me'); }
+  async saveBusinessRoleProfile(data: SaveBusinessRoleProfile): Promise<BusinessRoleProfile> { return this.request('/business-roles/me', {method:'PUT',body:data}); }
 
   async updateCurrentUserProfile(data: {
     firstName?: string;

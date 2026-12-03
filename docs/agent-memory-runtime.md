@@ -1,6 +1,18 @@
 # Per-agent memory in Cowork execution
 
-Cowork exposes primary and already-attached shared-memory access using each eligible SDK session's actual selected Letta connection. As requested2026-10-29, normal chat startup does not automatically prepare or refresh the local Git checkout; explicit AgentMemory sync does. It exposes **AgentMemory** (`status`, `list`, `read`, `search`, `sync`, explicit confirmed `push`)  and supplies scoped memory paths/status to the model and local tools. This is read/use/safe-refresh parity, not the full upstream memory-worker/reflection/auto-commit subsystem. [SDK execution](desktop-agent-sdk-runtime.md) uses native stateless mode to preserve this existing scoped checkout rather than create a competing memory owner.
+Cowork has distinct **native MemFS** and legacy/manual-cache adapters. Current memory-enabled desktop [SDK execution](desktop-agent-sdk-runtime.md) reads the native runtime-bound checkout; deliberately disabled/legacy paths retain the scoped manual-cache behavior documented below. Their capabilities are not interchangeable.
+
+## Native status contract
+
+The desktop native adapter supports only `status`, `list`, `read`, and `search`. Status reports `adapter: native`, `adapterReadOnly: true` and explicit capabilities, including `sync: false`, `commit: false`, `push: false`. Adapter read-only describes this interface, not independent proof of OS write permissions. It does not mean native MemFS itself is disabled or every other runtime lacks publication support.
+
+A bounded, passive filesystem read of the verified checkout's Git HEAD reference reports `revisionStatus: available`, `unborn` or `unavailable`. When available, the full local SHA appears as `revision` on the primary repository and top-level status, with `revisionSource: local_git_head` and `revisionVerification: reference_only`. Loose refs, detached HEAD and packed refs are supported. This parses a local reference; it does not independently verify a commit object's existence/type, authenticate a Git remote, establish sync/compiled-context freshness, or include uncommitted edits. Missing/invalid/unsafe/oversized metadata returns a bounded reason without inventing a SHA. Working-tree cleanliness is `not_checked`, never assumed clean.
+
+`remoteFreshness`, `publication` and `compiledContextRevision` remain `not_checked`; `sharedDiscovery: unavailable` concerns shared discovery only. A local revision does **not** enable push: inspect capabilities first. Native sync/push remain unsupported through this adapter, and AgentMemory has no commit action. Do not guess `expectedRevision`, borrow another identity, use a read-only proxy for writes or bypass this boundary with shell Git/credentials. No status/read call refreshes, commits, pushes, creates a branch, invokes hooks or changes local files. Scope/root checks are repeated around metadata inspection. No live agent memory was read or published as an implementation test.
+
+## Manual-cache adapter (separate legacy/explicit path)
+
+The manual-cache adapter exposes primary and already-attached shared-memory access using the session's actual selected Letta connection. As requested2026-10-29, normal chat startup does not automatically prepare or refresh that cache; explicit AgentMemory sync does. It exposes scoped reads, explicit sync and confirmed push only where its own transport supports them. The following cache/download/publication sections describe that adapter, not native capabilities. This is not the full upstream memory-worker/reflection/auto-commit subsystem.
 
 ## Behavior and scope
 
