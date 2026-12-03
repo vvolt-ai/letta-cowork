@@ -103,8 +103,15 @@ export function isClientTool(name: string): boolean {
     return registry.has(name);
 }
 
-export function getClientToolsForWire(): ClientToolWireDef[] {
-    return Array.from(registry.values()).map((t) => ({
+/** Auto sessions use native core implementations, not their copied ports.
+ * Keep the UI-backed question tool because SDK native questions are excluded.
+ * Custom skill loading remains for Cowork's approved bundle/memory roots. */
+const NATIVE_AUTO_REPLACEMENTS = new Set([
+    ...lettaCodeTools.filter(tool => tool.name !== 'AskUserQuestion').map(tool => tool.name),
+    'Bash', 'Agent', 'SetWorkingDirectory',
+]);
+export function getClientToolsForWire(options?: { nativeAuto?: boolean }): ClientToolWireDef[] {
+    return Array.from(registry.values()).filter(tool => !options?.nativeAuto || !NATIVE_AUTO_REPLACEMENTS.has(tool.name)).map((t) => ({
         name: t.name,
         description: t.description,
         parameters: t.parameters,

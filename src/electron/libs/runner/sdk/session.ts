@@ -36,6 +36,7 @@ import { PlanModeManager } from '../plan-mode/mode-manager.js';
 import { buildTurnReminders, createReminderState } from '../plan-mode/reminders.js';
 import { DesktopNativeControls } from './native-controls.js';
 import {delegatedToolNames} from './tool-grants.js';
+import {admittedNativeTools,authorizeNativeTool,usesNativeAuto} from './native-tools.js';
 import {ODOO_ATTACHMENT_TOOL} from '../../../services/client-tools/runners/_shared/attachmentApproval.js';
 import {StartupTiming,abortableSetupRead} from './startup-timing.js';
 import {readWithDeadline,waitForRead} from '../../../services/letta-runtime/read-deadline.js';
@@ -61,6 +62,8 @@ export interface DesktopSdkSessionOptions {
   scope?: DesktopSdkScope;
   inheritedContext?: ToolRunContext;
   tools?: readonly string[];
+  /** Legacy explicit limited-native override; normal sessions use Auto. Not model input. */
+  nativeTools?: readonly string[];
   /** Default on for broad catalogs; thin allowlists remain direct. */
   progressiveTools?: boolean;
   maxTurns?: number;
@@ -182,6 +185,9 @@ export class DesktopSdkSession {
   private readonly reminderState = createReminderState();
   private readonly aliasPrefix = 'cowork_' + randomUUID().replace(/-/g, '').slice(0, 10) + '_';
   private readonly aliases = new Map<string, string>();
+  private nativeAuto = false;
+  private readonly nativeNames = new Set<string>();
+  private readonly nativeApprovals = new Set<string>();
   private toolCatalog?: DesktopToolCatalog;
   private readonly permissions = new Map<
     string,
@@ -429,6 +435,9 @@ export class DesktopSdkSession {
     // canonical ownership validation. Normal chat does not refresh local Git.
     await Promise.all([this.prepareMemory(),this.prepareRuntimeEnv()]);
     this.checkOpen();
+    this.nativeAuto = usesNativeAuto(this.options);
+    for (const name of admittedNativeTools(this.options.nativeTools,this.options.tools)) this.nativeNames.add(name);
+    if (this.nativeNames.size && this.options.maxTurns !== undefined) throw Error('SDK_NATIVE_HEADLESS_ADMISSION_NOT_VERIFIED');
     this.toolCatalog=new DesktopToolCatalog(this.enabledDefinitions(),this.options.progressiveTools!==false);
     const definitions = this.toolCatalog.bootstrap();
     const tools: AnyAgentTool[] = definitions.map((tool, index) => {
@@ -474,16 +483,52 @@ export class DesktopSdkSession {
     if (this.binding.poolReused !== undefined) this.timing.mark(this.binding.poolReused ? 'pool_reused' : 'pool_cold_start');
     this.sdk = await this.timing.measure('native_connect',()=>(this.dependencies.open ?? openSdk)(this.binding!, this.controls!));
     this.checkOpen();
+    try { console.info('[native-toolset] ' + JSON.stringify({source:'cowork.sdk-options',traceId:this.timing.traceId,preset:this.nativeAuto?'auto':'none',permissionMode:this.nativeAuto?(this.options.permissionMode??'unrestricted'):(this.nativeNames.size?'strict':'standard'),availabilityFilter:this.nativeAuto?'omitted':'exact',skillSources:this.nativeAuto?'harness-defaults':'disabled'})); } catch { /* Diagnostics only. */ }
     this.native = this.sdk.resumeSession(this._conversationId!, {
       cwd: this.cwd,
       tools,
-      toolset: { base: 'none' },
-      skillSources: [],
+      toolset: this.nativeAuto ? {base:'auto'} : {base:'none',...(this.nativeNames.size?{include:[...this.nativeNames]}:{})},
+      ...(this.nativeAuto ? {} : {allowedTools:[...tools.map(tool=>tool.name),...this.nativeNames],skillSources:[]}),
       stateless: this.options.memoryDisabled === true,
-      // All registered aliases ask the SDK callback first. User-selected modes
-      // are enforced by Cowork's policy, including AskUserQuestion in auto mode.
-      permissionMode: 'standard',
+      // Auto availability is independent of approvals. Honor the selected SDK
+      // mode (default Full Access/unrestricted). SDK-native calls may auto-run;
+      // Cowork extras still enforce policy inside executeTool even when the SDK
+      // skips its approval callback. UI questions are never auto-answered.
+      permissionMode: this.nativeAuto ? (this.options.permissionMode ?? 'unrestricted') : (this.nativeNames.size ? 'strict' : 'standard'),
       canUseTool: async (alias, input, context) => {
+        if (this.nativeAuto && !this.aliases.has(alias)) {
+          // Native names are owned/resolved by the selected harness preset, not
+          // a copied name list. Never reinterpret an unknown Cowork wire alias.
+          if(alias.startsWith('cowork_'))return {behavior:'deny',message:'Unregistered Cowork alias.'};
+          try {
+            this.checkOpen();
+            if(!this.sent||!this.controls?.hasSubmitted||this.proof||this.controls.hasTerminalProof())throw Error('SDK_NATIVE_TOOL_HAS_NO_ACTIVE_INPUT');
+            this.controls.assertExclusive();
+            if(!this.controls.hasActiveOwnedRun)throw Error('SDK_NATIVE_TOOL_HAS_NO_OWNED_RUN');
+            const decision=await this.permission(alias,input);
+            this.checkOpen();
+            this.controls.assertExclusive();
+            if(this.proof||this.controls.hasTerminalProof())throw Error('SDK_TOOL_AFTER_TERMINAL_DENIED');
+            return decision;
+          }catch(error){return {behavior:'deny',message:this.safe(error instanceof Error?error.message:'Native tool unavailable.')};}
+        }
+        if (this.nativeNames.has(alias)) {
+          const id=context?.toolCallId;
+          if (typeof id!=='string' || !id.trim() || id.length>256 || this.nativeApprovals.has(id)) return {behavior:'deny',message:'Native tool requires a fresh correlated approval; do not replay an uncertain call.'};
+          this.nativeApprovals.add(id);
+          try {
+            return await authorizeNativeTool({name:alias,args:input,toolCallId:id,admitted:[...this.nativeNames],
+              assertOwned:()=>{
+                this.checkOpen();
+                if(!this.sent||!this.controls?.hasSubmitted||this.proof||this.controls.hasTerminalProof())throw Error('SDK_NATIVE_TOOL_HAS_NO_ACTIVE_INPUT');
+                this.controls.assertExclusive();
+                if(!this.controls.hasActiveOwnedRun)throw Error('SDK_NATIVE_TOOL_HAS_NO_OWNED_RUN');
+              },
+              checkPlan:()=>this.planMode.checkPermission(alias,input),
+              permission:()=>this.permission(alias,input),
+            });
+          } catch(error) { return {behavior:'deny',message:this.safe(error instanceof Error?error.message:'Native tool unavailable.')}; }
+        }
         const name = this.aliases.get(alias);
         if (!name || !context?.toolCallId)
           return {
@@ -514,11 +559,35 @@ export class DesktopSdkSession {
       // SDK0.8.90 types declare bootstrap.memfsEnabled but its runtime omits
       // that field. Fresh native device status reports the active directory;
       // verify that scope/path plus the real checkout instead of trusting types.
-      const directory = await waitNativeMemoryDirectory(this.binding.memoryDirectory, true, () => this.native!.getDeviceStatus(), this.ctrl.signal);
+      let lastDeviceMemoryObservation: string | undefined;
+      const directory = await waitNativeMemoryDirectory(this.binding.memoryDirectory, true, async () => {
+        this.checkOpen();
+        const status = await this.native!.getDeviceStatus();
+        this.checkOpen();
+        // Whitelist diagnostics; never log the full device status, credentials,
+        // prompts or environment. Repeated null-directory polls log only once.
+        const observation = {
+          source: 'sdk.getDeviceStatus',
+          traceId: this.timing.traceId,
+          requestedStateless: this.options.memoryDisabled === true,
+          memoryDisabled: this.options.memoryDisabled === true,
+          sdkStatusQueried: true,
+          memoryDirectory: typeof status.memoryDirectory === 'string' ? this.safe(status.memoryDirectory).slice(0,2048) : null,
+          directoryMatchesExpected: status.memoryDirectory === this.binding!.memoryDirectory,
+        };
+        const signature = JSON.stringify(observation);
+        if (signature !== lastDeviceMemoryObservation) {
+          lastDeviceMemoryObservation = signature;
+          try { console.info('[native-memfs-status] ' + signature); } catch { /* Diagnostics must not fail initialization. */ }
+        }
+        return status;
+      }, this.ctrl.signal);
       this.memoryAccess = nativeMemoryAccess(this._agentId!, directory, () => this.checkOpen());
       this.nativeMemoryNotice = nativeMemoryNotice(await this.memoryAccess.snapshot());
       this.runtimeEnv = Object.freeze({ ...this.runtimeEnv, MEMORY_DIR: directory });
       this.checkOpen();
+    } else {
+      try { console.info('[native-memfs-status] ' + JSON.stringify({source:'cowork.session-options',traceId:this.timing.traceId,requestedStateless:true,memoryDisabled:true,sdkStatusQueried:false})); } catch { /* Diagnostics only. */ }
     }
     return {
       type: 'init',
@@ -529,7 +598,7 @@ export class DesktopSdkSession {
       memfsEnabled: this.options.memoryDisabled !== true,
     };
   }
-  private enabledDefinitions(){return getClientToolsForWire().filter(tool=>!this.options.tools||this.options.tools.includes(tool.name));}
+  private enabledDefinitions(){return getClientToolsForWire({nativeAuto:this.nativeAuto}).filter(tool=>!this.nativeNames.has(tool.name)&&(!this.options.tools||this.options.tools.includes(tool.name)));}
   private resolveTool(alias:string,input:unknown):DesktopOperation{
     const name=this.aliases.get(alias);if(!name||!this.toolCatalog)throw Error('Unregistered desktop tool.');
     return this.toolCatalog.resolve(name,input,this.enabledDefinitions());
@@ -717,7 +786,11 @@ export class DesktopSdkSession {
           signal: request.signal,
           runtimeEnv: request.agentId === this._agentId ? this.runtimeEnv : undefined,
         },
-        tools: delegatedToolNames(getClientToolsForWire().map(tool=>tool.name),this.options.tools),
+        // Budgeted children must not use native additions until their callback
+        // path is verified. Delegate only actually exposed Cowork executors;
+        // do not silently restore a hidden overlapping native tool as Cowork.
+        tools: delegatedToolNames(this.enabledDefinitions().map(tool=>tool.name),this.options.tools),
+        nativeTools: [],
         progressiveTools: this.options.progressiveTools,
         maxTurns: 25,
       },
