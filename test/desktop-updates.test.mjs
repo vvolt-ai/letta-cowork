@@ -295,6 +295,110 @@ test('unsafe URL schemes, credentials, local hosts and fragments are rejected', 
   ])
     assert.throws(() => safeDownloadUrl(url));
 });
+test('required updates ignore existing snoozes and reject dismissal through owned IPC', async () => {
+  const h = harness();
+  await h.service.check();
+  h.service.dismiss('1.0.3');
+  const originalSnooze = h.snooze;
+  h.data = { ...good(), release: { ...good().release, required: true } };
+  const state = await h.service.check(true, true);
+  assert.equal(state.release.required, true);
+  assert.equal(state.showPrompt, true);
+  const callbacks = new Map(),
+    frame = {},
+    contents = { mainFrame: frame };
+  const off = registerUpdateIpc(
+    { webContents: contents },
+    h.service,
+    { handle: (key, fn) => callbacks.set(key, fn), removeHandler: (key) => callbacks.delete(key) },
+    () => {},
+    () => true,
+  );
+  assert.throws(
+    () =>
+      callbacks.get('desktop-updates:dismiss')({ sender: contents, senderFrame: frame }, '1.0.3'),
+    /required/i,
+  );
+  assert.equal(h.service.getState().showPrompt, true);
+  assert.deepEqual(h.snooze, originalSnooze);
+  off();
+});
+test('opening a required download does not dismiss its prompt', async () => {
+  const h = harness();
+  h.data = { ...good(), release: { ...good().release, required: true } };
+  await h.service.check(true);
+  await h.service.download('1.0.3');
+  assert.equal(h.opened.length, 1);
+  assert.equal(h.service.getState().downloadOpened, true);
+  assert.equal(h.service.getState().showPrompt, true);
+});
+test('omitted and false required flags preserve optional updates; invalid values are rejected', async () => {
+  for (const required of [undefined, false]) {
+    const h = harness();
+    h.data = { ...good(), release: { ...good().release, required } };
+    assert.equal((await h.service.check(true)).release.required, false);
+    h.service.dismiss('1.0.3');
+    assert.equal(h.service.getState().showPrompt, false);
+  }
+  for (const required of [null, 'true', 'false', 0, 1, {}, []]) {
+    const h = harness();
+    h.data = { ...good(), release: { ...good().release, required } };
+    assert.equal((await h.service.check(true)).status, 'error');
+  }
+});
+test('same-scope checking and network failures never hide a known required update', async () => {
+  let result = { ...good(), release: { ...good().release, required: true } };
+  const h = harness({
+    scope: () => ({
+      key: 'fixture',
+      fetchLatest: async () => {
+        if (result instanceof Error) throw result;
+        return result;
+      },
+    }),
+  });
+  await h.service.check(true);
+  result = Error('offline');
+  const start = h.events.length;
+  await h.service.check(true, true);
+  assert.ok(
+    h.events
+      .slice(start)
+      .every((state) => state.status === 'available' && state.release.required && state.showPrompt),
+  );
+  assert.match(h.service.getState().message, /Could not/);
+  assert.equal(h.opened.length, 0);
+});
+test('malformed subsequent metadata cannot silently disable a known required update', async () => {
+  const h = harness();
+  h.data = { ...good(), release: { ...good().release, required: true } };
+  await h.service.check(true);
+  h.data = { ...good(), release: { ...good().release, required: 'false' } };
+  const state = await h.service.check(true, true);
+  assert.equal(state.release.required, true);
+  assert.equal(state.showPrompt, true);
+  await assert.rejects(h.service.download('1.0.3'), /Check for updates/);
+  assert.equal(h.opened.length, 0);
+});
+test('a valid optional or current response can remove a same-scope requirement', async () => {
+  const h = harness();
+  h.data = { ...good(), release: { ...good().release, required: true } };
+  await h.service.check(true);
+  h.data = good();
+  assert.equal((await h.service.check(true, true)).release.required, false);
+  h.service.dismiss('1.0.3');
+  assert.equal(h.service.getState().showPrompt, false);
+  h.data = { schemaVersion: 1, currentVersion: '1.0.2', status: 'up-to-date' };
+  assert.equal((await h.service.check(true, true)).release, undefined);
+});
+test('required metadata does not cross an account scope boundary', async () => {
+  const h = harness();
+  h.data = { ...good(), release: { ...good().release, required: true } };
+  await h.service.check(true);
+  h.key = 'scope-b';
+  assert.equal(h.service.getState().release, undefined);
+  await assert.rejects(h.service.download('1.0.3'), /Check for updates/);
+});
 test('transport preserves the selected Vera base path, sends auth only in headers and forbids redirects', async () => {
   let request;
   await fetchDesktopRelease(

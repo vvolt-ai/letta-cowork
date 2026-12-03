@@ -12,9 +12,14 @@ app
   .then(async () => {
     let window, unwire;
     try {
-      const codeRoot = process.env.COWORK_UPDATE_FIXTURE_CODE_ROOT || join(__dirname, '../dist-electron');
-      const { DesktopUpdateService } = await import(pathToFileURL(join(codeRoot, 'services/desktop-updates/update-service.js')).href);
-      const { registerUpdateIpc } = await import(pathToFileURL(join(codeRoot, 'services/desktop-updates/update-ipc.js')).href);
+      const codeRoot =
+        process.env.COWORK_UPDATE_FIXTURE_CODE_ROOT || join(__dirname, '../dist-electron');
+      const { DesktopUpdateService } = await import(
+        pathToFileURL(join(codeRoot, 'services/desktop-updates/update-service.js')).href
+      );
+      const { registerUpdateIpc } = await import(
+        pathToFileURL(join(codeRoot, 'services/desktop-updates/update-ipc.js')).href
+      );
       const url = pathToFileURL(join(__dirname, 'desktop-update-ipc.fixture.html')).href;
       window = new BrowserWindow({
         show: false,
@@ -27,7 +32,8 @@ app
       });
       let snooze,
         opened = 0,
-        requests = 0;
+        requests = 0,
+        required = false;
       const service = new DesktopUpdateService({
         version: '1.0.2',
         platform: 'darwin',
@@ -44,6 +50,7 @@ app
               status: 'available',
               release: {
                 version: '1.0.3',
+                required,
                 platform: 'darwin',
                 arch: 'arm64',
                 format: 'dmg',
@@ -85,9 +92,23 @@ app
       assert.ok(!JSON.stringify(result.available).includes('https://'));
       assert.equal(opened, 1);
       assert.equal(requests, 2);
+      required = true;
+      await service.check(true, true);
+      const forced = await window.webContents.executeJavaScript(
+        `(async()=>{let denied=false;try{await window.electron.dismissDesktopUpdate('1.0.3');}catch{denied=true;}const download=await window.electron.downloadDesktopUpdate('1.0.3');return{denied,download,state:await window.electron.getDesktopUpdateState()};})()`,
+      );
+      assert.equal(forced.denied, true);
+      assert.equal(forced.download.opened, true);
+      assert.equal(forced.state.release.required, true);
+      assert.equal(forced.state.showPrompt, true);
+      assert.equal(forced.state.downloadOpened, true);
+      assert.equal(opened, 2);
+      assert.equal(requests, 4);
       console.log(
         JSON.stringify({
           updatePreload: true,
+          requiredDismissalDenied: forced.denied,
+          requiredPromptAfterDownload: forced.state.showPrompt,
           ipc: true,
           scope: true,
           snooze: true,

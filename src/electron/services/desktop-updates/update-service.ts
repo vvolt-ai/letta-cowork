@@ -123,9 +123,17 @@ export class DesktopUpdateService {
         message: 'Only stable app versions support this update channel.',
       });
     const op = ++this.operation;
+    const requiredState =
+      this.state.status === 'available' && this.state.release?.required
+        ? this.snapshot()
+        : undefined;
     this.lastAttempt = this.deps.now();
     this.approved = undefined;
-    this.publish({ ...this.initial('checking'), lastCheckedAt: this.state.lastCheckedAt });
+    this.publish(
+      requiredState
+        ? { ...requiredState, showPrompt: true, message: 'Checking update requirements…' }
+        : { ...this.initial('checking'), lastCheckedAt: this.state.lastCheckedAt },
+    );
     const promise = (async () => {
       try {
         const raw = await scope.fetchLatest();
@@ -143,7 +151,9 @@ export class DesktopUpdateService {
               ? 'Sign in to Vera to check for app updates.'
               : 'Could not check for updates. Check your Vera connection and try again.';
         return this.publish({
-          ...this.initial(status === 404 ? 'unconfigured' : 'error'),
+          ...(requiredState
+            ? { ...requiredState, showPrompt: true }
+            : this.initial(status === 404 ? 'unconfigured' : 'error')),
           lastCheckedAt: this.deps.now(),
           message,
         });
@@ -189,6 +199,7 @@ export class DesktopUpdateService {
       r.format !== format ||
       typeof r.notes !== 'string' ||
       r.notes.length > 6000 ||
+      (r.required !== undefined && typeof r.required !== 'boolean') ||
       typeof r.publishedAt !== 'string' ||
       !Number.isFinite(Date.parse(r.publishedAt)) ||
       Date.parse(r.publishedAt) > this.deps.now() ||
@@ -202,6 +213,7 @@ export class DesktopUpdateService {
     const url = safeDownloadUrl(r.downloadUrl);
     const release: DesktopReleaseSummary = {
       version: String(r.version),
+      required: r.required === true,
       publishedAt: r.publishedAt,
       notes: r.notes,
       format,
@@ -214,6 +226,7 @@ export class DesktopUpdateService {
       until?: unknown;
     } | null;
     const hidden =
+      !release.required &&
       !manual &&
       snooze?.scope === key &&
       snooze.version === release.version &&
@@ -227,6 +240,8 @@ export class DesktopUpdateService {
   dismiss(version: unknown): DesktopUpdateState {
     const scope = this.currentScope();
     if (scope && this.state.status === 'available' && version === this.state.release?.version) {
+      if (this.state.release?.required)
+        throw Error('This update is required and cannot be dismissed.');
       this.deps.writeSnooze({
         scope: scope.key,
         version: String(version),
@@ -256,7 +271,11 @@ export class DesktopUpdateService {
       throw Error('Update details changed. Check for updates again.');
     await this.deps.openDownload(safeDownloadUrl(approved.url));
     if (this.currentScope()?.key === key)
-      this.publish({ ...this.state, showPrompt: false, downloadOpened: true });
+      this.publish({
+        ...this.state,
+        showPrompt: this.state.release?.required === true,
+        downloadOpened: true,
+      });
     return { opened: true };
   }
 }

@@ -62,8 +62,19 @@ function useDesktopUpdates() {
   };
 }
 export function AppUpdateNotice() {
-  const { state, busy, error, later, download } = useDesktopUpdates();
-  if (state?.status !== 'available' || !state.showPrompt || !state.release) return null;
+  const { state, busy, error, later, download, check } = useDesktopUpdates();
+  if (!state?.release) return null;
+  if (state.release.required)
+    return (
+      <RequiredUpdateNotice
+        state={state}
+        busy={busy}
+        error={error}
+        download={download}
+        check={check}
+      />
+    );
+  if (state.status !== 'available' || !state.showPrompt) return null;
   return (
     <aside
       role='status'
@@ -108,13 +119,126 @@ export function AppUpdateNotice() {
     </aside>
   );
 }
+function RequiredUpdateNotice({
+  state,
+  busy,
+  error,
+  download,
+  check,
+}: {
+  state: DesktopUpdateState;
+  busy: boolean;
+  error: string | null;
+  download: () => Promise<void> | undefined;
+  check: () => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const node = dialog.current;
+    if (!node) return;
+    // The native modal top layer makes the rest of the window inert.
+    node.showModal();
+    return () => {
+      if (node.open) node.close();
+    };
+  }, []);
+  return (
+    <dialog
+      ref={dialog}
+      role='alertdialog'
+      aria-modal='true'
+      tabIndex={-1}
+      aria-labelledby='required-update-title'
+      aria-describedby='required-update-description'
+      onCancel={(event) => event.preventDefault()}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab') return;
+        const node = event.currentTarget;
+        const buttons = node.querySelectorAll<HTMLButtonElement>('button:not([disabled])');
+        const first = buttons[0],
+          last = buttons[buttons.length - 1];
+        if (!first) {
+          event.preventDefault();
+          node.focus();
+          return;
+        }
+        if (
+          event.shiftKey &&
+          (document.activeElement === first || document.activeElement === node)
+        ) {
+          event.preventDefault();
+          last.focus();
+        } else if (
+          !event.shiftKey &&
+          (document.activeElement === last || document.activeElement === node)
+        ) {
+          event.preventDefault();
+          first.focus();
+        }
+      }}
+      className='m-auto w-[440px] max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6 text-ink-900 shadow-elevated backdrop:bg-black/60'
+    >
+      <h2 id='required-update-title' className='text-lg font-semibold'>
+        Update required
+      </h2>
+      <p id='required-update-description' className='mt-2 text-sm'>
+        Vera Cowork {state.release?.version} is required. You are using {state.currentVersion}.
+        Download and install the update, then relaunch Cowork to continue.
+      </p>
+      {state.release?.notes && (
+        <p className='mt-3 max-h-40 overflow-y-auto whitespace-pre-wrap text-sm'>
+          {state.release.notes}
+        </p>
+      )}
+      <p className='mt-3 text-xs text-muted'>
+        This update cannot be postponed. Cowork will not install it or restart active work
+        automatically.
+      </p>
+      {state.downloadOpened && (
+        <p role='status' className='mt-3 text-sm'>
+          Download opened in your browser. This screen remains until you run an updated version.
+        </p>
+      )}
+      {state.message && (
+        <p role='status' className='mt-2 text-sm'>
+          {state.message}
+        </p>
+      )}
+      {error && (
+        <p role='alert' className='mt-2 text-sm text-red-600'>
+          {error}
+        </p>
+      )}
+      <div className='mt-5 flex justify-end gap-2'>
+        <button
+          type='button'
+          disabled={busy}
+          onClick={() => void check()}
+          className='rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm disabled:opacity-50'
+        >
+          Check again
+        </button>
+        <button
+          type='button'
+          disabled={busy}
+          onClick={() => void download()}
+          className='rounded-lg bg-[var(--color-accent)] px-3 py-2 text-sm text-white disabled:opacity-50'
+        >
+          {busy ? 'Checking…' : 'Download update'}
+        </button>
+      </div>
+    </dialog>
+  );
+}
 export function AppUpdatesPanel() {
   const { state, busy, error, check, download, later } = useDesktopUpdates();
   const status = state?.status ?? 'idle';
   const title: Record<string, string> = {
     idle: 'Check for a newer version',
     checking: 'Checking for updates…',
-    available: `Vera Cowork ${state?.release?.version ?? ''} is available`,
+    available: state?.release?.required
+      ? `Update required: Vera Cowork ${state.release.version}`
+      : `Vera Cowork ${state?.release?.version ?? ''} is available`,
     'up-to-date': 'You are up to date',
     unconfigured: 'Release feed not configured',
     unsupported: 'No compatible update available',
@@ -187,20 +311,23 @@ export function AppUpdatesPanel() {
             >
               Download update
             </button>
-            <button
-              type='button'
-              disabled={busy}
-              onClick={() => void later()}
-              className='rounded-lg border border-[var(--color-border)] px-4 py-2 text-sm disabled:opacity-50'
-            >
-              Remind me tomorrow
-            </button>
+            {!state?.release?.required && (
+              <button
+                type='button'
+                disabled={busy}
+                onClick={() => void later()}
+                className='rounded-lg border border-[var(--color-border)] px-4 py-2 text-sm disabled:opacity-50'
+              >
+                Remind me tomorrow
+              </button>
+            )}
           </>
         )}
       </div>
       <p className='text-xs text-muted'>
-        Packaged apps check after sign-in and every six hours. Later snoozes this version for 24
-        hours. Development builds check only when requested. No automatic install or restart.
+        Required updates cannot be postponed. Optional updates: packaged apps check after sign-in
+        and every six hours. Later snoozes this version for 24 hours. Development builds check only
+        when requested. No automatic install or restart.
       </p>
     </section>
   );

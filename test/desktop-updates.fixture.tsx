@@ -16,6 +16,7 @@ let state: DesktopUpdateState = {
   showPrompt: true,
   release: {
     version: '1.0.3',
+    required: new URLSearchParams(location.search).get('required') === 'true',
     format: 'dmg',
     publishedAt: '2020-01-01T00:00:00Z',
     notes: 'A safer and faster Cowork. <script>not executable</script>',
@@ -42,12 +43,23 @@ Object.defineProperty(window, 'electron', {
         lastCheckedAt: Date.now(),
       });
     },
-    dismissDesktopUpdate: async () => publish({ ...state, showPrompt: false }),
+    dismissDesktopUpdate: async () => {
+      if (state.release?.required) throw Error('This update is required.');
+      return publish({ ...state, showPrompt: false });
+    },
     downloadDesktopUpdate: async () => {
       downloads++;
-      publish({ ...state, showPrompt: false, downloadOpened: true });
+      publish({ ...state, showPrompt: state.release?.required === true, downloadOpened: true });
       return { opened: true };
     },
+  },
+});
+// Local fixture controls only; never loaded by the application entrypoint.
+Object.assign(window, {
+  __desktopUpdateFixture: {
+    state: () => state,
+    counts: () => ({ downloads, checks }),
+    publish,
   },
 });
 function Fixture() {

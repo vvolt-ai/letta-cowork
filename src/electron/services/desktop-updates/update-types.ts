@@ -9,6 +9,7 @@ export type DesktopUpdateStatus =
   | 'signed-out';
 export interface DesktopReleaseSummary {
   version: string;
+  required: boolean;
   publishedAt: string;
   notes: string;
   format: 'dmg' | 'exe' | 'tar.xz';

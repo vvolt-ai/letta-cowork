@@ -13,6 +13,16 @@ Bhavesh selected the Vera-managed release feed on2026-10-26. Cowork checks appro
 - IPC requires the owned live main frame and the existing trusted UI frame validator. Preload exposes only check/status/dismiss/version-bound download operations. No agent tool is registered for updates. Sandboxing, Node integration and context isolation are not weakened.
 - The notification sits below settings/dialog overlays and away from the existing bottom-right session notifications.
 
+## Required releases
+
+Release metadata accepts a boolean `required`; omitted means false, and malformed values are rejected rather than coerced. Optional releases keep the notice/snooze behavior above. For a newer compatible required release, the native modal dialog blocks interaction with the rest of the window, traps keyboard focus and prevents Escape/outside dismissal. It shows Download update and Check again, not Later or Remind me tomorrow. The main service also rejects dismissal through IPC and ignores stored snoozes, so hiding a renderer button is not the only control.
+
+Opening the browser does not remove a required gate. It remains until a valid feed response no longer requires the installed version (normally after installation and relaunch); same-scope pending checks, network errors and malformed responses do not temporarily hide it. Download URLs/digests are still revalidated. Account/origin changes retain the existing isolation/reset behavior. No automatic installation, app restart, job cancellation or server-side API enforcement is introduced.
+
+Required is a release flag, not a minimum app-version policy. This increment leaves feed authentication and release publication unchanged; the proposed public feed/admin release UI and email-extension/remote updaters are separate work. Clients without the new enforcement need a one-time manual upgrade. No gate is inferred before the first successful authenticated check, and an incompatible target is never offered an unusable installer.
+
+Validation: `test/desktop-updates.test.mjs` covers required/optional/malformed flags, snooze/IPC bypass, recheck/error persistence and scoped downloads. `test/desktop-required-updates.browser.mjs` runs the real components in isolated visible Chrome with mocked local IPC and no real downloads; `test/desktop-update-ipc-smoke.cjs` checks required dismissal/download through a sandboxed Electron preload. These are local fixture checks, not production acceptance.
+
 ## Release setup is still required
 
 The authoritative feed schema and operator checklist live in `ai-platform/services/vera-cowork-server/docs/desktop-updates.md`. Vera provides authenticated `GET /desktop-updates/latest`; approved release metadata is configured with `VERA_DESKTOP_RELEASE_CATALOG` and exact `VERA_DESKTOP_DOWNLOAD_HOSTS` through deployment configuration. There is no user/agent publication API.
