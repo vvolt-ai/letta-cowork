@@ -1,8 +1,18 @@
 # Desktop Agent SDK execution
 
+## Current pair — 2026-12-04 (local, activation separate)
+
+Exact Code **0.34.89** (upstream `9958d38164fd838f83bdf0af4ff0713626004bf4`) / unchanged SDK **0.8.90**. Bun lock, strict native handshake, stock Node/Bun fingerprints and shared-host version key are aligned. SDK peer/Node engine requirements and Electron45.3.0 are unchanged. See [dependency validation and limits](dependency-maintenance.md).
+
+Code now warms metadata, not MemFS, at SDK readiness. For memory-enabled sessions, fresh device scope proof permits one coalesced native `list_memory` preparation only if the expected directory does not exist. Existing/dirty/incomplete directories are not repaired or resynced by this bridge. Fresh post-preparation status plus real non-symlink checkout proof are still required before user input. Failure/timeout/cancellation does not enable a memoryless fallback or retry preparation. Native preparation may clone/sync the new private checkout; it is not a passive status query. No memory policy/path change, forced branch switch, cron/reflection enablement or live memory operation is part of this upgrade.
+
+The managed refusal patch still skips only checkout removal, not refusal marking. Upstream added bounded Git/operation locking but still has no dirty-worktree guard on refusal removal; do not infer that MemFS rollout restrictions below are resolved. No running-app restart, installer, global CLI update or deployment. Commit/push subsequently authorized2026-12-04; publication requires remote ref verification.
+
+Source: [Code delta](https://github.com/letta-ai/letta-code/compare/v0.34.73...v0.34.89), reviewed tagged warmup/recovery/memory-command source and SRI-verified npm artifact.
+
 ## Current native memory policy — 2026-12-01 (source, activation separate)
 
-Native MemFS is now the default for trusted desktop sessions, with explicit internal memory-off compatibility paths retained. Startup verifies the fresh scoped native memory directory and real checkout before sending model input. Managed0.34.73 refusal handling preserves dirty checkouts while still disabling denied memory; memory-enabled homes survive shutdown. The scope-versioned pool cannot reuse old memory-off hosts as enabled ones. No native cron scheduler or automatic reflection is enabled. The prior memory-off notes below describe earlier validations, not the current source policy.
+Native MemFS is now the default for trusted desktop sessions, with explicit internal memory-off compatibility paths retained. Startup verifies the fresh scoped native memory directory and real checkout before sending model input. Managed refusal handling preserves dirty checkouts while still disabling denied memory; memory-enabled homes survive shutdown. The scope-versioned pool cannot reuse old memory-off hosts as enabled ones. No native cron scheduler or automatic reflection is enabled. The prior memory-off notes below describe earlier validations, not the current source policy.
 
 See [native MemFS policy, preservation, supported access and activation evidence](native-memfs.md). This does not deploy code, synchronize real memory, migrate old dirty homes or prove a user's profile is in current compiled context.
 
@@ -16,7 +26,7 @@ Genuinely active or still-unverifiable execution fails promptly with an explicit
 
 Validation: Electron compilation, synthetic real-SDK lifecycle regressions for new-turn dispatch after abandoned/late-terminal recovery, scoped terminal-readback/approval/tool-effect tests and the full Node suite. No live conversation/model, business system, credentials or agent-memory operations were used for testing. Source/tests do not imply installation, release or live acceptance.
 
-## Current pair — 2026-11-30 (local, not activated)
+## Historical pair — 2026-11-30 (validation at that date)
 
 Exact Code **0.34.73** (upstream tag `70b7b2b594c372f92be07462c49a4a97a9b39324`) with unchanged SDK **0.8.90**. Published SDK peer range `>=0.34.60 <0.35.0` and Code Node engine requirements remain compatible with Electron45.3.0/embedded Node24.22.2. Package/Bun lock, strict handshake, lifecycle fixture and versioned shared-pool key are aligned. No global CLI update, running-app reload or release is implied.
 

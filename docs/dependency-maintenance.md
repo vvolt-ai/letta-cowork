@@ -1,5 +1,13 @@
 # Dependency maintenance
 
+## Code-only runtime upgrade — 2026-12-04
+
+Exact Code0.34.89 replaces0.34.73; SDK0.8.90, Electron45.3.0 and engine requirements remain unchanged. Bun installed with lifecycle scripts disabled; reviewed preparation verifies artifact/launcher fingerprints and rejects drift. The handshake, pool identity and contract fixtures use the new exact version. No broad audit fix or fresh vulnerability-count claim.
+
+Real native MemFS fixtures exposed upstream's metadata-only startup warmup. A bounded, scoped, fresh-directory-only native memory-list preparation retains checkout-before-input safety. Concurrent leases coalesce preparation; existing/dirty directories are not resynced by the bridge. No memoryless fallback, forced branch change or adapter authorization relaxation. See [current pair and rollout limits](desktop-agent-sdk-runtime.md).
+
+Verified: Electron/renderer type and production build checks, **558 Node passes/2 skips**, **21 renderer passes**, three installed native integrations and unchanged frozen Bun install. Mixed Bun TS/TSX remains **41 pass/55 fail**, consistent with its documented browser-storage harness limit; not an all-UI-clean result. Renderer output was staged externally, preserving the existing generated index. Details: `.cowork/memory/runtime-upgrade-0.34.89.md`. No live provider/memory/business operation, restart, installer or deployment. Commit/push subsequently authorized2026-12-04; publication requires remote ref verification.
+
 ## Code-only runtime upgrade — 2026-11-30
 
 Exact Letta Code0.34.73 replaces0.34.63; SDK0.8.90, Electron and other direct pins are unchanged. Bun lock and native handshake/pool identity match the installed Code package. Full build,45 targeted runtime tests, broad Node suite448 pass/2 explicit skips and frozen Bun installation pass. No fresh audit count, all-UI-tests claim, app reload or release is inferred. See [current runtime pair and retained backend MemFS rollout gate](desktop-agent-sdk-runtime.md).

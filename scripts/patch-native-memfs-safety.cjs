@@ -2,11 +2,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
-const VERSION = '0.34.73';
-const STOCK_SHA256 = 'f1450dd7df2c5eed2417aa7e908131029eb529ec5c8d5b02e0b0a93644e29f86';
-// Same lockfile-SRI-verified 0.34.73 artifact, with ONLY its own upstream
+const VERSION = '0.34.89';
+const STOCK_SHA256 = 'db13bddd39a41874b29579e266330a1ca93f0fc9279b56727a6b6a7ee57b95be';
+// Same lockfile-SRI-verified 0.34.89 artifact, with ONLY its own upstream
 // postinstall-patches.js Node -> Bun polyglot launcher replacement applied.
-const BUN_STOCK_SHA256 = '7ca37816050f674966cfb53d2957cd44b7909dcf13ea660b7a89513a01a50033';
+const BUN_STOCK_SHA256 = 'd87f8d65e97d13b005daa8f5559f2b55c6f68434fa0b58f0b760d33fde1016b3';
 const STOCK_SHA256S = Object.freeze([STOCK_SHA256, BUN_STOCK_SHA256]);
 const NEEDLE = 'await removeRefusedCheckout(agentId, err);';
 const START = '/* COWORK_MEMFS_PRESERVE_V1_START */';

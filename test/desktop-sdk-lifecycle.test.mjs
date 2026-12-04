@@ -136,7 +136,7 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
           request_id: m.request_id,
           success: true,
           backend: 'api',
-          letta_code_version: '0.34.73',
+          letta_code_version: '0.34.89',
           protocol_version: 1,
           capabilities: {
             agent_management: true,

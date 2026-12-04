@@ -6,8 +6,8 @@ import type { AgentMemorySnapshot, SessionMemoryAccess, MemoryRevisionEvidence }
 // Exact package bodies: pristine Node launcher and the upstream install-time
 // Bun polyglot launcher. No arbitrary prologue normalization or hash bypass.
 const STOCK = new Set([
-  'f1450dd7df2c5eed2417aa7e908131029eb529ec5c8d5b02e0b0a93644e29f86',
-  '7ca37816050f674966cfb53d2957cd44b7909dcf13ea660b7a89513a01a50033',
+  'db13bddd39a41874b29579e266330a1ca93f0fc9279b56727a6b6a7ee57b95be',
+  'd87f8d65e97d13b005daa8f5559f2b55c6f68434fa0b58f0b760d33fde1016b3',
 ]);
 const START = '/* COWORK_MEMFS_PRESERVE_V1_START */';
 const END = '/* COWORK_MEMFS_PRESERVE_V1_END */';
@@ -17,7 +17,7 @@ const VALUE = 'if (process.env.VERA_MANAGED_MEMFS_PRESERVE !== "1") await remove
 export async function assertNativeMemoryPrepared(cli: string): Promise<void> {
   const source = await fs.readFile(cli,'utf8'), version = JSON.parse(await fs.readFile(join(dirname(cli),'package.json'),'utf8')).version;
   const start=source.indexOf(START), end=source.indexOf(END);
-  if(version!=='0.34.73'||start<0||end<start||source.indexOf(START,start+START.length)>=0||source.indexOf(END,end+END.length)>=0||source.slice(start+START.length,end)!=='\n'+VALUE+'\n')throw Error('SDK_MEMFS_PRESERVATION_NOT_PREPARED');
+  if(version!=='0.34.89'||start<0||end<start||source.indexOf(START,start+START.length)>=0||source.indexOf(END,end+END.length)>=0||source.slice(start+START.length,end)!=='\n'+VALUE+'\n')throw Error('SDK_MEMFS_PRESERVATION_NOT_PREPARED');
   const original=source.slice(0,start)+NEEDLE+source.slice(end+END.length);
   if(!STOCK.has(createHash('sha256').update(original).digest('hex')))throw Error('SDK_MEMFS_BUNDLE_FINGERPRINT_MISMATCH');
 }
@@ -29,13 +29,32 @@ export async function verifyNativeMemoryDirectory(expected: string, reported: st
   if(git.isSymbolicLink()||!git.isDirectory())throw Error('SDK_MEMFS_CHECKOUT_UNVERIFIED');
   return fs.realpath(path);
 }
-export async function waitNativeMemoryDirectory(expected:string, enabled:boolean|undefined, status:()=>Promise<{memoryDirectory:string|null}>, signal:AbortSignal):Promise<string> {
+const memoryPreparations = new Map<string,Promise<boolean>>();
+function prepareMissingOnce(root:string, prepare:()=>Promise<void>, signal:AbortSignal):Promise<boolean> {
+  const existing=memoryPreparations.get(root);if(existing)return existing;
+  const flight=Promise.resolve().then(async()=>{
+    const missing=await fs.lstat(root).then(()=>false,error=>{if(error.code==='ENOENT')return true;throw error;});
+    signal.throwIfAborted();if(missing)await prepare();return missing;
+  });
+  memoryPreparations.set(root,flight);
+  void flight.finally(()=>{if(memoryPreparations.get(root)===flight)memoryPreparations.delete(root);}).catch(()=>{});
+  return flight;
+}
+export async function waitNativeMemoryDirectory(expected:string, enabled:boolean|undefined, status:()=>Promise<{memoryDirectory:string|null}>, signal:AbortSignal, prepareMissing?:()=>Promise<void>):Promise<string> {
   if(enabled!==true)throw Error('SDK_MEMFS_NOT_LOADED');
   const deadline=AbortSignal.any([signal,AbortSignal.timeout(30000)]);
+  let preparationChecked=false;
   for(;;){
     deadline.throwIfAborted();
     const reported=await abortableSetupRead(status(),deadline);
     if(reported.memoryDirectory&&resolve(reported.memoryDirectory)!==resolve(expected))throw Error('SDK_MEMFS_SCOPE_MISMATCH');
+    if(reported.memoryDirectory&&prepareMissing&&!preparationChecked){
+      preparationChecked=true;
+      // Code0.34.89 no longer warms MemFS at SDK readiness. Never use the
+      // explicit preparation command to repair/resync an existing directory.
+      deadline.throwIfAborted();
+      if(await abortableSetupRead(prepareMissingOnce(resolve(expected),prepareMissing,deadline),deadline))continue;
+    }
     if(reported.memoryDirectory){try{return await verifyNativeMemoryDirectory(expected,reported.memoryDirectory,enabled);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}}
     await new Promise<void>((resolveWait,reject)=>{
       const abort=()=>{clearTimeout(timer);deadline.removeEventListener('abort',abort);reject(Error('SDK_MEMFS_CHECKOUT_UNAVAILABLE'));};

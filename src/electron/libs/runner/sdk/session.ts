@@ -131,7 +131,7 @@ async function openSdk(
     if (
       info.backend !== 'api' ||
       info.protocol_version !== 1 ||
-      info.letta_code_version !== '0.34.73' ||
+      info.letta_code_version !== '0.34.89' ||
       !info.capabilities.runtime_start
     )
       throw Error('SDK_NATIVE_HOST_INCOMPATIBLE');
@@ -581,7 +581,12 @@ export class DesktopSdkSession {
           try { console.info('[native-memfs-status] ' + signature); } catch { /* Diagnostics must not fail initialization. */ }
         }
         return status;
-      }, this.ctrl.signal);
+      }, this.ctrl.signal, async () => {
+        this.checkOpen();
+        const response = await this.native!.sendCommand({type:'list_memory',request_id:randomUUID(),agent_id:this._agentId!}, {responseType:'list_memory_response',timeoutMs:30000});
+        this.checkOpen();
+        if(response.success!==true||response.memfs_enabled!==true||response.memfs_initialized!==true)throw Error('SDK_MEMFS_PREPARATION_FAILED');
+      });
       this.memoryAccess = nativeMemoryAccess(this._agentId!, directory, () => this.checkOpen());
       this.nativeMemoryNotice = nativeMemoryNotice(await this.memoryAccess.snapshot());
       this.runtimeEnv = Object.freeze({ ...this.runtimeEnv, MEMORY_DIR: directory });
