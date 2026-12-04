@@ -9,15 +9,21 @@
  */
 
 export type McpTransport = "http" | "sse";
+export type McpAuthMode = "none" | "static" | "oauth";
 
 export interface McpServer {
   id: string;
   organizationId: string;
   ownerUserId: string | null;
   name: string;
+  description?: string | null;
   slug: string;
   transport: McpTransport;
   url: string;
+  authMode?: McpAuthMode;
+  oauthScopes?: string[] | null;
+  hasAuth?: boolean;
+  canManage?: boolean;
   authHeaderName: string | null;
   customHeaders: Record<string, string> | null;
   enabled: boolean;
@@ -52,13 +58,18 @@ export interface McpAttachment {
 
 export interface CreateMcpServerInput {
   name: string;
+  description?: string;
   transport: McpTransport;
   url: string;
+  authMode?: McpAuthMode;
+  oauthScopes?: string[];
   auth?: {
     authHeaderName?: string;
     authToken?: string;
     customHeaders?: Record<string, string>;
     env?: Record<string, string>;
+    oauthClientId?: string;
+    oauthClientSecret?: string;
   };
   enabled?: boolean;
   shareOrgWide?: boolean;

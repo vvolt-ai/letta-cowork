@@ -16,6 +16,7 @@ import type { BaseHttpClient } from "../client/base-client.js";
 // ─── Wire types ────────────────────────────────────────────────────────────
 
 export type McpTransport = "http" | "sse";
+export type McpAuthMode = "none" | "static" | "oauth";
 
 /**
  * Sanitized server row as returned by the controller. authToken and
@@ -26,9 +27,14 @@ export interface McpServer {
   organizationId: string;
   ownerUserId: string | null;
   name: string;
+  description?: string | null;
   slug: string;
   transport: McpTransport;
   url: string;
+  authMode?: McpAuthMode;
+  oauthScopes?: string[] | null;
+  hasAuth?: boolean;
+  canManage?: boolean;
   authHeaderName: string | null;
   customHeaders: Record<string, string> | null;
   enabled: boolean;
@@ -68,8 +74,11 @@ export interface McpToolRunResult {
 
 export interface CreateMcpServerInput {
   name: string;
+  description?: string;
   transport: McpTransport;
   url: string;
+  authMode?: McpAuthMode;
+  oauthScopes?: string[];
   auth?: {
     authHeaderName?: string;
     /** Plaintext token. Server encrypts at rest. Never returned by GET. */
@@ -77,6 +86,8 @@ export interface CreateMcpServerInput {
     customHeaders?: Record<string, string>;
     /** Plaintext env vars. Server encrypts at rest. Never returned by GET. */
     env?: Record<string, string>;
+    oauthClientId?: string;
+    oauthClientSecret?: string;
   };
   enabled?: boolean;
   /** Opt-in org sharing. Omit/false = private to creating user. */

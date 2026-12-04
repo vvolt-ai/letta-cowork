@@ -1,404 +1,354 @@
-import { useEffect, useState } from "react";
+import * as Dialog from '@radix-ui/react-dialog';
+import {
+  cloneElement,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactElement,
+} from 'react';
 
-import type {
-  CreateMcpServerInput,
-  McpServer,
-  McpTransport,
-  UpdateMcpServerInput,
-} from "./types";
+import { buildMcpPayload, createMcpDraft, parsePastedMcpConfig, type McpDraft } from './mcpForm';
+
+import type { CreateMcpServerInput, McpServer, UpdateMcpServerInput } from './types';
 
 interface Props {
   open: boolean;
-  /** When set, the form is in edit mode and pre-fills these values. */
   editing: McpServer | null;
   onClose: () => void;
   onSubmit: (
     data: CreateMcpServerInput | UpdateMcpServerInput,
   ) => Promise<{ ok: boolean; error?: string }>;
 }
+const inputClass =
+  'mt-1.5 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 py-2.5 text-sm outline-none focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/10';
+const buttonClass =
+  'rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2 text-sm font-medium text-ink-700 hover:bg-[var(--color-surface-secondary)] disabled:opacity-50';
+type TextKey = Exclude<keyof McpDraft, 'shareOrgWide' | 'enabled'>;
 
-/**
- * Add/Edit modal for an MCP server.
- *
- * Important UX rule on edit: the previously-saved auth token is
- * never returned by the API (write-only). The token input is
- * therefore left blank in edit mode, with a hint that the existing
- * token is preserved unless a new value is entered. This is the same
- * pattern used by the channel credentials modal in this app.
- */
-export function McpServerFormDialog({ open, editing, onClose, onSubmit }: Props) {
-  const [name, setName] = useState("");
-  const [transport, setTransport] = useState<McpTransport>("http");
-  const [url, setUrl] = useState("");
-  const [configJson, setConfigJson] = useState("");
-  const [shareOrgWide, setShareOrgWide] = useState(false);
-  const [enabled, setEnabled] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  // Reset / hydrate when opening or switching between add and edit.
-  useEffect(() => {
-    if (!open) return;
-    if (editing) {
-      setName(editing.name);
-      setTransport(editing.transport);
-      setUrl(editing.url);
-      setConfigJson(buildSavedMcpConfigJson(editing));
-      setShareOrgWide(editing.ownerUserId === null);
-      setEnabled(editing.enabled);
-    } else {
-      setName("");
-      setTransport("http");
-      setUrl("");
-      setConfigJson("");
-      setShareOrgWide(false);
-      setEnabled(true);
-    }
-    setError(null);
-    setSubmitting(false);
-  }, [open, editing]);
-
-  if (!open) return null;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    let parsed: ParsedMcpConfig | undefined;
-    try {
-      parsed = parseMcpConfigJson(configJson);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
-      return;
-    }
-
-    const resolvedName = parsed?.name ?? name.trim();
-    const resolvedTransport = parsed?.transport ?? transport;
-    const resolvedUrl = parsed?.url ?? url.trim();
-
-    if (!resolvedName || !resolvedUrl) {
-      setError("Name and URL are required. Add them in the fields above or paste a JSON config with url.");
-      return;
-    }
-
-    const auth = parsed?.auth ?? (editing ? {} : undefined);
-
-    setSubmitting(true);
-    const payload: CreateMcpServerInput = {
-      name: resolvedName,
-      transport: resolvedTransport,
-      url: resolvedUrl,
-      auth,
-      enabled,
-      shareOrgWide,
-    };
-
-    const result = await onSubmit(payload);
-    setSubmitting(false);
-    if (result.ok) {
-      onClose();
-    } else {
-      setError(result.error ?? "Failed to save server.");
-    }
-  };
-
-  return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-      <button type="button" className="absolute inset-0 bg-ink-900/45 backdrop-blur-sm" onClick={onClose} aria-label="Close MCP form" />
-      <form onSubmit={handleSubmit} className="relative flex max-h-[88vh] w-full max-w-[680px] flex-col overflow-hidden rounded-3xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl">
-          <div className="flex items-start justify-between border-b border-[var(--color-border)] px-6 py-5">
-            <div>
-              <div className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--color-accent-subtle)] text-[var(--color-accent)]"><svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.8"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></svg></div>
-              <h3 className="text-lg font-semibold text-ink-900">{editing ? "Edit MCP server" : "Add MCP server"}</h3>
-              <p className="mt-1 text-sm text-muted">Connect an HTTP or SSE tool provider to Vera.</p>
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              className="flex h-9 w-9 items-center justify-center rounded-xl text-muted transition hover:bg-[var(--color-surface-secondary)] hover:text-ink-900"
-              aria-label="Close"
-            >
-              <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-              </svg>
-            </button>
-          </div>
-
-          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
-            <Field label="Name" hint="Shown in the agent settings UI.">
-              <input
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                className="mt-1.5 h-10 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 text-sm outline-none transition focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/10"
-                placeholder="e.g. Linear, Notion, Github"
-                autoFocus
-              />
-            </Field>
-
-            <Field label="Transport">
-              <select
-                value={transport}
-                onChange={(e) => setTransport(e.target.value as McpTransport)}
-                className="mt-1.5 h-10 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 text-sm outline-none transition focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/10"
-              >
-                <option value="http">Streamable HTTP</option>
-                <option value="sse">SSE</option>
-              </select>
-            </Field>
-
-            <Field
-              label="Endpoint URL"
-              hint={transport === "http" ? "Usually ends in /mcp." : "Usually ends in /sse."}
-            >
-              <input
-                type="url"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-                className="mt-1.5 h-10 w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 font-mono text-sm outline-none transition focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/10"
-                placeholder="https://example.com/mcp"
-              />
-            </Field>
-
-            <Field
-              label="MCP JSON config"
-              hint={
-                editing
-                  ? "Saved non-secret config is loaded. Token/env secrets are write-only and preserved unless you paste new headers/env values. Supports Claude/OpenAI mcpServers format."
-                  : "Paste the MCP config JSON from Claude/OpenAI docs. Supports url, headers, env, and mcpServers wrappers. Secrets are encrypted."
-              }
-            >
-              <textarea
-                value={configJson}
-                onChange={(e) => setConfigJson(e.target.value)}
-                className="mt-1.5 min-h-40 w-full resize-y rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 py-2.5 font-mono text-sm outline-none transition focus:border-[var(--color-accent)] focus:ring-2 focus:ring-[var(--color-accent)]/10"
-                placeholder={defaultMcpJsonExample}
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </Field>
-
-            <div className="flex items-center justify-between gap-4 py-2">
-              <div>
-                <p className="text-sm font-medium text-ink-900">Share with organization</p>
-                <p className="text-xs text-muted">
-                  When off, only you can attach this server to agents. Turn on if your
-                  team should be able to attach it too.
-                </p>
-              </div>
-              <CheckboxToggle
-                id="mcp-share-org-wide"
-                checked={shareOrgWide}
-                onChange={setShareOrgWide}
-                ariaLabel="Share MCP server with organization"
-              />
-            </div>
-
-            <div className="flex items-center justify-between gap-4 py-2">
-              <div>
-                <p className="text-sm font-medium text-ink-900">Enabled</p>
-                <p className="text-xs text-muted">
-                  Disable to keep the config but stop the server from being used by agents.
-                </p>
-              </div>
-              <CheckboxToggle
-                id="mcp-enabled"
-                checked={enabled}
-                onChange={setEnabled}
-                ariaLabel="Enable MCP server"
-              />
-            </div>
-
-            {error && (
-              <div className="rounded border border-error/30 bg-[var(--color-error-light)] p-2 text-sm text-error">
-                {error}
-              </div>
-            )}
-          </div>
-
-          <div className="flex justify-end gap-2 border-t border-[var(--color-border)] bg-[var(--color-surface-secondary)]/40 px-6 py-4">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-2 text-sm font-medium text-ink-700 transition hover:bg-[var(--color-surface-secondary)]"
-              disabled={submitting}
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              className="rounded-xl bg-[var(--color-accent)] px-4 py-2 text-sm font-semibold text-white transition hover:brightness-95 disabled:opacity-50"
-              disabled={submitting}
-            >
-              {submitting ? "Saving…" : editing ? "Save changes" : "Add server"}
-            </button>
-          </div>
-      </form>
-    </div>
-  );
+/** Normal MCP fields follow cowork-web. Secrets are write-only; public access is separate. */
+export function McpServerFormDialog(props: Props) {
+  return props.open ? <McpServerEditor key={props.editing?.id ?? 'new'} {...props} /> : null;
 }
 
-const defaultMcpJsonExample = `{
-  "mcpServers": {
-    "ryze": {
-      "url": "https://mcp.get-ryze.ai/mcp/unified/",
-      "headers": {
-        "Authorization": "Bearer YOUR_TOKEN"
-      },
-      "env": {
-        "RYZE_API_KEY": "YOUR_API_KEY"
+function McpServerEditor({ open, editing, onClose, onSubmit }: Props) {
+  const [draft, setDraft] = useState(() => createMcpDraft(editing));
+  const [errors, setErrors] = useState<string[]>([]);
+  const [submitting, setSubmitting] = useState(false);
+  const [parsed, setParsed] = useState(false);
+  const active = useRef(false),
+    busy = useRef(false);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
+  function update(patch: Partial<McpDraft>) {
+    setDraft((previous) => ({ ...previous, ...patch }));
+    setErrors([]);
+    setParsed(false);
+  }
+  function parse() {
+    try {
+      if (!draft.pastedConfig.trim()) throw Error('Paste an MCP JSON config first.');
+      update(parsePastedMcpConfig(draft.pastedConfig));
+      setParsed(true);
+    } catch (error) {
+      setErrors([error instanceof Error ? error.message : 'Invalid MCP JSON config.']);
+    }
+  }
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (busy.current) return;
+    const result = buildMcpPayload(draft);
+    setErrors(result.errors);
+    if (!result.payload) return;
+    busy.current = true;
+    setSubmitting(true);
+    try {
+      const saved = await onSubmit(result.payload);
+      if (!active.current) return;
+      if (saved.ok) {
+        setDraft(createMcpDraft());
+        onClose();
+      } else setErrors([saved.error ?? 'Failed to save MCP server.']);
+    } catch {
+      // Never reflect raw transport bodies containing credentials or replay an uncertain save.
+      if (active.current)
+        setErrors(['Unable to confirm the save. Refresh the server list before retrying.']);
+    } finally {
+      if (active.current) {
+        busy.current = false;
+        setSubmitting(false);
       }
     }
   }
-}`;
-
-interface ParsedMcpConfig {
-  name?: string;
-  transport?: McpTransport;
-  url?: string;
-  auth?: CreateMcpServerInput["auth"];
-}
-
-function parseMcpConfigJson(text: string): ParsedMcpConfig | undefined {
-  const trimmed = text.trim();
-  if (!trimmed) return undefined;
-
-  const root = JSON.parse(trimmed) as Record<string, unknown>;
-  let name: string | undefined;
-  let config: Record<string, unknown> = root;
-
-  if (isRecord(root.mcpServers)) {
-    const entries = Object.entries(root.mcpServers).filter(([, value]) => isRecord(value));
-    if (entries.length === 0) {
-      throw new Error("mcpServers must contain at least one server config.");
-    }
-    [name, config] = entries[0] as [string, Record<string, unknown>];
-  } else if (typeof root.name === "string") {
-    name = root.name;
-  }
-
-  if (typeof config.command === "string") {
-    throw new Error("Stdio MCP configs with command/args are not supported here yet. Use an HTTP/SSE MCP URL.");
-  }
-
-  const url = typeof config.url === "string" ? config.url : undefined;
-  const transport = parseTransport(config.transport, url);
-  const headers = isRecord(config.headers) ? stringRecord(config.headers, "headers") : undefined;
-  const env = isRecord(config.env) ? stringRecord(config.env, "env") : undefined;
-
-  const authHeader = typeof config.authHeaderName === "string" ? config.authHeaderName : "Authorization";
-  const directToken = typeof config.authToken === "string" ? config.authToken : undefined;
-  const authorization = headers?.Authorization ?? headers?.authorization ?? directToken;
-  const customHeaders = headers
-    ? Object.fromEntries(Object.entries(headers).filter(([key]) => key.toLowerCase() !== "authorization"))
-    : undefined;
-
-  const auth: CreateMcpServerInput["auth"] = {
-    ...(authorization ? { authHeaderName: authHeader, authToken: authorization } : {}),
-    ...(customHeaders && Object.keys(customHeaders).length > 0 ? { customHeaders } : {}),
-    ...(env && Object.keys(env).length > 0 ? { env } : {}),
-  };
-
-  return {
-    name,
-    transport,
-    url,
-    auth: Object.keys(auth).length > 0 ? auth : undefined,
-  };
-}
-
-function buildSavedMcpConfigJson(server: McpServer): string {
-  const headers: Record<string, string> = {
-    ...(server.customHeaders ?? {}),
-  };
-
-  const config: Record<string, unknown> = {
-    url: server.url,
-    transport: server.transport,
-  };
-
-  if (Object.keys(headers).length > 0) {
-    config.headers = headers;
-  }
-
-  return JSON.stringify(
-    {
-      mcpServers: {
-        [server.slug || server.name]: config,
-      },
-    },
-    null,
-    2,
+  const text = (
+    key: TextKey,
+    label: string,
+    maxLength?: number,
+    type = 'text',
+    placeholder?: string,
+  ) => (
+    <Field label={label}>
+      <input
+        type={type}
+        className={inputClass}
+        value={draft[key]}
+        onChange={(event) => update({ [key]: event.target.value })}
+        maxLength={maxLength}
+        placeholder={placeholder}
+        autoComplete={type === 'password' ? 'new-password' : 'off'}
+        required={key === 'name' || key === 'url'}
+      />
+    </Field>
+  );
+  const area = (
+    key: TextKey,
+    label: string,
+    rows: number,
+    hint?: string,
+    placeholder?: string,
+    maxLength?: number,
+  ) => (
+    <Field label={label} hint={hint}>
+      <textarea
+        className={`${inputClass} ${key === 'description' ? '' : 'font-mono'}`}
+        value={draft[key]}
+        onChange={(event) => update({ [key]: event.target.value })}
+        rows={rows}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        spellCheck={false}
+        autoComplete='off'
+      />
+    </Field>
+  );
+  return (
+    <Dialog.Root
+      open={open}
+      onOpenChange={(value) => {
+        if (!value && !busy.current) onClose();
+      }}
+    >
+      <Dialog.Portal>
+        <Dialog.Overlay className='fixed inset-0 z-[100] bg-ink-900/45 backdrop-blur-sm' />
+        <Dialog.Content
+          className='fixed inset-y-0 right-0 z-[101] flex w-full max-w-[680px] flex-col border-l border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl outline-none'
+          onEscapeKeyDown={(event) => {
+            if (busy.current) event.preventDefault();
+          }}
+          onInteractOutside={(event) => {
+            if (busy.current) event.preventDefault();
+          }}
+        >
+          <div className='flex items-start justify-between gap-4 border-b border-[var(--color-border)] px-6 py-5'>
+            <div>
+              <Dialog.Title className='text-lg font-semibold text-ink-900'>
+                {editing ? 'Edit MCP server' : 'Add MCP server'}
+              </Dialog.Title>
+              <Dialog.Description className='mt-1 text-sm text-muted'>
+                {editing
+                  ? 'Update the connector details. Existing secrets are kept if left blank.'
+                  : 'Paste an MCP JSON config or enter server details manually.'}
+              </Dialog.Description>
+            </div>
+            <button
+              type='button'
+              className={buttonClass}
+              onClick={onClose}
+              disabled={submitting}
+              aria-label='Close MCP form'
+            >
+              ×
+            </button>
+          </div>
+          <form onSubmit={submit} noValidate className='flex min-h-0 flex-1 flex-col'>
+            <div className='min-h-0 flex-1 overflow-y-auto px-6 py-5'>
+              <fieldset disabled={submitting} className='min-w-0 space-y-4 border-0 p-0'>
+                {errors.length > 0 && (
+                  <div
+                    role='alert'
+                    className='rounded-xl border border-error/30 bg-[var(--color-error-light)] p-3 text-sm text-error'
+                  >
+                    <strong>Fix these MCP server details</strong>
+                    <ul className='mt-1 list-inside list-disc'>
+                      {errors.map((error) => (
+                        <li key={error}>{error}</li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+                {area(
+                  'pastedConfig',
+                  'Paste MCP JSON config',
+                  5,
+                  undefined,
+                  '{"mcpServers":{"sales":{"url":"https://example.com/mcp","headers":{"Authorization":"Bearer ..."}}}}',
+                )}
+                <button type='button' className={buttonClass} onClick={parse}>
+                  Parse pasted config
+                </button>
+                {parsed && (
+                  <p role='status' className='text-sm text-muted'>
+                    MCP config parsed. Review the fields, then save.
+                  </p>
+                )}
+                {text('name', 'Name', 120, 'text', 'Sales MCP')}
+                {area(
+                  'description',
+                  'Agent description',
+                  3,
+                  undefined,
+                  'Search customers, quotes, opportunities, and orders.',
+                  1000,
+                )}
+                <div className='grid gap-4 sm:grid-cols-2'>
+                  <Field label='Transport'>
+                    <select
+                      className={inputClass}
+                      value={draft.transport}
+                      onChange={(event) =>
+                        update({ transport: event.target.value as McpDraft['transport'] })
+                      }
+                    >
+                      <option value='http'>HTTP / Streamable HTTP</option>
+                      <option value='sse'>SSE</option>
+                    </select>
+                  </Field>
+                  {text('url', 'URL', 512, 'url', 'https://example.com/mcp')}
+                </div>
+                <Field label='Authentication'>
+                  <select
+                    className={inputClass}
+                    value={draft.authMode}
+                    onChange={(event) =>
+                      update({ authMode: event.target.value as McpDraft['authMode'] })
+                    }
+                  >
+                    <option value='none'>None</option>
+                    <option value='static'>Static token / headers</option>
+                    <option value='oauth'>OAuth / OpenID Connect</option>
+                  </select>
+                </Field>
+                {draft.authMode === 'static' && (
+                  <div className='grid gap-4 sm:grid-cols-2'>
+                    {text('authHeaderName', 'Auth header name', 64, 'text', 'Authorization')}
+                    {text(
+                      'authToken',
+                      'Auth token',
+                      4096,
+                      'password',
+                      editing ? 'Leave blank to keep existing token' : 'Bearer ...',
+                    )}
+                  </div>
+                )}
+                {draft.authMode === 'oauth' && (
+                  <section className='space-y-4 rounded-xl border border-[var(--color-border)] p-4'>
+                    <p className='text-sm text-muted'>
+                      Vera discovers the OAuth/OpenID authorization server. After saving, use
+                      Connect in web MCP Settings to complete browser authorization.
+                    </p>
+                    {text(
+                      'oauthScopes',
+                      'Scopes override',
+                      undefined,
+                      'text',
+                      'Optional: openid profile account:read',
+                    )}
+                    {text(
+                      'oauthClientId',
+                      'Pre-registered client ID',
+                      2048,
+                      'text',
+                      'Optional when dynamic registration is supported',
+                    )}
+                    {text(
+                      'oauthClientSecret',
+                      'Client secret',
+                      4096,
+                      'password',
+                      editing ? 'Leave blank to keep existing secret' : 'Optional',
+                    )}
+                  </section>
+                )}
+                {area(
+                  'customHeaders',
+                  'Custom headers JSON',
+                  4,
+                  editing
+                    ? 'Leave blank to keep saved headers. Enter {} only to clear them.'
+                    : 'JSON object with string values.',
+                )}
+                {area(
+                  'env',
+                  'Env JSON',
+                  4,
+                  editing
+                    ? 'Leave blank to keep saved environment variables. Enter {} only to clear them.'
+                    : 'Use uppercase environment names and string values.',
+                )}
+                <div className='flex flex-wrap gap-5 text-sm text-ink-700'>
+                  <label className='flex items-center gap-2'>
+                    <input
+                      type='checkbox'
+                      checked={draft.shareOrgWide}
+                      onChange={(event) => update({ shareOrgWide: event.target.checked })}
+                    />{' '}
+                    Share with workspace
+                  </label>
+                  <label className='flex items-center gap-2'>
+                    <input
+                      type='checkbox'
+                      checked={draft.enabled}
+                      onChange={(event) => update({ enabled: event.target.checked })}
+                    />{' '}
+                    Enabled
+                  </label>
+                </div>
+              </fieldset>
+            </div>
+            <div className='flex shrink-0 justify-end gap-2 border-t border-[var(--color-border)] px-6 py-4'>
+              <button type='button' className={buttonClass} onClick={onClose} disabled={submitting}>
+                Cancel
+              </button>
+              <button
+                type='submit'
+                disabled={submitting}
+                className='rounded-xl bg-[var(--color-accent)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50'
+              >
+                {submitting ? 'Saving…' : editing ? 'Update MCP' : 'Save MCP'}
+              </button>
+            </div>
+          </form>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
-
-function parseTransport(value: unknown, url?: string): McpTransport | undefined {
-  if (value === "http" || value === "sse") return value;
-  if (typeof value === "string" && value.toLowerCase().includes("sse")) return "sse";
-  if (url?.endsWith("/sse")) return "sse";
-  if (url) return "http";
-  return undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function stringRecord(value: Record<string, unknown>, label: string): Record<string, string> {
-  const output: Record<string, string> = {};
-  for (const [key, raw] of Object.entries(value)) {
-    if (typeof raw !== "string") {
-      throw new Error(`${label}.${key} must be a string.`);
-    }
-    output[key] = raw;
-  }
-  return output;
-}
-
-interface FieldProps {
+function Field({
+  label,
+  hint,
+  children,
+}: {
   label: string;
   hint?: string;
-  children: React.ReactNode;
-}
-
-function Field({ label, hint, children }: FieldProps) {
-  return (
-    <label className="block">
-      <span className="text-sm font-medium text-ink-700">{label}</span>
-      {children}
-      {hint && <span className="mt-1 block text-xs text-muted">{hint}</span>}
-    </label>
-  );
-}
-
-function CheckboxToggle({
-  id,
-  checked,
-  onChange,
-  ariaLabel,
-}: {
-  id: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  ariaLabel: string;
+  children: ReactElement<{ id?: string; 'aria-describedby'?: string }>;
 }) {
+  const id = useId();
   return (
-    <label
-      htmlFor={id}
-      className="relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full"
-    >
-      <input
-        id={id}
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="peer sr-only"
-        aria-label={ariaLabel}
-      />
-      <span className="absolute inset-0 rounded-full bg-[var(--color-bg-400)] transition-colors peer-checked:bg-[var(--color-accent)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--color-accent)]" />
-      <span
-        className="relative inline-block h-4 w-4 translate-x-1 rounded-full bg-[var(--color-brand-content)] shadow-sm transition-transform peer-checked:translate-x-6"
-      />
-    </label>
+    <div className='block'>
+      <label htmlFor={id} className='text-sm font-medium text-ink-700'>
+        {label}
+      </label>
+      {cloneElement(children, { id, 'aria-describedby': hint ? `${id}-hint` : undefined })}
+      {hint && (
+        <span id={`${id}-hint`} className='mt-1 block text-xs text-muted'>
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }
