@@ -5,6 +5,7 @@
 import { useMemo } from "react";
 
 import { truncateInput } from "../../../../../utils/chat";
+import { toolDescription } from '../../../../../utils/tool-description';
 import {
   normalizeReasoning,
   isGenericToolName,
@@ -62,6 +63,7 @@ export function useChatTimeline({
             ...existing,
             ...entry,
             name: isGenericToolName(entry.name) ? existing.name : entry.name,
+            description: entry.description ?? existing.description,
             input: entry.input ?? existing.input,
             output: mergedOutput,
             logs: mergedLogs,
@@ -126,6 +128,7 @@ export function useChatTimeline({
             id: toolId,
             name,
             input: displayInput,
+            description: toolDescription(rawInput),
             status: "running",
           };
           upsertToolEntry(entry);
@@ -151,6 +154,7 @@ export function useChatTimeline({
             id: toolId,
             name,
             input: displayInput,
+            description: toolDescription(rawToolInput),
             output,
             logs,
             status: rawMessage.isError ? "failed" : "succeeded",
@@ -215,6 +219,7 @@ export function useChatTimeline({
             ...existing,
             ...ephemeralToolEntry,
             name: isGenericToolName(ephemeralToolEntry.name) ? existing.name : ephemeralToolEntry.name,
+            description: ephemeralToolEntry.description ?? existing.description,
             input: ephemeralToolEntry.input ?? existing.input,
             output: mergeToolEntryOutput(existing.output, ephemeralToolEntry.output),
             logs: mergeToolEntryLogs(existing.logs, ephemeralToolEntry.logs),

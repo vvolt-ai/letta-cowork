@@ -1,13 +1,15 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { useEffect, useMemo, useState } from "react";
 
+import { useEmailBinding } from './hooks/useEmailBinding';
 import { useEmailInbox } from "./hooks/useEmailInbox";
 import { SendToAgentConfirmationModal } from "./SendToAgentConfirmationModal";
 import { ZohoMailEmbed, type ZohoMailNavigation } from "./ZohoMailEmbed";
 import { ConversationViewer } from "../../../chat/components/ConversationViewer";
+import { emailIdentityKey } from "../../emailIdentity";
+import { openEmailConversation } from '../../openEmailConversation';
 
 import type { ZohoEmail } from "../../../../types";
-import { emailIdentityKey } from "../../emailIdentity";
 import type { EmailInboxModalProps } from "../../types";
 
 /**
@@ -46,8 +48,6 @@ export function EmailInboxModal({
     handleViewConversation,
     viewingConversationId,
     handleBackFromConversation,
-    isEmailProcessed,
-    findConversationIdForEmail,
   } = useEmailInbox({
     open,
     accountId,
@@ -216,8 +216,13 @@ export function EmailInboxModal({
     };
   }, [open, activeZohoMailId, activeZohoNavigation.kind, activeZohoNavigation.threadId, listActiveEmail, accountId, folderId]);
 
-  const activeConversationId = activeEmail ? findConversationIdForEmail(activeEmail) : null;
-  const activeIsProcessed = activeEmail ? isEmailProcessed(activeEmail) : false;
+  const [bindingRefresh, setBindingRefresh] = useState(0);
+  const { result: bindingResult, isCurrent, token: bindingToken } = useEmailBinding(open, activeEmail, bindingRefresh, newlyCreatedConversations);
+  const [openingScope, setOpeningScope] = useState<{ token: object } | null>(null);
+  const openingConversation = openingScope?.token === bindingToken;
+  const [openError, setOpenError] = useState<{ token: object; message: string } | null>(null);
+  const activeConversationId = bindingResult.status === 'found' ? bindingResult.binding.conversationId : null;
+  const activeIsProcessed = bindingResult.status === 'found';
 
   const handleZohoMailIdChange = (navigation: ZohoMailNavigation) => {
     setActiveZohoNavigation(navigation);
@@ -244,11 +249,13 @@ export function EmailInboxModal({
   const hasSendError = Boolean(activeEmailKey && errorEmailId === activeEmailKey);
   const isSendBusy = isFetchingThread || isFetchingActiveEmail || isProcessing || isAwaitingConversation;
 
-  const canSendToAgent = Boolean(isServerConnected && isEmailConnected && activeEmail) && !isSendBusy;
-  const canViewConversation = Boolean(activeConversationId);
+  const canSendToAgent = Boolean(isServerConnected && isEmailConnected && activeEmail) && !isSendBusy && !openingConversation && bindingResult.status !== 'loading' && bindingResult.status !== 'error';
+  const canViewConversation = Boolean(isServerConnected && isEmailConnected && activeConversationId) && !openingConversation;
 
   const sendDisabledReason = (() => {
     if (hasSendError) return null;
+    if (activeEmail && bindingResult.status === 'loading') return 'Checking the saved email conversation.';
+    if (activeEmail && bindingResult.status === 'error') return bindingResult.message;
     if (!isServerConnected) return "Cowork server is disconnected. Reconnect Cowork first.";
     if (!isEmailConnected) return "Email is not connected. Connect Zoho Mail first.";
     if (isFetching) return "Loading mailbox from Zoho.";
@@ -262,6 +269,10 @@ export function EmailInboxModal({
   })();
 
   const viewConversationDisabledReason = (() => {
+    if (openError?.token === bindingToken) return openError.message;
+    if (openingConversation) return 'Verifying the saved agent and conversation.';
+    if (activeEmail && bindingResult.status === 'loading') return 'Checking the saved email conversation.';
+    if (activeEmail && bindingResult.status === 'error') return bindingResult.message;
     if (canViewConversation) return null;
     if (!isServerConnected) return "Cowork server is disconnected. Reconnect Cowork first.";
     if (!isEmailConnected) return "Email is not connected. Connect Zoho Mail first.";
@@ -269,7 +280,7 @@ export function EmailInboxModal({
     if (isProcessing || isAwaitingConversation) return "Conversation will be available after the agent run starts.";
     if (!activeZohoMailId) return "Open an email in Zoho first.";
     if (!activeEmail) return "Still loading details for the open email.";
-    return "No conversation exists for this email yet. Use Send to Agent first.";
+    return "No saved conversation binding was found for this exact message.";
   })();
 
   const [showConfirmSend, setShowConfirmSend] = useState(false);
@@ -277,7 +288,7 @@ export function EmailInboxModal({
   const onClickSendToAgent = () => {
     // Agent is now picked inside the modal, so we no longer require a
     // pre-selected one. Just need an email and not be mid-send.
-    if (!activeEmail || isSendBusy) return;
+    if (!activeEmail || !canSendToAgent) return;
     setShowConfirmSend(true);
   };
 
@@ -286,9 +297,23 @@ export function EmailInboxModal({
     void handleProcessEmailToAgent(activeEmail, agentId, additionalInstructions);
   };
 
-  const onClickViewConversation = () => {
-    if (!activeConversationId) return;
-    handleViewConversation(activeConversationId);
+  const onClickViewConversation = async () => {
+    if (!activeEmail || !activeEmailKey || bindingResult.status !== 'found' || openingConversation) return;
+    const expected = bindingResult.binding;
+    setOpeningScope({ token: bindingToken });
+    setOpenError(null);
+    try {
+      const verified = await window.electron.getEmailConversationBinding(activeEmail.accountId ?? '', activeEmail.folderId, activeEmail.messageId, true);
+      if (!isCurrent()) return;
+      if (verified.status === 'error') throw Error(verified.message);
+      if (verified.status !== 'found' || verified.binding.agentId !== expected.agentId || verified.binding.conversationId !== expected.conversationId) {
+        throw Error('The saved email binding changed. Refresh before opening it.');
+      }
+      openEmailConversation(verified.binding, activeEmail.subject || 'Email conversation');
+      handleViewConversation(verified.binding.conversationId);
+    } catch (error) {
+      if (isCurrent()) setOpenError({ token: bindingToken, message: error instanceof Error ? error.message : 'Could not open the saved conversation.' });
+    } finally { setOpeningScope(value => value?.token === bindingToken ? null : value); }
   };
 
   const sendButtonLabel = (() => {
@@ -320,7 +345,7 @@ export function EmailInboxModal({
               <div><Dialog.Title className="text-sm font-semibold tracking-tight text-ink-900">Emails</Dialog.Title><p className="mt-0.5 text-[10px] text-muted">Connected Zoho inbox</p></div>
               {onRefresh && (
                 <button
-                  onClick={onRefresh}
+                  onClick={() => { setBindingRefresh(value => value + 1); setOpenError(null); onRefresh?.(); }}
                   className="inline-flex h-8 items-center rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 text-[11px] font-semibold text-ink-600 transition hover:bg-[var(--color-surface-secondary)]"
                   title="Refresh emails"
                 >
@@ -332,7 +357,7 @@ export function EmailInboxModal({
               <div className="flex items-center gap-2">
                 <button
                   onClick={onClickSendToAgent}
-                  disabled={!canSendToAgent && !hasSendError}
+                  disabled={!canSendToAgent}
                   className={`min-w-[140px] rounded-xl px-3 py-2 text-[11px] font-semibold shadow-sm transition disabled:cursor-not-allowed disabled:border disabled:border-[var(--color-border)] disabled:bg-[var(--color-surface-secondary)] disabled:text-muted ${sendButtonClass}`}
                   title={sendDisabledReason || (activeEmail ? `Send "${activeEmail.subject || activeEmail.messageId}" to agent` : "Send this email to an agent")}
                 >

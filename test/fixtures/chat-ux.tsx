@@ -1,0 +1,277 @@
+// Real workspace, reducer and streaming hook; fake IPC only. No agent/API calls.
+import { useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { ChatWorkspace } from '../../src/ui/features/chat/components/ChatWorkspace';
+import { AttachmentPreview } from '../../src/ui/features/chat/components/PromptInput/AttachmentPreview';
+import { useMessageWindow } from '../../src/ui/hooks/useMessageWindow';
+import { useAppStore } from '../../src/ui/store/useAppStore';
+import { clearAssistantDraft } from '../../src/ui/store/assistantDraftStore';
+import '../../src/ui/index.css';
+
+const id = 'chat-ux-fixture';
+const calls: unknown[] = [];
+Object.assign(window, {
+  electron: {
+    getLettaEnv: async () => ({}),
+    listLettaModels: async () => [],
+    getLettaAgent: async () => null,
+  },
+});
+useAppStore.setState({
+  sessions: {},
+  activeSessionId: id,
+  prompt: '',
+  fetchSessionHistory: () => undefined,
+  ipcSendEvent: (event) => calls.push(event),
+  notifications: [],
+  pendingStart: false,
+});
+const emit = (message: any) =>
+  useAppStore
+    .getState()
+    .handleServerEvent({ type: 'stream.message', payload: { sessionId: id, message } });
+function stage(name: string) {
+  clearAssistantDraft(id);
+  useAppStore.setState({ sessions: {}, activeSessionId: id, prompt: '', pendingStart: false });
+  useAppStore.getState().handleServerEvent({
+    type: 'stream.user_prompt',
+    payload: { sessionId: id, prompt: 'Review our message interface and propose improvements.' },
+  });
+  useAppStore
+    .getState()
+    .handleServerEvent({ type: 'session.status', payload: { sessionId: id, status: 'running' } });
+  if (name === 'thinking') return;
+  emit({
+    type: 'assistant',
+    uuid: 'message-update',
+    content: 'I’ll inspect the message and progress components.',
+    clientRunId: 'input-fixture',
+    runId: 'api-fixture',
+  });
+  emit({
+    type: 'tool_call',
+    toolCallId: 'tool-fixture',
+    toolName: 'exec_command',
+    toolInput: {
+      description: 'Inspecting message and progress components',
+      cmd: 'fixture command — never executed',
+    },
+    clientRunId: 'input-fixture',
+  });
+  if (name === 'tools') return;
+  emit({
+    type: 'tool_result',
+    toolCallId: 'tool-fixture',
+    toolName: 'exec_command',
+    content: 'Read two fixture components.',
+    clientRunId: 'input-fixture',
+  });
+  if (name === 'approval') {
+    useAppStore.getState().handleServerEvent({
+      type: 'permission.request',
+      payload: {
+        sessionId: id,
+        toolUseId: 'approval-fixture',
+        toolName: 'Read',
+        input: { path: 'fixture.ts' },
+      },
+    });
+    return;
+  }
+  emit({
+    type: 'assistant',
+    uuid: 'message-answer',
+    content:
+      'Here is the proposed design.\n\nKeep the conversation readable, with compact progress and optional activity details.',
+    clientRunId: 'input-fixture',
+    runId: 'api-fixture',
+  });
+  if (name === 'verifying') {
+    emit({
+      type: 'loop_status',
+      status: 'PROCESSING_API_RESPONSE',
+      completionPhase: 'verifying',
+      clientRunId: 'input-fixture',
+    });
+    return;
+  }
+  if (name === 'responding') return;
+  if (name === 'stopping') {
+    useAppStore.setState((state) => ({
+      sessions: {
+        ...state.sessions,
+        [id]: {
+          ...state.sessions[id],
+          ephemeral: {
+            ...state.sessions[id].ephemeral,
+            stopState: 'stopping',
+            stopRequestId: 'fixture-stop',
+          },
+        },
+      },
+    }));
+    return;
+  }
+  if (name === 'error') {
+    emit({
+      type: 'result',
+      success: false,
+      error: 'SDK_NETWORK_ERROR',
+      durationMs: 1,
+      clientRunId: 'input-fixture',
+    });
+    return;
+  }
+  emit({
+    type: 'result',
+    success: true,
+    result:
+      'I’ll inspect the message and progress components.Here is the proposed design.\n\nKeep the conversation readable, with compact progress and optional activity details.',
+    durationMs: 1,
+    clientRunId: 'input-fixture',
+  });
+  if (name === 'content' || name === 'content-json') {
+    useAppStore.setState((state) => ({
+      sessions: {
+        ...state.sessions,
+        [id]: {
+          ...state.sessions[id],
+          messages: [
+            ...state.sessions[id].messages,
+            {
+              type: 'user_prompt',
+              id: 'runtime',
+              prompt:
+                name === 'content-json'
+                  ? '{"value":9007199254740993,"duplicate":1,"duplicate":2}'
+                  : '<task-notification><summary>Fixture finished</summary><result>' +
+                    'technical fixture output\n'.repeat(80) +
+                    '</result></task-notification>',
+              origin: 'task_notification',
+              createdAt: Date.now(),
+            },
+          ],
+        },
+      },
+    }));
+  }
+}
+stage('thinking');
+Object.assign(window, {
+  chatFixture: {
+    stage,
+    calls,
+    emit,
+    append: () =>
+      emit({
+        type: 'assistant',
+        uuid: 'message-answer',
+        content: ' Additional streamed text.',
+        clientRunId: 'input-fixture',
+        runId: 'api-fixture',
+      }),
+  },
+});
+
+function Fixture() {
+  const session = useAppStore((state) => state.sessions[id]);
+  const [follow, setFollow] = useState(true);
+  const [attachment, setAttachment] = useState(false);
+  const scroll = useRef<HTMLDivElement>(null),
+    end = useRef<HTMLDivElement>(null);
+  const messages = useMessageWindow(session.messages, id, end, follow);
+  return (
+    <div className='flex h-screen min-w-0 flex-col bg-[var(--color-bg-000)] text-ink-900'>
+      <div
+        aria-label='Fixture controls'
+        className='flex shrink-0 flex-wrap gap-2 border-b p-2 text-xs'
+      >
+        {[
+          'thinking',
+          'tools',
+          'responding',
+          'verifying',
+          'approval',
+          'stopping',
+          'completed',
+          'error',
+          'content',
+          'content-json',
+        ].map((name) => (
+          <button key={name} onClick={() => stage(name)}>
+            {name} fixture
+          </button>
+        ))}
+        <button onClick={() => setAttachment((value) => !value)}>Attachment fixture</button>
+        <button onClick={() => setFollow(false)}>Unread fixture</button>
+        <button
+          onClick={() => useAppStore.setState({ prompt: 'Please also review these screenshots.' })}
+        >
+          Draft fixture
+        </button>
+      </div>
+      <div className='flex min-h-0 flex-1'>
+        <ChatWorkspace
+          title='Conversation UX preview'
+          agentName='Vera'
+          agentId='agent-fixture'
+          onViewRuns={() => calls.push('runs')}
+          activeSessionId={id}
+          visibleMessages={messages.visibleMessages}
+          hasNewMessages={!follow}
+          shouldAutoScroll={follow}
+          agentStatus={session.ephemeral.status}
+          partialMessage={messages.partialMessage}
+          showPartialMessage={messages.showPartialMessage}
+          partialReasoning=''
+          isHistoryLoading={false}
+          hasMoreHistory={true}
+          reasoningSteps={session.ephemeral.reasoning}
+          toolExecutions={session.ephemeral.tools}
+          cliResults={[]}
+          onScroll={() => {
+            if (scroll.current)
+              setFollow(
+                scroll.current.scrollHeight -
+                  scroll.current.scrollTop -
+                  scroll.current.clientHeight <
+                  80,
+              );
+          }}
+          onScrollToBottom={() => {
+            setFollow(true);
+            end.current?.scrollIntoView();
+          }}
+          onSendMessage={() => undefined}
+          onLoadMoreHistory={() => calls.push('history')}
+          sendEvent={(event) => calls.push(event)}
+          scrollContainerRef={scroll}
+          messagesEndRef={end}
+          activityOpen={false}
+          onToggleActivity={() => calls.push('activity')}
+          onOpenMemory={() => calls.push('memory')}
+          onPermissionResult={(_, value) => calls.push(value)}
+        />
+      </div>
+      {attachment ? (
+        <div className='border-t px-4 py-2'>
+          <AttachmentPreview
+            onRemove={() => setAttachment(false)}
+            attachments={[
+              {
+                id: 'image',
+                file: new File(['fixture'], 'screenshot-with-a-long-but-readable-file-name.png', {
+                  type: 'image/png',
+                }),
+                kind: 'image',
+                status: 'uploaded',
+                progress: 100,
+              },
+            ]}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+createRoot(document.getElementById('root')!).render(<Fixture />);

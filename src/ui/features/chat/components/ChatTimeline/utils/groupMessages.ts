@@ -180,6 +180,7 @@ export function mergeToolEntryOutput(existing?: string | null, incoming?: string
 export function toolExecutionToTimelineEntry(tool: {
   id: string;
   name: string;
+  description?: string;
   input: unknown;
   output?: string;
   status: "running" | "completed" | "failed";
@@ -191,6 +192,7 @@ export function toolExecutionToTimelineEntry(tool: {
     kind: "tool",
     id: tool.id,
     name: resolvedName,
+    description: tool.description,
     input: formatToolText(tool.input) ?? (typeof tool.input === "string" ? tool.input : undefined),
     output: derivedOutput,
     logs: tool.updates.length > 0 ? tool.updates : undefined,

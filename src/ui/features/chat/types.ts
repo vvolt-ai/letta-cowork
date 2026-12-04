@@ -41,6 +41,7 @@ export type TimelineEntry =
       kind: "tool";
       id: string;
       name: string;
+      description?: string;
       input?: string | null;
       output?: string | null;
       logs?: string[];
@@ -83,6 +84,10 @@ export type ChatTimelineProps = {
   cliResults?: CliResultMessage[];
   showReasoning?: boolean;
   errorMessage?: string;
+  turnStartedAt?: number;
+  turnUpdatedAt?: number;
+  verifyingCompletion?: boolean;
+  stopState?: 'stopping' | 'unverified';
 };
 
 export type { IndexedMessage };

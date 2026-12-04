@@ -188,6 +188,8 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.invoke("get-processed-unread-email-debug-info", accountId, folderId, limit),
   getProcessedEmailDetailsFromServer: (accountId: string, folderId: string) =>
     electron.ipcRenderer.invoke("get-processed-email-details-from-server", accountId, folderId),
+  getEmailConversationBinding: (accountId: string, folderId: string, messageId: string, verify = false) =>
+    electron.ipcRenderer.invoke('get-email-conversation-binding', accountId, folderId, messageId, verify),
 
   // ============================================
   // Letta CLI Execution

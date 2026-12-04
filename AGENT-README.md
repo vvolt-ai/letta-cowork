@@ -24,7 +24,8 @@ React UI
       ├─ App.tsx
       ├─ store/useAppStore.ts
       ├─ hooks/
-      └─ components/
+      ├─ features/             # chat, activity, settings and other feature UI
+      └─ render/               # message Markdown/code presentation
 
 Electron main
   └─ src/electron/

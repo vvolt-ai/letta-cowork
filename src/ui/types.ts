@@ -44,6 +44,8 @@ export type UserPromptMessage = {
   content?: MessageContentItem[];
   id?: string;
   createdAt?: number;
+  /** Transport metadata, never inferred from text inside the prompt. */
+  origin?: 'user' | 'task_notification' | 'cron' | 'subagent' | 'system' | 'channel' | 'unknown';
 };
 
 // Import for union type and local use

@@ -5,6 +5,8 @@
 
 import { ipcMain } from "electron";
 
+import { readEmailBinding } from '../../api/endpoints/email-binding.js';
+import { getVeraCoworkApiClient } from '../../api/index.js';
 import {
     checkAlreadyConnected,
     connectEmail,
@@ -218,6 +220,10 @@ export function registerEmailHandlers(): void {
     });
 
     // Get processed email details from server
+    ipcMain.handle('get-email-conversation-binding', async (_, accountId: string, folderId: string, messageId: string, verify = false) => {
+        return readEmailBinding(getVeraCoworkApiClient(), accountId, folderId, messageId, verify === true);
+    });
+
     ipcMain.handle("get-processed-email-details-from-server", async (_, accountId: string, folderId: string) => {
         const { getProcessedEmailDetailsFromServer } = await import("../../api/index.js");
         return getProcessedEmailDetailsFromServer(accountId, folderId);

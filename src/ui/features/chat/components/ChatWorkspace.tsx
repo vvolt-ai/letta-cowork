@@ -125,7 +125,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
   }[agentStatus];
 
   return (
-    <section className="relative flex h-full flex-1 flex-col bg-[var(--color-bg-000)]">
+    <section className="relative flex h-full min-w-0 flex-1 flex-col bg-[var(--color-bg-000)]">
       <ConversationHeader
         title={resolvedTitle}
         agentName={resolvedAgentName}
@@ -139,6 +139,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
         onToggleActivity={onToggleActivity}
         onToggleProject={onToggleProject}
         onViewRuns={onViewRuns}
+        onOpenMemory={onOpenMemory}
       />
 
       <PlanModePanel sessionId={activeSessionId} />
@@ -149,10 +150,10 @@ export const ChatWorkspace = memo(function ChatWorkspace({
         className="flex-1 overflow-y-auto bg-[var(--color-bg-000)]"
       >
         <div className="mx-auto w-full max-w-[920px] px-5 py-8 lg:px-8">
-          <div className="mb-5 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/65 px-3.5 py-2 text-sm shadow-[var(--shadow-soft)]">
+          {permissionRequests.length > 0 ? <div className="mb-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]/65 px-3.5 py-2 text-sm">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">Current state</div>
+                <div className="text-[10px] font-semibold uppercase tracking-[0.16em] text-muted">Action required</div>
                 <div className="mt-0.5 text-xs font-medium text-ink-700">{statusCopy}</div>
               </div>
               <div className="flex items-center gap-2">
@@ -206,15 +207,6 @@ export const ChatWorkspace = memo(function ChatWorkspace({
                     {isCancellingRecoveredRun ? "Cancelling stuck run…" : "Cancel stuck run"}
                   </button>
                 ) : null}
-                {onOpenMemory ? (
-                  <button
-                    type="button"
-                    onClick={onOpenMemory}
-                    className="rounded-full border border-[var(--color-border)] bg-[var(--color-surface-secondary)] px-3 py-1.5 text-[11px] font-medium text-ink-700 transition hover:border-[var(--color-accent)] hover:text-[var(--color-accent)]"
-                  >
-                    Memory
-                  </button>
-                ) : null}
                 <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${
                   agentStatus === "error"
                     ? "bg-[var(--color-status-error)]/10 text-[var(--color-status-error)]"
@@ -226,7 +218,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
                 </span>
               </div>
             </div>
-          </div>
+          </div> : null}
           {stopWarning && stopWarning!==errorMessage ? <div role="status" className="mb-3 rounded-2xl border border-amber-300/70 bg-amber-50/80 px-4 py-3 text-sm text-amber-900"><div className="flex items-center justify-between gap-3"><strong>Previous request: stop not verified</strong><button type="button" aria-label="Dismiss previous stop warning" onClick={()=>{if(!activeSessionId)return;useAppStore.setState(state=>{const current=state.sessions[activeSessionId];return current?{sessions:{...state.sessions,[activeSessionId]:{...current,ephemeral:{...current.ephemeral,stopWarning:undefined}}}}:state;});}}>Dismiss</button></div><p className="mt-1 text-xs leading-5">{stopWarning}</p></div> : null}
           {queuedMessages>0?<p role="status" className="mb-3 text-sm text-[var(--color-text-secondary)]">{queuedMessages} new {queuedMessages===1?'message':'messages'} accepted and queued. Waiting for the previous conversation owner to release.</p>:null}
           {errorMessage ? (
@@ -255,7 +247,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
           ) : null}
 
           {activeSessionId && (hasMoreHistory || (isHistoryLoading && visibleMessages.length > 0)) ? (
-            <div className="sticky top-3 z-30 mb-4 flex justify-center pointer-events-none">
+            <div className="mb-5 flex justify-center">
               <button
                 onClick={onLoadMoreHistory}
                 disabled={isHistoryLoading}
@@ -293,7 +285,10 @@ export const ChatWorkspace = memo(function ChatWorkspace({
                 toolExecutions={toolExecutions}
                 cliResults={cliResults}
                 showReasoning={showReasoningInChat}
-                errorMessage={errorMessage}
+                turnStartedAt={activeSession?.ephemeral.turnStartedAt}
+                turnUpdatedAt={activeSession?.ephemeral.lastUpdated}
+                verifyingCompletion={activeSession?.ephemeral.verifyingCompletion}
+                stopState={activeSession?.ephemeral.stopState}
               />
           {recoveryMessage && showRecoveryNotice && agentStatus !== "error" ? (
                 <div className="mt-3 flex items-start gap-3 rounded-2xl border border-amber-300/70 bg-amber-50/80 px-4 py-3 text-sm text-amber-900">

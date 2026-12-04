@@ -206,6 +206,7 @@ interface Window {
       agentId: string | null;
       processedAt: string;
     }>>;
+    getEmailConversationBinding: (accountId: string, folderId: string, messageId: string, verify?: boolean) => Promise<import('../electron/api/endpoints/email-binding').EmailBindingResult>;
 
     // ============================================
     // Vera Cowork API Integration

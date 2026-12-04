@@ -19,8 +19,15 @@ import { useAppStore, type AppState, type PermissionMode } from "../../../../sto
 
 import type { ChatAttachment, ClientEvent, MessageContentItem } from "../../../../types";
 
-const MAX_HEIGHT = 12 * 21;
-const MIN_HEIGHT = 52;
+const MAX_HEIGHT = 168;
+const MIN_HEIGHT = 44;
+
+function resizePromptArea(textarea: HTMLTextAreaElement) {
+  textarea.style.height = 'auto';
+  const height = Math.min(Math.max(textarea.scrollHeight, MIN_HEIGHT), MAX_HEIGHT);
+  textarea.style.height = `${height}px`;
+  textarea.style.overflowY = height === MAX_HEIGHT ? 'auto' : 'hidden';
+}
 
 interface PromptInputProps {
   sendEvent: (event: ClientEvent) => void;
@@ -149,13 +156,26 @@ export const PromptInput = memo(function PromptInput({
   // Auto-resize textarea
   useEffect(() => {
     if (!promptRef.current) return;
-    const textarea = promptRef.current;
-    textarea.style.height = "auto";
-    const scrollHeight = textarea.scrollHeight;
-    const height = Math.min(Math.max(scrollHeight, MIN_HEIGHT), MAX_HEIGHT);
-    textarea.style.height = `${height}px`;
-    textarea.style.overflowY = height === MAX_HEIGHT ? "auto" : "hidden";
+    resizePromptArea(promptRef.current);
   }, [prompt]);
+
+  // Sidebar/viewport resizing can wrap an unchanged draft or placeholder. Watch
+  // width, not height, and measure next frame to avoid observer feedback loops.
+  useEffect(() => {
+    const textarea = promptRef.current;
+    if (!textarea) return;
+    let width = textarea.getBoundingClientRect().width;
+    let frame = 0;
+    const observer = new ResizeObserver(([entry]) => {
+      const nextWidth = entry.borderBoxSize[0]?.inlineSize ?? entry.contentRect.width;
+      if (Math.abs(nextWidth - width) < 0.5) return;
+      width = nextWidth;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => resizePromptArea(textarea));
+    });
+    observer.observe(textarea);
+    return () => { observer.disconnect(); cancelAnimationFrame(frame); };
+  }, []);
 
   const canSend = !attachmentsUploading && !hasPendingUploads && !hasBlockingErrors &&
     (prompt.trim().length > 0 || hasReadyAttachments) && !(disabled && !isRunning);
@@ -268,12 +288,12 @@ export const PromptInput = memo(function PromptInput({
       className={`${fullWidth ? "w-full min-w-0 bg-transparent p-0" : "sticky bottom-0 left-0 right-0 z-40 bg-[var(--color-bg-000)]/92 px-5 pb-5 pt-2 backdrop-blur-md lg:px-8"}`}
       onDragEnter={handleDragEnter} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
     >
-      <div className={`${fullWidth ? "w-full min-w-0" : "mx-auto w-full max-w-[920px]"} rounded-[1.75rem] border border-[var(--color-border)] bg-[var(--color-surface)]/88 px-3.5 py-3 shadow-[var(--shadow-card)] backdrop-blur-sm transition ${dragActive ? "border-[var(--color-accent)] bg-[var(--color-accent-light)]/60 ring-2 ring-[var(--color-accent)]/15" : ""}`}>
+      <div className={`${fullWidth ? "w-full min-w-0" : "mx-auto w-full max-w-[920px]"} rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/88 px-3 py-2 shadow-[var(--shadow-soft)] backdrop-blur-sm transition ${dragActive ? "border-[var(--color-accent)] bg-[var(--color-accent-light)]/60 ring-2 ring-[var(--color-accent)]/15" : ""}`}>
         <AttachmentPreview attachments={attachments} onRemove={removeAttachment} />
         <SlashCommandSuggestions suggestions={slashSuggestions} selectedIndex={selectedSlashIndex} onSelect={applySlashSuggestion} />
         {micError && <p className="px-1 text-xs text-red-500">{micError}</p>}
         <PromptTextArea prompt={prompt} disabled={disabled} isRunning={isRunning} isUploading={isUploading} canSend={canSend}
-          placeholder={disabled ? "Waiting for approval…" : "Ask Vera anything…"} promptRef={promptRef}
+          placeholder={disabled ? "Approval needed" : "Message…"} promptRef={promptRef}
           onPromptChange={setPrompt} onKeyDown={handleKeyDown} onPaste={handlePaste}
           onAttach={triggerFilePicker} onSend={handleSubmit} onStop={handleStop}
           onQueueAfterResponse={handleQueueClick} onStopAndResend={handleStopAndResendClick}

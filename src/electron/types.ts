@@ -31,6 +31,7 @@ export type UserPromptMessage = {
   prompt: string;
   attachments?: ChatAttachment[];
   content?: MessageContentItem[];
+  origin?: 'user' | 'task_notification' | 'cron' | 'subagent' | 'system' | 'channel' | 'unknown';
 };
 
 // Import for union type and local use

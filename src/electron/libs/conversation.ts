@@ -129,6 +129,8 @@ export interface LettaMessage {
   created_at?: number;
   date?: string;
   timestamp?: string | number;
+  origin?: string;
+  metadata?: Record<string, unknown>;
   content?: LettaMessageContent[] | string | null | unknown;
 }
 
@@ -219,6 +221,7 @@ export function filterConversationMessages(rawMessages: LettaMessage[]): Convers
       }
 
       const id = msg.id || msg.message_id || randomUUID();
+      const origin = msg.origin ?? metadata.origin;
       const userMessage: ConversationStreamMessage = {
         type: "user_prompt",
         prompt: promptText,
@@ -226,6 +229,7 @@ export function filterConversationMessages(rawMessages: LettaMessage[]): Convers
         id,
         createdAt,
         historyOrder,
+        ...(typeof origin === 'string' && ['user', 'task_notification', 'cron', 'subagent', 'system', 'channel', 'unknown'].includes(origin) ? {origin} : {}),
       } as ConversationStreamMessage;
       result.push(userMessage);
       continue;

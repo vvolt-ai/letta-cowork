@@ -1,0 +1,267 @@
+import assert from 'node:assert/strict';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwind from '@tailwindcss/vite';
+import { chromium } from 'playwright';
+
+const artifacts = await mkdtemp(join(tmpdir(), 'cowork-chat-ux-'));
+let server, browser;
+const errors = [],
+  unexpected = [];
+try {
+  server = await createServer({
+    root: join(dirname(fileURLToPath(import.meta.url)), '..'),
+    configFile: false,
+    envDir: false,
+    cacheDir: join(artifacts, 'cache'),
+    plugins: [react(), tailwind()],
+    resolve: { alias: { '@': join(dirname(fileURLToPath(import.meta.url)), '../src') } },
+    server: { host: '127.0.0.1', port: 0 },
+  });
+  await server.listen();
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  browser = await chromium.launch({ channel: 'chrome', headless: false });
+  const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin || url.pathname.startsWith('/api/')) {
+      unexpected.push(url.pathname);
+      return route.abort();
+    }
+    return route.continue();
+  });
+  await page.goto(origin + '/test/fixtures/chat-ux.html');
+  const progress = page.getByTestId('turn-progress');
+  const stage = async (name) => {
+    await page.getByRole('button', { name: name + ' fixture', exact: true }).click();
+  };
+  await progress.getByText('Preparing a response', { exact: true }).waitFor();
+  await page.locator('[data-message-type="user"]').getByText('You', { exact: true }).waitFor();
+  const userBackground = await page
+    .locator('[data-message-type="user"] p')
+    .evaluate((el) => getComputedStyle(el.parentElement).backgroundColor);
+  const rgb = (color) =>
+    color
+      .match(/[\d.]+/g)
+      .slice(0, 3)
+      .map(Number);
+  const [red, green, blue] = rgb(userBackground);
+  assert.ok(
+    red === 234 && green === 230 && blue === 225,
+    'User bubble uses the requested neutral #EAE6E1',
+  );
+  await page.getByRole('button', { name: 'Unread fixture', exact: true }).click();
+  const unread = page.getByRole('button', { name: 'New messages', exact: true });
+  await unread.waitFor();
+  const unreadRgb = rgb(await unread.evaluate((el) => getComputedStyle(el).backgroundColor));
+  assert.ok(
+    unreadRgb[0] - unreadRgb[1] > 50,
+    'New messages keeps its original saturated brand orange',
+  );
+  assert.ok(
+    red + green + blue > unreadRgb[0] + unreadRgb[1] + unreadRgb[2],
+    'User bubble is lighter than New messages',
+  );
+  await page.screenshot({ path: join(artifacts, 'neutral-user-desktop.png') });
+  await unread.click();
+  assert.equal(await page.getByText('Current state', { exact: true }).count(), 0);
+  assert.equal(
+    await page.getByText('Letta Code Bhavesh is thinking...', { exact: true }).count(),
+    0,
+  );
+  const history = page.getByRole('button', { name: 'Load more messages', exact: true });
+  assert.equal(
+    await history.evaluate((el) => getComputedStyle(el.parentElement).position),
+    'static',
+  );
+  await page.screenshot({ path: join(artifacts, 'thinking-desktop.png') });
+  await stage('tools');
+  await progress.getByText('Inspecting message and progress components', { exact: true }).waitFor();
+  const activity = page.getByRole('button', { name: /Activity details/ });
+  assert.equal(
+    await activity.evaluate((el) => getComputedStyle(el.closest('section')).borderTopWidth),
+    '0px',
+    'Activity has no card border',
+  );
+  assert.ok((await activity.boundingBox()).height <= 30, 'Activity disclosure is compact');
+  assert.ok(
+    (await activity.boundingBox()).width < 500,
+    'Activity disclosure does not span the desktop pane',
+  );
+  assert.equal(await activity.getAttribute('aria-expanded'), 'false');
+  await activity.click();
+  assert.equal(await activity.getAttribute('aria-expanded'), 'true');
+  await activity.click();
+  await page.evaluate(() =>
+    window.chatFixture.emit({
+      type: 'tool_call',
+      toolCallId: 'tool-fixture',
+      toolName: 'exec_command',
+      toolInput: { description: 'Checking progress labels', cmd: 'fixture — never executed' },
+      clientRunId: 'input-fixture',
+    }),
+  );
+  await progress.getByText('Checking progress labels', { exact: true }).waitFor();
+  assert.equal(
+    await activity.getAttribute('aria-expanded'),
+    'false',
+    'Live updates do not reopen details',
+  );
+  await page.screenshot({ path: join(artifacts, 'tools-desktop.png') });
+  await stage('responding');
+  await page
+    .getByText(
+      'Keep the conversation readable, with compact progress and optional activity details.',
+      { exact: false },
+    )
+    .waitFor();
+  assert.equal(await page.locator('[data-message-type="assistant"]').count(), 2);
+  const font = await page
+    .locator('.chat-prose')
+    .first()
+    .evaluate((el) => getComputedStyle(el).fontFamily);
+  assert.match(font, /Jakarta|sans-serif/);
+  assert.doesNotMatch(font, /Serif|Georgia/);
+  await page.getByRole('button', { name: 'Draft fixture', exact: true }).click();
+  await page.getByRole('button', { name: 'Queue message', exact: true }).waitFor();
+  const before = await page.evaluate(() => window.chatFixture.calls.length);
+  await page.getByText('Interrupt & update', { exact: true }).click();
+  assert.equal(await page.evaluate(() => window.chatFixture.calls.length), before);
+  await page.getByRole('button', { name: 'Confirm stop & update', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Confirm stop & update', exact: true }).click();
+  await page.waitForFunction(() =>
+    window.chatFixture.calls.some((event) => event.type === 'session.stopAndContinue'),
+  );
+  assert.equal(
+    await page.evaluate(
+      () =>
+        window.chatFixture.calls.filter((event) => event.type === 'session.stopAndContinue').length,
+    ),
+    1,
+  );
+  await progress.getByText('Stopping — awaiting confirmation', { exact: true }).waitFor();
+  await stage('responding');
+  await page.screenshot({ path: join(artifacts, 'responding-desktop.png') });
+  await stage('verifying');
+  await progress.getByText('Verifying completion', { exact: true }).waitFor();
+  await stage('approval');
+  await progress.getByText('Your approval is needed', { exact: true }).waitFor();
+  await stage('stopping');
+  await progress.getByText('Stopping — awaiting confirmation', { exact: true }).waitFor();
+  await stage('completed');
+  await progress.getByText('Completed', { exact: true }).waitFor();
+  assert.equal(
+    await page.getByRole('button', { name: /Activity details/ }).count(),
+    0,
+    'Historical activity is hidden by default',
+  );
+  assert.equal(await page.locator('[data-message-type="assistant"]').count(), 2);
+  assert.equal(await page.getByText(/components\.Here is/).count(), 0);
+  await stage('content');
+  const runtime = page.locator('[data-message-type="runtime-event"]');
+  assert.equal(await runtime.count(), 0, 'Automated records are hidden by default');
+  await page.getByRole('button', { name: /Show technical history/ }).click();
+  await runtime.waitFor();
+  assert.equal(
+    await runtime
+      .getByRole('button')
+      .evaluate((el) => getComputedStyle(el.closest('section')).borderTopWidth),
+    '0px',
+    'Message content has no card border',
+  );
+  assert.ok(
+    (await runtime.getByRole('button').boundingBox()).height <= 30,
+    'Message disclosure is compact',
+  );
+  assert.equal(await runtime.locator('pre').count(), 0);
+  await runtime.getByRole('button').click();
+  assert.match(await runtime.locator('pre').innerText(), /technical fixture output/);
+  await runtime.getByRole('button').click();
+  await stage('content-json');
+  await runtime.getByRole('button').click();
+  assert.equal(
+    await runtime.locator('pre').innerText(),
+    '{"value":9007199254740993,"duplicate":1,"duplicate":2}',
+    'Original content is not parsed/reformatted or truncated',
+  );
+  await stage('error');
+  assert.equal(await page.getByTestId('turn-progress').count(), 0);
+  assert.equal(await page.getByRole('alert').count(), 1);
+  await stage('tools');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Attachment fixture', exact: true }).click();
+  await page.getByRole('button', { name: /Remove screenshot-with/ }).waitFor();
+  await page.screenshot({ path: join(artifacts, 'tools-mobile.png') });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    true,
+    'No document horizontal overflow',
+  );
+  const headerBounds = await page.locator('header').evaluate((el) => {
+    const title = el.querySelector('h2').getBoundingClientRect();
+    const actions = el.querySelector('button').getBoundingClientRect();
+    return { titleRight: title.right, actionsLeft: actions.left };
+  });
+  assert.ok(
+    headerBounds.titleRight <= headerBounds.actionsLeft,
+    'Mobile title does not overlap actions',
+  );
+  await page.setViewportSize({ width: 320, height: 760 });
+  const overflow = await page.evaluate(() =>
+    [...document.querySelectorAll('body *')]
+      .filter((el) => el.getBoundingClientRect().right > innerWidth + 1)
+      .slice(0, 12)
+      .map((el) => ({
+        tag: el.tagName,
+        classes: el.className,
+        right: Math.round(el.getBoundingClientRect().right),
+      })),
+  );
+  if (overflow.length) console.log(JSON.stringify({ narrowOverflow: overflow }));
+  await page.screenshot({ path: join(artifacts, 'tools-narrow.png') });
+  await page.waitForFunction(() => {
+    const el = document.querySelector('textarea');
+    return el.scrollHeight <= el.clientHeight + 1 || getComputedStyle(el).overflowY === 'auto';
+  });
+  await page.screenshot({ path: join(artifacts, 'composer-narrow.png') });
+  assert.equal(
+    await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    true,
+    'Narrow mobile has no horizontal overflow',
+  );
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(
+    await progress
+      .locator('[aria-hidden="true"]')
+      .first()
+      .evaluate((el) => getComputedStyle(el).animationName),
+    'none',
+    'Progress respects reduced motion',
+  );
+  assert.deepEqual(errors, []);
+  assert.deepEqual(unexpected, []);
+  console.log(
+    JSON.stringify({
+      verified: [
+        'message boundaries and result reconciliation',
+        'compact truthful progress',
+        'approval/verification/stop states',
+        'collapsed origin-aware runtime content',
+        'non-floating history loader',
+        'sans-serif messages',
+        'explicit interruption disclosure',
+        'desktop/mobile geometry',
+      ],
+      artifacts,
+      liveRequests: unexpected.length,
+    }),
+  );
+} finally {
+  await browser?.close();
+  await server?.close();
+}

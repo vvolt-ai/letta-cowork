@@ -1,10 +1,12 @@
-import { memo, useMemo, useState } from "react";
+import { memo, useState } from 'react';
 
-import type { UserPromptMessage } from "../../../types";
+import { isTechnicalMessage } from '../presentation';
+
+import type { UserPromptMessage } from '../../../types';
 
 const formatBytes = (bytes: number): string => {
   if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB"];
+  const units = ['KB', 'MB', 'GB'];
   let value = bytes / 1024;
   let unitIndex = 0;
   while (value >= 1024 && unitIndex < units.length - 1) {
@@ -14,101 +16,128 @@ const formatBytes = (bytes: number): string => {
   return `${value.toFixed(value >= 10 || unitIndex === 0 ? 0 : 1)} ${units[unitIndex]}`;
 };
 
-/**
- * Heartbeat / system_alert / system-style payloads arrive as user
- * messages whose prompt is a JSON envelope (compaction summaries,
- * automated re-engagement alerts, etc.). Rendering them as a normal
- * "You" message confuses humans — those are clearly not what *they*
- * typed.
- *
- * If the prompt parses as JSON and looks like a system envelope,
- * we treat it as a system alert block — collapsed by default, styled
- * like a ToolExecutionBlock so it visually belongs with the
- * automation track rather than the human conversation.
- */
+// Presentation is not authority. Only transport origin identifies runtime
+// activity; XML/JSON pasted by a person remains their original message.
 interface SystemEnvelope {
   type: string;
   message?: string;
   time?: string;
 }
 
-function parseSystemEnvelope(prompt: string | undefined | null): SystemEnvelope | null {
-  if (!prompt) return null;
-  const trimmed = prompt.trim();
-  // Quick reject for human-typed prompts. JSON envelopes are always
-  // wrapped in `{ ... }` and reasonably contain `"type"`.
-  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
-  if (!trimmed.includes(`"type"`)) return null;
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (parsed && typeof parsed === "object" && typeof parsed.type === "string") {
-      return parsed as SystemEnvelope;
-    }
-    return null;
-  } catch {
-    return null;
-  }
+function messageEnvelope(message: UserPromptMessage): SystemEnvelope | null {
+  if (
+    message.origin &&
+    ['task_notification', 'cron', 'subagent', 'system'].includes(message.origin)
+  )
+    return { type: message.origin };
+  if (isTechnicalMessage(message)) return { type: 'message_content' };
+  return null;
 }
 
 function humanizeType(type: string): string {
   // "system_alert" -> "System alert"
-  const spaced = type.replace(/[_-]+/g, " ").trim();
+  const spaced = type.replace(/[_-]+/g, ' ').trim();
   if (!spaced) return type;
   return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
 }
 
 export const UserMessage = memo(function UserMessage({ message }: { message: UserPromptMessage }) {
+  const [expanded, setExpanded] = useState(false);
   const attachments = message.attachments ?? [];
-  const envelope = useMemo(() => parseSystemEnvelope(message.prompt), [message.prompt]);
-
-  if (envelope) {
-    return <SystemAlertBlock envelope={envelope} rawPrompt={message.prompt ?? ""} />;
-  }
+  const envelope = messageEnvelope(message);
+  const longMessage = (message.prompt?.length ?? 0) > 1800;
 
   return (
-    <article className="ml-auto min-w-0 max-w-[80%] py-1" data-message-type="user">
-      {message.prompt ? (
-        <div className="rounded-[1.65rem] border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-ink-900 shadow-[var(--shadow-soft)]">
-          <p className="whitespace-pre-wrap break-words text-[14.5px] leading-6">{message.prompt}</p>
+    <article
+      className={
+        envelope ? 'w-full min-w-0 py-1' : 'ml-auto min-w-0 max-w-[90%] py-1 sm:max-w-[80%]'
+      }
+      data-message-type={
+        envelope
+          ? envelope.type === 'message_content'
+            ? 'message-content'
+            : 'runtime-event'
+          : 'user'
+      }
+    >
+      {!envelope ? (
+        <div className='mb-1.5 flex items-center justify-end gap-1.5 px-1 text-[11px] font-medium text-muted'>
+          <svg
+            viewBox='0 0 24 24'
+            className='h-3 w-3'
+            fill='none'
+            stroke='currentColor'
+            strokeWidth='1.7'
+            aria-hidden='true'
+          >
+            <circle cx='12' cy='8' r='3' />
+            <path d='M5 21v-2a7 7 0 0 1 14 0v2' />
+          </svg>
+          <span>You</span>
+        </div>
+      ) : null}
+      {envelope ? (
+        <SystemAlertBlock envelope={envelope} rawPrompt={message.prompt ?? ''} />
+      ) : message.prompt ? (
+        <div className='rounded-2xl rounded-tr-md bg-[var(--color-chat-user-bg)] px-4 py-3 text-sm text-ink-900'>
+          <p
+            className={`whitespace-pre-wrap break-words text-sm leading-6 ${longMessage && !expanded ? 'line-clamp-8' : ''}`}
+          >
+            {message.prompt}
+          </p>
+          {longMessage ? (
+            <button
+              type='button'
+              aria-expanded={expanded}
+              onClick={() => setExpanded((value) => !value)}
+              className='mt-2 rounded px-1 py-0.5 text-xs font-medium text-[var(--color-accent)] underline-offset-2 hover:underline focus-visible:outline focus-visible:outline-2'
+            >
+              {expanded ? 'Show less' : 'Read full message'}
+            </button>
+          ) : null}
         </div>
       ) : null}
       {attachments.length > 0 ? (
-        <div className="mt-3 flex flex-wrap gap-2 justify-end">
+        <div className='mt-3 flex flex-wrap gap-2 justify-end'>
           {attachments.map((attachment) => (
             <a
               key={attachment.id}
               href={attachment.url}
-              target="_blank"
-              rel="noreferrer"
-              className="group flex min-w-0 max-w-full items-center gap-3 rounded-xl border border-[var(--color-attachment-border)] bg-[var(--color-attachment-bg)] px-3 py-2 text-xs text-ink-700 transition hover:border-[var(--color-accent)]"
+              target='_blank'
+              rel='noreferrer'
+              className='group flex min-w-0 max-w-full items-center gap-3 rounded-xl border border-[var(--color-attachment-border)] bg-[var(--color-attachment-bg)] px-3 py-2 text-xs text-ink-700 transition hover:border-[var(--color-accent)]'
             >
               {(() => {
-                const mimeType = attachment.mimeType || "";
+                const mimeType = attachment.mimeType || '';
                 const isImage =
-                  attachment.kind === "image" ||
-                  mimeType.toLowerCase().startsWith("image/");
-                const remoteUrl = attachment.url && attachment.url.startsWith("http") ? attachment.url : undefined;
+                  attachment.kind === 'image' || mimeType.toLowerCase().startsWith('image/');
+                const remoteUrl =
+                  attachment.url && attachment.url.startsWith('http') ? attachment.url : undefined;
                 const previewUrl = attachment.previewUrl || remoteUrl;
                 if (isImage && previewUrl) {
                   return (
-                    <span className="flex h-12 w-12 overflow-hidden rounded-lg border border-[var(--color-border)] bg-white shadow-sm">
-                      <img src={previewUrl} alt={attachment.name} className="h-full w-full object-cover" />
+                    <span className='flex h-12 w-12 overflow-hidden rounded-lg border border-[var(--color-border)] bg-white shadow-sm'>
+                      <img
+                        src={previewUrl}
+                        alt={attachment.name}
+                        className='h-full w-full object-cover'
+                      />
                     </span>
                   );
                 }
                 return (
-                  <span className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--color-border)] bg-white text-ink-500">
+                  <span className='flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--color-border)] bg-white text-ink-500'>
                     📄
                   </span>
                 );
               })()}
-              <span className="flex min-w-0 flex-col">
-                <span className="truncate font-medium text-ink-800">
-                  {attachment.name}
-                </span>
-                <span className="text-muted">{formatBytes(attachment.size || 0)}</span>
+              <span className='flex min-w-0 flex-col'>
+                <span className='truncate font-medium text-ink-800'>{attachment.name}</span>
+                <span className='text-muted'>{formatBytes(attachment.size || 0)}</span>
               </span>
-              <span className="ml-auto text-[var(--color-accent)] opacity-0 transition group-hover:opacity-100">↗</span>
+              <span className='ml-auto text-[var(--color-accent)] opacity-0 transition group-hover:opacity-100'>
+                ↗
+              </span>
             </a>
           ))}
         </div>
@@ -138,53 +167,49 @@ function SystemAlertBlock({
       : envelope.message
     : null;
 
-  // Pretty JSON for the expanded detail view. Use the parsed envelope
-  // rather than the raw prompt so the indentation is consistent
-  // regardless of how the sender formatted the original payload.
-  const pretty = useMemo(() => {
-    try {
-      return JSON.stringify(JSON.parse(rawPrompt), null, 2);
-    } catch {
-      return rawPrompt;
-    }
-  }, [rawPrompt]);
-
   return (
-    <section className="max-w-4xl px-1 py-0.5" data-message-type="system-alert">
+    <section className='min-w-0'>
       <button
-        type="button"
+        type='button'
         onClick={() => setExpanded((v) => !v)}
-        className="flex w-full items-center gap-2 text-left"
+        aria-expanded={expanded}
+        className='inline-flex min-h-7 max-w-full items-center gap-2 rounded-md px-1 py-1 text-left transition hover:bg-[var(--color-surface-hover)]/55 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--color-accent)]'
       >
-        <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-amber-500">
-          <svg viewBox="0 0 24 24" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.5">
+        <span className='inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center text-muted'>
+          <svg
+            viewBox='0 0 24 24'
+            className='h-3 w-3'
+            fill='none'
+            stroke='currentColor'
+            strokeWidth='2.5'
+          >
             {/* info-circle: matches tool-block icon weight/size */}
-            <path d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            <path d='M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z' />
           </svg>
         </span>
-        <div className="flex-1 min-w-0 flex items-center gap-1.5">
-          <span className="text-[12px] font-medium text-amber-700">{label}</span>
+        <div className='flex-1 min-w-0 flex items-center gap-1.5'>
+          <span className='text-[12px] font-medium text-ink-700'>{label}</span>
           {summary && !expanded ? (
-            <span className="text-[12px] text-muted truncate">— {summary}</span>
+            <span className='text-[12px] text-muted truncate'>— {summary}</span>
           ) : null}
         </div>
-        <span className="text-ink-300 shrink-0">
+        <span className='text-ink-300 shrink-0'>
           <svg
-            viewBox="0 0 24 24"
-            className={`h-3 w-3 transition-transform ${expanded ? "rotate-90" : ""}`}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
+            viewBox='0 0 24 24'
+            className={`h-3 w-3 transition-transform ${expanded ? 'rotate-90' : ''}`}
+            fill='none'
+            stroke='currentColor'
+            strokeWidth='2'
           >
-            <path d="m9 6 6 6-6 6" />
+            <path d='m9 6 6 6-6 6' />
           </svg>
         </span>
       </button>
 
       {expanded ? (
-        <div className="mt-1.5 ml-5">
-          <div className="overflow-hidden rounded-md border border-amber-200 bg-amber-50 px-2.5 py-1.5 font-mono text-[11px] text-amber-900">
-            <pre className="max-h-60 overflow-auto whitespace-pre-wrap">{pretty}</pre>
+        <div className='mt-1.5 ml-5'>
+          <div className='overflow-hidden rounded-md bg-[var(--color-surface)]/50 px-2.5 py-1.5 font-mono text-[11px] text-ink-700'>
+            <pre className='max-h-60 overflow-auto whitespace-pre-wrap'>{rawPrompt}</pre>
           </div>
         </div>
       ) : null}

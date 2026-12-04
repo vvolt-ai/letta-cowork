@@ -46,7 +46,7 @@ export const ConversationViewer = memo(function ConversationViewer({
     if (session && !session.hydrated && !session.isLoadingHistory && sendEvent) {
       sendEvent({
         type: "session.history",
-        payload: { sessionId }
+        payload: { sessionId, lettaConnectionId: session.lettaConnectionId ?? '' }
       });
     }
   }, [sessionId, session, sendEvent]);

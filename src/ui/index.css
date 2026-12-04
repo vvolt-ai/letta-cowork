@@ -7,6 +7,7 @@
   --color-brand-hover: #c46849;
   --color-brand-light: #fef3ee;
   --color-brand-light-content: #9a432d;
+  --color-chat-user-bg: #eae6e1;
   
   /* Surface colors */
   --color-surface: #faf9f4;
@@ -166,6 +167,7 @@ button {
     --color-brand-hover: #c56c46;
     --color-brand-light: rgba(214, 122, 82, 0.14);
     --color-brand-light-content: #e99772;
+    --color-chat-user-bg: #302d29;
     
     --color-surface: #22201d;
     --color-surface-secondary: #1d1b18;
@@ -301,10 +303,10 @@ button {
   min-width: 0;
   max-width: 100%;
   overflow-wrap: anywhere;
-  font-family: "Source Serif 4", Georgia, serif;
-  font-size: 1.0625rem;
-  line-height: 1.625;
-  letter-spacing: -0.01em;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-size: 0.9375rem;
+  line-height: 1.75;
+  letter-spacing: normal;
 }
 
 .chat-prose pre,

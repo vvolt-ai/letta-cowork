@@ -1,6 +1,8 @@
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useEffect, useRef, useState } from "react";
 
+import { STATUS_LABELS } from '../../chat/progress';
+
 import type { SessionView, AgentDisplayStatus } from "../../../store/useAppStore";
 
 type ConversationListSession = Pick<SessionView, "id" | "title" | "updatedAt" | "lastPrompt"> & {
@@ -250,12 +252,7 @@ export function ConversationList({
                       ephStatus === "completed"        ? "text-green-600" :
                       "text-blue-500"
                     }`}>
-                      {ephStatus === "thinking"          ? "Thinking…" :
-                       ephStatus === "running_tool"      ? "Running tool…" :
-                       ephStatus === "generating"        ? "Generating…" :
-                       ephStatus === "waiting_approval"  ? "Needs approval" :
-                       ephStatus === "completed"         ? "Completed" :
-                       ephStatus === "error"             ? "Error" : null}
+                      {ephStatus ? STATUS_LABELS[ephStatus] : null}
                     </span>
                   )}
                   {subtitle && (!ephStatus || ephStatus === "idle") ? (

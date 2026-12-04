@@ -1,4 +1,6 @@
 import { getAssistantDraft, setAssistantDraft, clearAssistantDraft } from './assistantDraftStore';
+import { sameAssistantMessage, finalAssistantText } from '../utils/assistant-messages';
+import { toolDescription } from '../utils/tool-description';
 import { create } from 'zustand';
 import {sessionErrorMessage,preserveSessionFailure} from '../../electron/libs/runner/session-error-display.js';
 import { persist, createJSONStorage } from 'zustand/middleware';
@@ -47,6 +49,7 @@ export type ReasoningStep = {
 export type ToolExecution = {
   id: string;
   name: string;
+  description?: string;
   input: unknown;
   status: "running" | "completed" | "failed";
   startedAt: number;
@@ -57,6 +60,8 @@ export type ToolExecution = {
 };
 
 export type EphemeralState = {
+  /** Accepted input time for this UI turn; never reconstructed from history. */
+  turnStartedAt?: number;
   assistantDraft?: SDKAssistantMessage;
   reasoning: ReasoningStep[];
   tools: ToolExecution[];
@@ -386,6 +391,7 @@ function upsertToolExecution(ephemeral: EphemeralState, message: StreamMessage):
     const newTool: ToolExecution = {
       id,
       name: resolvedName,
+      description: toolDescription(rawInput) ?? toolDescription(mergedInput) ?? existingTool?.description,
       input: formattedInput ?? existingTool?.input,
       status: "running",
       startedAt: existingTool?.startedAt ?? now,
@@ -419,6 +425,7 @@ function upsertToolExecution(ephemeral: EphemeralState, message: StreamMessage):
     const updatedTool: ToolExecution = {
       id,
       name: rawMessage.toolName ?? nestedToolCall.name ?? existingTool?.name ?? "tool",
+      description: toolDescription(rawInput) ?? toolDescription(mergedInput) ?? existingTool?.description,
       input: formattedInput ?? existingTool?.input,
       status: message.isError || rawMessage.status === "error" ? "failed" : "completed",
       startedAt: existingTool?.startedAt ?? now,
@@ -454,9 +461,7 @@ function updateAssistantDraft(ephemeral: EphemeralState, message: StreamMessage)
   const existingDraft = ephemeral.assistantDraft;
   const delta = typeof (message as any).content === "string" ? (message as any).content : "";
 
-  const sameRun = !existingDraft?.runId || !message.runId || existingDraft.runId === message.runId;
-  const sameLineage = Boolean(existingDraft?.otid && message.otid && existingDraft.otid === message.otid);
-  if (existingDraft && sameRun && (existingDraft.uuid === message.uuid || sameLineage)) {
+  if (existingDraft && sameAssistantMessage(existingDraft, message)) {
     return {
       ...ephemeral,
       assistantDraft: {
@@ -473,20 +478,22 @@ function updateAssistantDraft(ephemeral: EphemeralState, message: StreamMessage)
     assistantDraft: {
       ...(message as SDKAssistantMessage),
       content: delta,
-    },
+      createdAt: now,
+    } as SDKAssistantMessage & {createdAt:number},
     lastUpdated: now,
   };
 }
 
 function retainObservedDraft(messages: StreamMessage[], draft?: SDKAssistantMessage): StreamMessage[] {
   if (!draft?.content) return messages;
-  const saved = withMessageTimestamp({...draft} as StreamMessage, Date.now());
+  const saved = withMessageTimestamp({...draft} as StreamMessage, (draft as SDKAssistantMessage & {createdAt?:number}).createdAt ?? Date.now());
   const at = messages.findIndex(m => m.type === 'assistant' && 'uuid' in m && m.uuid === draft.uuid);
   return at < 0 ? [...messages, saved] : messages.map((m,i) => i === at ? saved : m);
 }
 function clearEphemeral(_ephemeral: EphemeralState, status: AgentDisplayStatus = "idle", errorMessage?: string): EphemeralState {
   return {
     stopWarning:_ephemeral.stopWarning,
+    turnStartedAt:_ephemeral.turnStartedAt,
     queuedMessageRequests:_ephemeral.queuedMessageRequests,
     reasoning: [],
     tools: [],
@@ -1424,10 +1431,13 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           // Skipping the global store update prevents full sessions tree churn per token.
           break;
         }
+        let previousAssistant: SDKAssistantMessage | undefined;
         if (message.type === "assistant") {
           const existing = rootState.sessions[sessionId] ?? createSession(sessionId);
           const currentEphemeral = existing.ephemeral ?? initialEphemeralState();
           const bufferedDraft = getAssistantDraft(sessionId);
+          const priorDraft = bufferedDraft ?? currentEphemeral.assistantDraft;
+          if (priorDraft && !sameAssistantMessage(priorDraft, message)) previousAssistant = priorDraft;
           const updatedDraft = updateAssistantDraft(
             bufferedDraft ? { ...currentEphemeral, assistantDraft: bufferedDraft } : currentEphemeral,
             message,
@@ -1439,7 +1449,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           // Once the generating transition has been published, avoid calling
           // Zustand set() entirely. This prevents both subscriber notifications
           // and persistence middleware work for every following token.
-          if (currentEphemeral.status === "generating" && currentEphemeral.tools.length === 0) {
+          if (!previousAssistant && currentEphemeral.status === "generating" && currentEphemeral.tools.length === 0) {
             break;
           }
         }
@@ -1463,7 +1473,8 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           }
           const verificationProgress = message.type === 'loop_status' && (message as {completionPhase?:string}).completionPhase === 'verifying';
           if (verificationProgress && (currentEphemeral.stopState || !messageClientRunId || messageClientRunId !== existing.latestClientRunId || existing.status !== 'running' || currentEphemeral.errorMessage)) return state;
-          let messages = existing.messages;
+          let messages = retainObservedDraft(existing.messages, previousAssistant);
+          if (message.type === 'tool_call') messages = retainObservedDraft(messages, getAssistantDraft(sessionId) ?? currentEphemeral.assistantDraft);
           let ephemeral = currentEphemeral;
           let status: AgentDisplayStatus = currentEphemeral.status;
           const eventTimestamp = Date.now();
@@ -1564,7 +1575,9 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
                 break;
               }
 
-              status = hasRunning ? "running_tool" : "generating";
+              // A returned tool is not evidence of new answer text. Only an
+              // assistant chunk (or completion verification) means responding.
+              status = hasRunning ? "running_tool" : currentEphemeral.verifyingCompletion ? "generating" : "thinking";
               break;
             }
             case "assistant": {
@@ -1583,7 +1596,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
               if (message.success || currentEphemeral.verifyingCompletion || currentEphemeral.stopState) {
                 const committed = messageClientRunId ? messages.slice().reverse().find(m=>m.type==='assistant'&&extractClientRunId(m)===messageClientRunId) : undefined;
                 const streamed = getAssistantDraft(sessionId) ?? currentEphemeral.assistantDraft ?? (committed?.type==='assistant' ? committed : undefined);
-                const finalAnswer = message.success ? message.result ?? streamed?.content : streamed?.content;
+                const finalAnswer = message.success ? finalAssistantText(message.result, streamed, messages, messageClientRunId) : streamed?.content;
                 const draft = finalAnswer === undefined ? undefined : {
                   ...streamed,type:'assistant' as const,
                   ...(messageClientRunId ? {clientRunId:messageClientRunId} : {}),
@@ -1713,9 +1726,10 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           const existing = state.sessions[sessionId] ?? createSession(sessionId);
           const newMessages = [
             ...existing.messages,
-            withMessageTimestamp({ type: "user_prompt" as const, prompt, attachments, content }, Date.now()),
+            withMessageTimestamp({ type: "user_prompt" as const, origin:'user' as const, prompt, attachments, content }, Date.now()),
           ];
           const nextEphemeral = clearEphemeral(existing.ephemeral ?? initialEphemeralState(), "thinking");
+          nextEphemeral.turnStartedAt = Date.now();
           nextEphemeral.stopWarning=existing.ephemeral.stopWarning??(existing.ephemeral.stopState==='unverified'||existing.ephemeral.errorMessage===sessionErrorMessage('SDK_STOP_NOT_VERIFIED')?existing.ephemeral.errorMessage:undefined);
           return {
             ...(state.activeSessionId===sessionId&&state.globalError===sessionErrorMessage('SDK_STOP_NOT_VERIFIED')?{globalError:null}:{}),
