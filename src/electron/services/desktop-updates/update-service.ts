@@ -63,7 +63,7 @@ export class DesktopUpdateService {
   private flight?: { key: string; promise: Promise<DesktopUpdateState> };
   private operation = 0;
   private lastAttempt = -Infinity;
-  private approved?: { key: string; url: string; version: string; sha256: string };
+  private approved?: { key: string; url: string; version: string; sha256?: string };
   constructor(private readonly deps: UpdateDependencies) {
     this.state = this.initial('idle');
   }
@@ -192,8 +192,9 @@ export class DesktopUpdateService {
       typeof r.publishedAt !== 'string' ||
       !Number.isFinite(Date.parse(r.publishedAt)) ||
       Date.parse(r.publishedAt) > this.deps.now() ||
-      typeof r.sha256 !== 'string' ||
-      !/^[a-f0-9]{64}$/.test(r.sha256) ||
+      (r.sha256 !== undefined &&
+        r.sha256 !== '' &&
+        (typeof r.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(r.sha256))) ||
       (r.minimumOsVersion !== undefined &&
         (typeof r.minimumOsVersion !== 'string' ||
           !/^\d{1,5}(?:\.\d{1,5}){0,2}$/.test(r.minimumOsVersion)))
@@ -205,7 +206,7 @@ export class DesktopUpdateService {
       publishedAt: r.publishedAt,
       notes: r.notes,
       format,
-      sha256: r.sha256,
+      ...(r.sha256 ? { sha256: r.sha256 as string } : {}),
       ...(r.minimumOsVersion ? { minimumOsVersion: String(r.minimumOsVersion) } : {}),
     };
     const snooze = this.deps.readSnooze() as {
@@ -251,6 +252,7 @@ export class DesktopUpdateService {
       !approved ||
       approved.key !== key ||
       approved.version !== version ||
+      approved.url !== selected.url ||
       approved.sha256 !== selected.sha256
     )
       throw Error('Update details changed. Check for updates again.');

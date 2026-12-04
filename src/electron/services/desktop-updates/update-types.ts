@@ -12,7 +12,7 @@ export interface DesktopReleaseSummary {
   publishedAt: string;
   notes: string;
   format: 'dmg' | 'exe' | 'tar.xz';
-  sha256: string;
+  sha256?: string;
   minimumOsVersion?: string;
 }
 export interface DesktopUpdateState {

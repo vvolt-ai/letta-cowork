@@ -148,14 +148,16 @@ export function AppUpdatesPanel() {
               ? ` · Requires OS ${state.release.minimumOsVersion}+`
               : ''}
           </p>
-          <details className='text-xs text-muted'>
-            <summary className='cursor-pointer'>Installer SHA-256</summary>
-            <code className='mt-1 block break-all select-all'>{state.release.sha256}</code>
-            <p className='mt-1'>
-              Provided by Vera. The app opens your browser; it does not download, verify, or install
-              the file for you.
-            </p>
-          </details>
+          {state.release.sha256 && (
+            <details className='text-xs text-muted'>
+              <summary className='cursor-pointer'>Installer SHA-256</summary>
+              <code className='mt-1 block break-all select-all'>{state.release.sha256}</code>
+              <p className='mt-1'>
+                Provided by Vera. The app opens your browser; it does not download, verify, or
+                install the file for you.
+              </p>
+            </details>
+          )}
         </div>
       )}
       {state?.downloadOpened && (

@@ -241,6 +241,47 @@ test('an installer digest change requires renewed user approval', async () => {
   await assert.rejects(h.service.download('1.0.3'), /details changed/);
   assert.equal(h.opened.length, 0);
 });
+test('updates without a checksum can be displayed and opened', async () => {
+  for (const checksum of [undefined, '']) {
+    const h = harness();
+    const data = good();
+    if (checksum === undefined) delete data.release.sha256;
+    else data.release.sha256 = checksum;
+    h.data = data;
+    const result = await h.service.check(true);
+    assert.equal(result.status, 'available');
+    assert.equal(result.release.sha256, undefined);
+    await h.service.download('1.0.3');
+    assert.equal(h.opened.length, 1);
+  }
+});
+test('a changed URL without checksums still requires renewed approval', async () => {
+  const h = harness();
+  const initial = good();
+  delete initial.release.sha256;
+  h.data = initial;
+  await h.service.check(true);
+  const changed = good();
+  delete changed.release.sha256;
+  changed.release.downloadUrl = 'https://downloads.example.test/changed.dmg';
+  h.data = changed;
+  await assert.rejects(h.service.download('1.0.3'), /details changed/);
+  assert.equal(h.opened.length, 0);
+});
+test('adding or removing a checksum requires renewed approval', async () => {
+  for (const remove of [true, false]) {
+    const h = harness();
+    const initial = good();
+    if (!remove) delete initial.release.sha256;
+    h.data = initial;
+    await h.service.check(true);
+    const changed = good();
+    if (remove) delete changed.release.sha256;
+    h.data = changed;
+    await assert.rejects(h.service.download('1.0.3'), /details changed/);
+    assert.equal(h.opened.length, 0);
+  }
+});
 test('a version guess cannot open a download without a prior approved result', async () => {
   const h = harness();
   await assert.rejects(h.service.download('1.0.3'), /Check for updates/);
