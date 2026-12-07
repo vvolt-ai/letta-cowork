@@ -1,6 +1,14 @@
 # Desktop Agent SDK execution
 
-## Current pair — 2026-12-04 (local, activation separate)
+## Current pair — 2026-12-07 (local, activation separate)
+
+Exact Code **0.34.93** (upstream `b644248009b968dc7460c0c1065465f5c132bfe8`, published 2026-12-06) / unchanged SDK **0.8.90**. npm artifact SRI, Bun lock, strict native handshake, memory verifier and version-bound pool identity are aligned. SDK peer range (`>=0.34.60 <0.35.0`), Node engines and Electron45.3.0 are unchanged. See [dependency validation and limits](dependency-maintenance.md).
+
+Upstream now exposes the command wrapper at `dist/letta.js`; SDK imports still resolve the full root `letta.js` payload. Bun postinstall changes only the wrapper, so the runtime payload has one stock fingerprint in both install environments. Wrapper Node/Bun fingerprints are tested separately; a synthetic Bun rewrite of the runtime root is rejected. Existing managed checkout-preservation, startup replay/cron opt-outs and genuine busy-work rejection remain in force. The server's scoped recovery callback patch is adapted to the new upstream signature, not bypassed. No running app/global CLI update, real memory operation, restart or deployment is implied.
+
+Source: [Code delta](https://github.com/letta-ai/letta-code/compare/v0.34.89...v0.34.93), tagged startup-recovery/package source and SRI-verified npm artifact.
+
+## Previous pair — 2026-12-04 (historical receipt)
 
 Exact Code **0.34.89** (upstream `9958d38164fd838f83bdf0af4ff0713626004bf4`) / unchanged SDK **0.8.90**. Bun lock, strict native handshake, stock Node/Bun fingerprints and shared-host version key are aligned. SDK peer/Node engine requirements and Electron45.3.0 are unchanged. See [dependency validation and limits](dependency-maintenance.md).
 

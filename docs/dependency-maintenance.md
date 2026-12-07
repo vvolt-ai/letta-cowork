@@ -1,5 +1,13 @@
 # Dependency maintenance
 
+## Code-only runtime upgrade — 2026-12-07
+
+Exact Code0.34.93 replaces0.34.89; SDK0.8.90 remains the current compatible SDK. The published npm artifact's SHA-512 SRI and upstream gitHead `b644248009b968dc7460c0c1065465f5c132bfe8` were verified before installation. Bun installed with lifecycle scripts disabled; strict preparation and runtime fingerprints remain required. Node/Electron engines, other direct dependencies and global CLI installs are unchanged. No broad audit fix or fresh advisory-count claim.
+
+The exported runtime payload remains root `letta.js`, while the upstream CLI/Bun launcher moved to `dist/letta.js`. Tests now verify both wrapper variants and one common runtime-payload fingerprint, rejecting invented root-header variants. The paired backend retains replay/cron/MemFS guards with its scoped recovery callback adapted to the tagged source. Validation/activation receipts are separate; see [current runtime pair](desktop-agent-sdk-runtime.md).
+
+Verified locally: Electron compilation, renderer typecheck/temporary production build, **561 Node passes/2 explicit skips**, **44 targeted renderer/store passes**, and three installed native fixtures (fresh MemFS/dirty-note preservation, explicit Read, Auto tools/scoped extra). Frozen Bun install reports no changes; backend npm CI dry-run passes. Scoped runtime lint has0 errors with existing style warnings; no all-repository lint/audit claim. Tests use synthetic local APIs/Git/profiles, not real providers or agent memory. No commit/push, restart, installer or deployment is implied.
+
 ## Code-only runtime upgrade — 2026-12-04
 
 Exact Code0.34.89 replaces0.34.73; SDK0.8.90, Electron45.3.0 and engine requirements remain unchanged. Bun installed with lifecycle scripts disabled; reviewed preparation verifies artifact/launcher fingerprints and rejects drift. The handshake, pool identity and contract fixtures use the new exact version. No broad audit fix or fresh vulnerability-count claim.

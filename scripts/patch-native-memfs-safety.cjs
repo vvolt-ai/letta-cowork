@@ -2,11 +2,11 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
-const VERSION = '0.34.89';
-const STOCK_SHA256 = 'db13bddd39a41874b29579e266330a1ca93f0fc9279b56727a6b6a7ee57b95be';
-// Same lockfile-SRI-verified 0.34.89 artifact, with ONLY its own upstream
-// postinstall-patches.js Node -> Bun polyglot launcher replacement applied.
-const BUN_STOCK_SHA256 = 'd87f8d65e97d13b005daa8f5559f2b55c6f68434fa0b58f0b760d33fde1016b3';
+const VERSION = '0.34.93';
+const STOCK_SHA256 = 'c702ef127bad4c90bd233f5967fc9edb2e72b46368bcbfca6c19d74340e786f7';
+// Upstream now patches dist/letta.js, not the exported runtime payload.
+// Its Node and Bun install environments therefore retain the same payload hash.
+const BUN_STOCK_SHA256 = STOCK_SHA256;
 const STOCK_SHA256S = Object.freeze([STOCK_SHA256, BUN_STOCK_SHA256]);
 const NEEDLE = 'await removeRefusedCheckout(agentId, err);';
 const START = '/* COWORK_MEMFS_PRESERVE_V1_START */';

@@ -1,0 +1,14 @@
+# Code 0.34.93 upgrade — 2026-12-07
+
+**Source:** Bhavesh requested the latest embedded Code release in Cowork and Vera. **Sensitivity:** Internal engineering context. **Status:** Installed and locally tested; activation/publication separate. Work stayed on existing checkouts, without worktrees or branch changes.
+
+- Exact pair: Code0.34.93 / SDK0.8.90; SDK remains latest and its peer range is `>=0.34.60 <0.35.0`. Node/Electron/Docker and other direct pins are unchanged. Published Code date2026-12-06; npm gitHead and upstream tag agree at `b644248009b968dc7460c0c1065465f5c132bfe8`.
+- npm tarball SHA-512 SRI was verified before installing with lifecycle scripts disabled. Bun owns the desktop lock; npm owns the backend lock. Backend version changes stay inside the Code dependency subtree. Frozen Bun and npm CI dry-run checks pass.
+- Important new packaging boundary: `bin.letta` is now `dist/letta.js`; root `letta.js` remains the SDK export. Upstream Bun postinstall rewrites only the wrapper. Runtime payload fingerprints are identical across Node/Bun installs; wrapper variants have separate verified fingerprints. Never accept a fabricated Bun prefix on the root payload. Current fixture: `test/native-memfs-bundles.fixture.mjs`.
+- Server recovery callback now takes `scope`. Its narrow managed opt-out is adapted without enabling autonomous restoration/replay/cron or weakening busy rejection. The desktop memory verifier has its own stock hash in addition to the preparation script; both must be updated from the verified artifact. A targeted test caught the old independent hash and passed after correction.
+- Validation: desktop561 Node passes/2 explicit skips,44 renderer/store passes, three installed native integrations, type/build checks; backend2739 Jest tests/292 suites,10 installed SDK/native fixtures and build. Actual native memory tests create synthetic local Git checkouts and preserve an uncommitted note after shutdown; no real agent memory or model/business activity. Scoped desktop lint has0 errors with style warnings; no broad lint/audit/security certification claim.
+- No global CLI update, running-app restart, installer, release, commit/push or deployment. Preserve generated HTML, local folders and unrelated monorepo files. Future upgrades must recheck package layout, all guard sites and complete fingerprints instead of bypassing a mismatch.
+
+Maintained details: `docs/desktop-agent-sdk-runtime.md`, `docs/dependency-maintenance.md` and backend `services/vera-cowork-server/docs/dependency-maintenance.md` in the AI Platform repository.
+
+Subsequent authorization, 2026-12-07: Bhavesh explicitly requested committing and pushing the paired upgrade. Source publication requires remote ref readback; running-app/server activation and deployment remain separate from this receipt.
