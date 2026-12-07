@@ -10,6 +10,29 @@ const workflowText = readFileSync(
   'utf8',
 );
 const workflow = load(workflowText);
+test('all jobs use verified Node 24 action pins without optional cache-service calls', () => {
+  const pins = {
+    'actions/checkout': '3d3c42e5aac5ba805825da76410c181273ba90b1',
+    'actions/setup-node': '8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce',
+    'actions/upload-artifact': 'cf430e030ddbb5b0abf93d22962f4752f3646cd9',
+    'oven-sh/setup-bun': '0c5077e51419868618aeaa5fe8019c62421857d6',
+  };
+  for (const job of Object.values(workflow.jobs)) {
+    for (const [action, commit] of Object.entries(pins)) {
+      const step = job.steps.find((entry) => entry.uses?.startsWith(`${action}@`));
+      assert.equal(step?.uses, `${action}@${commit}`);
+      assert.notEqual(step['continue-on-error'], true);
+    }
+    const node = job.steps.find((step) => step.uses?.startsWith('actions/setup-node@'));
+    const bun = job.steps.find((step) => step.uses?.startsWith('oven-sh/setup-bun@'));
+    assert.equal(node.with['node-version'], 24);
+    assert.equal(node.with['package-manager-cache'], false);
+    assert.equal(bun.with['bun-version'], '1.3.9');
+    assert.equal(bun.with['no-cache'], true);
+    assert.ok(!job.steps.some((step) => step.uses?.startsWith('actions/cache@')));
+    assert.notEqual(job['continue-on-error'], true);
+  }
+});
 test('CI has safe push/PR/manual build triggers and no release credentials', () => {
   assert.deepEqual(workflow.on.push.branches, ['main']);
   assert.deepEqual(workflow.on.pull_request.branches, ['main']);
