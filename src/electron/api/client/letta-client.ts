@@ -775,6 +775,9 @@ export class VeraCoworkApiClient extends BaseHttpClient {
   async mcpListServers(): Promise<McpServer[]> {
     return McpEndpoints.listServers(this);
   }
+  async mcpPersonalAuth(id: string, method: 'GET' | 'PUT' | 'DELETE', data?: import('../endpoints/mcp.js').McpPersonalAuthInput) {
+    return McpEndpoints.personalAuth(this, id, method, data);
+  }
 
   async mcpGetServer(id: string): Promise<McpServerWithTools> {
     return McpEndpoints.getServer(this, id);

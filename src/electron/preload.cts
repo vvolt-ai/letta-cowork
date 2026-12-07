@@ -398,6 +398,8 @@ electron.contextBridge.exposeInMainWorld("electron", {
   // the renderer-side wrapper imposes the real types.
   apiMcpListServers: () =>
     electron.ipcRenderer.invoke("api:mcp:list-servers"),
+  apiMcpPersonalAuth: (id: string, method: 'GET' | 'PUT' | 'DELETE', data?: {contextId: string; authToken?: string; authHeaderName?: string}) =>
+    electron.ipcRenderer.invoke('api:mcp:personal-auth', id, method, data),
   apiMcpGetServer: (id: string) =>
     electron.ipcRenderer.invoke("api:mcp:get-server", id),
   apiMcpCreateServer: (data: any) =>

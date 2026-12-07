@@ -13,6 +13,20 @@ The desktop editor follows the normal web MCP form in `ai-platform/services/cowo
 
 ## Credentials and lifecycle
 
+### My credentials (personal static-token override)
+
+Desktop and web MCP settings offer **My credentials** on every visible connector, including shared rows with `canManage: false`. For HTTPS HTTP/SSE connectors using static/no authentication, a signed-in user can save a write-only personal token for the server's configured authentication header (default `Authorization`), or explicitly remove their override with **Use shared credentials**. Include `Bearer ` when the provider requires it. OAuth still uses the existing per-user Connect flow; trusted Vera runtime identities are not replaceable.
+
+The override is encrypted in Vera, scoped to connector/organization/authenticated user, and never returned to the UI. It does not edit the shared token, URL, transport, header name, sharing or teammates' credentials. Personal authentication replaces the shared secret bundle: shared custom headers/environment and OAuth client secrets are not inherited. The normal provider tool catalog remains shared; personal-auth Refresh tools cannot overwrite it. Use **Test** for the personal connection; remove the override before refreshing the shared catalog. More privileges/private tool schemas are not automatically published to teammates.
+
+Both writes carry an opaque account/target context from a fresh status read. Account, URL, transport, auth mode or configured header changes require review/resaving; stale overrides fail closed rather than silently reverting to shared identity. Provider rejection/storage failure does not fall back to the shared token. Connections are separated by actor/credential version, and removal/rotation closes only that actor's cached connections and rejects old in-flight handshakes. This does not undo or prove cancellation of already-started provider operations. Scoped legacy shell exports use the personal secret on their next construction; existing child processes are not restarted automatically.
+
+**Activation:** apply AI Platform migration `services/vera-cowork-server/migrations/20261207-mcp-personal-auth.sql` through the authorized deployment route **before** deploying the backend. Rebuild/reload web and the desktop preload/main bundle for the new API bridge. No migration, live token save, provider call, deployment or restart is performed by source validation. Existing shared defaults and OAuth records need no migration/copy.
+
+API: `GET /mcp/servers/:id/personal-auth` returns status, `contextId` and the reviewed target URL only. `PUT` accepts `{contextId, authToken, authHeaderName?}`; `DELETE` accepts `{contextId}`. Actor/organization IDs are never accepted from the body. Only interactive user JWTs manage this setting; service/MCP tokens cannot. Management calls do not retry automatically, connect/discover providers or export credentials to the renderer.
+
+`node test/mcp-personal-auth.browser.mjs` exercises both real settings pages with synthetic API/IPC responses, including read-only shared servers, write-only fields, failed-draft preservation, busy guards, removal and mobile layout. Backend personal-auth tests cover encryption, owner/org isolation, ciphertext scope binding, stale account/target approvals and late connection races.
+
 Saved tokens, OAuth credentials, headers and environment values are write-only and are never hydrated from sanitized/masked responses. On edit, blank inputs omit those auth properties and preserve stored values for an unchanged credential context. Entering `{}` explicitly clears only the selected header/env map. Vera may still invalidate credentials when endpoint/auth/scope context changes; the form does not bypass that boundary.
 
 OAuth configuration is supported here; browser consent still uses **Connect** in web MCP Settings. The form does not automatically authorize OAuth or call Test/Invoke endpoints. Vera's existing save-time tool discovery may still run; that server behavior is unchanged.

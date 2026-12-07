@@ -711,6 +711,14 @@ export function initializeApiIpcHandlers(): void {
       return { success: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
+  ipcMain.handle('api:mcp:personal-auth', async (_, id: string, method: 'GET' | 'PUT' | 'DELETE', data?: Parameters<typeof api.mcpPersonalAuth>[2]) => {
+    try {
+      if (typeof id !== 'string' || !['GET', 'PUT', 'DELETE'].includes(method)) return { success: false, error: 'Invalid personal authentication request.' };
+      return { success: true, status: await api.mcpPersonalAuth(id, method, data) };
+    } catch {
+      return { success: false, error: 'Personal credential request failed. Keep your edits; verify account and server context before retrying. No automatic retry was made.' };
+    }
+  });
 
   ipcMain.handle("api:mcp:get-server", async (_, id: string) => {
     try {

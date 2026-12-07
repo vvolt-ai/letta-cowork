@@ -95,10 +95,18 @@ export interface CreateMcpServerInput {
 }
 
 export type UpdateMcpServerInput = Partial<CreateMcpServerInput>;
+export interface McpPersonalAuthStatus {
+  configured: boolean; active: boolean; canOverride: boolean;
+  authHeaderName: string; contextId: string; targetUrl: string; reason?: string;
+}
+export interface McpPersonalAuthInput { contextId: string; authToken?: string; authHeaderName?: string }
 
 // ─── Endpoint methods ──────────────────────────────────────────────────────
 
 export class McpEndpoints {
+  static personalAuth(client: BaseHttpClient, id: string, method: 'GET' | 'PUT' | 'DELETE', data?: McpPersonalAuthInput) {
+    return client.request<McpPersonalAuthStatus>(`/mcp/servers/${encodeURIComponent(id)}/personal-auth`, { method, retryAuthentication: false, ...(data ? { body: data } : {}) });
+  }
   // Server CRUD
 
   static async listServers(client: BaseHttpClient): Promise<McpServer[]> {

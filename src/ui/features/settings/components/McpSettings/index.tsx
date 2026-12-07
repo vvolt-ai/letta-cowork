@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { PersonalMcpAuthDialog, type PersonalAuthInput } from './PersonalMcpAuthDialog';
 
 import { McpServerFormDialog } from "./McpServerFormDialog";
 import { useMcpServers } from "./useMcpServers";
@@ -29,6 +30,13 @@ export function McpSettings() {
 
   const [showForm, setShowForm] = useState(false);
   const [editing, setEditing] = useState<McpServer | null>(null);
+  const [personalServer, setPersonalServer] = useState<McpServer | null>(null);
+  const personalRequest = useCallback(async (method: 'GET' | 'PUT' | 'DELETE', data?: PersonalAuthInput) => {
+    if (!personalServer) throw Error('No connector selected');
+    const result = await (window as any).electron.apiMcpPersonalAuth(personalServer.id, method, data);
+    if (!result.success) throw Error('Personal settings request failed');
+    return result.status;
+  }, [personalServer]);
 
   const handleEdit = (server: McpServer) => {
     setEditing(server);
@@ -105,6 +113,7 @@ export function McpSettings() {
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2 lg:justify-end">
                   <ActionButton onClick={() => testServer(server.id)} title="Test connection">Test</ActionButton>
+                  <ActionButton onClick={() => setPersonalServer(server)} title="Credentials for my account only">My credentials</ActionButton>
                   <ActionButton onClick={() => refreshTools(server.id)} title="Re-discover tools">Refresh tools</ActionButton>
                   {server.canManage !== false && (<IconButton onClick={() => handleEdit(server)} title="Edit"><svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5Z"/></svg></IconButton>)}
                   {server.canManage !== false && (<IconButton onClick={() => handleDelete(server)} title="Delete" variant="danger"><svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4h8v2"/></svg></IconButton>)}
@@ -116,6 +125,7 @@ export function McpSettings() {
       )}
 
       <McpServerFormDialog open={showForm} editing={editing} onClose={() => setShowForm(false)} onSubmit={handleSubmit} />
+      {personalServer && <PersonalMcpAuthDialog key={personalServer.id} serverName={personalServer.name} request={personalRequest} onClose={() => setPersonalServer(null)} />}
     </div>
   );
 }
