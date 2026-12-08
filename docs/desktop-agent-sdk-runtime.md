@@ -1,6 +1,18 @@
 # Desktop Agent SDK execution
 
-## Current pair — 2026-12-07 (local, activation separate)
+## Current pair — 2026-12-08 (local, activation separate)
+
+Exact Code **0.34.97** (stable tag/npm gitHead `c91d44d89f0b0f582a73ae35f0520c71ae30d0ba`) / SDK **0.8.92**. The new SDK peer floor is `>=0.34.97 <0.35.0`; upgrading the SDK alone against the previous Code0.34.93 is unsupported. Both published tarballs passed SHA-512 SRI checks before installation. Bun lock, native handshake, memory-preservation fingerprint and pool identity move together. Node/Electron requirements and unrelated direct dependencies are unchanged.
+
+The embedded native runtime brings resumable/typed CodeMode and CodeModeWait, nested script approval routing, per-conversation background capacity, parent-scoped detached external tools, worker credential inheritance/redaction, startup-buffer improvements, packaging fixes and the new sandbox/confinement implementation. Auto-preset desktop sessions inherit the harness tool selection; explicit restricted selections stay restricted. Existing Cowork approval callbacks, tool ownership, cancellation and private HOME/account scopes remain in force. No new Google Workspace credential setup, headless sandbox UI setting, server tool grant or external-worker account is configured by this update. Source inclusion is not live feature acceptance.
+
+All six server managed-patch sites and the desktop checkout-preservation site were checked against the new stock runtime SHA-256 `0dc68af8ea2f8efce34aacfbcb772f3eb3c1c71fb64d04d08598368c6d44a381`. Strict fingerprint rejection, access-refusal marking, queued-work busy checks and retained recovery files are unchanged. Existing bootstrap memory-status compatibility logic remains necessary in SDK0.8.92. This upgrade does not resolve the separately observed hosted Git HTTP429 or enable unsupported MemFS writes.
+
+Validation and remaining release gates are recorded in [dependency maintenance](dependency-maintenance.md). No running-app reload, global CLI update, commit, push or deployment is implied.
+
+Source: [stable release delta](https://github.com/letta-ai/letta-code/compare/v0.34.93...v0.34.97), verified npm artifacts and installed native fixtures.
+
+## Previous pair — 2026-12-07 (historical receipt)
 
 Exact Code **0.34.93** (upstream `b644248009b968dc7460c0c1065465f5c132bfe8`, published 2026-12-06) / unchanged SDK **0.8.90**. npm artifact SRI, Bun lock, strict native handshake, memory verifier and version-bound pool identity are aligned. SDK peer range (`>=0.34.60 <0.35.0`), Node engines and Electron45.3.0 are unchanged. See [dependency validation and limits](dependency-maintenance.md).
 

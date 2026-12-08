@@ -1,5 +1,15 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-08
+
+Exact Code **0.34.97** / SDK **0.8.92** replace Code0.34.93 / SDK0.8.90. Registry `latest`, the stable tag and npm gitHead agree on Code `c91d44d89f0b0f582a73ae35f0520c71ae30d0ba`; SDK gitHead is `73ac4d930d0a6d09b8cfce4bcf9b9accff1bccf1`. SHA-512 tarball integrity checks passed before installation. The new SDK requires Code `>=0.34.97 <0.35.0`. Bun install used `--ignore-scripts`; only the reviewed native-preservation preparation was run. Runtime and separate Node/Bun wrapper fingerprints remain strict. No global CLI update or native binary/framework upgrade.
+
+Bun lock changes are confined to the selected pair and the runtime's nested SDK/React graph. Handshake, private-host pool version key and regression pins are aligned. Full desktop build and **562 Node tests pass / 2 explicit skips**; Vera paired build, **2,777 Jest tests** and **10 installed native fixtures** also pass. The pre-existing tracked renderer artifact was preserved byte-for-byte around the build. Existing dirty files, dependencies outside the intended runtime subtree and active processes were not reset. No fresh audit/advisory-count claim, release installer, running-app reload, commit/push or deployment is implied.
+
+[Migration scope and upstream-only/design-required features](desktop-agent-sdk-runtime.md) distinguish embedded native behavior from new product APIs. In particular, no Google Workspace access, arbitrary sandbox setting or additional server tools are enabled by changing the pin. Hosted MemFS Git429 remains a separate issue.
+
+Additional desktop checks: **159 Bun UI/state tests** pass with `bun test --preload ./test/browser-storage.fixture.cjs test/*.test.ts test/*.test.tsx`; the unprepared Bun invocation fails because it lacks browser `localStorage`, not because a new runtime was requested. The fixture is in-memory and never loads user application storage. **2 installed native integration fixtures** and frozen Bun installation also pass. Repo-wide lint/format are not clean: lint reports7 errors in unchanged files and formatting reports420 files; no broad formatting cleanup is included.
+
 ## Code-only runtime upgrade — 2026-12-07
 
 Exact Code0.34.93 replaces0.34.89; SDK0.8.90 remains the current compatible SDK. The published npm artifact's SHA-512 SRI and upstream gitHead `b644248009b968dc7460c0c1065465f5c132bfe8` were verified before installation. Bun installed with lifecycle scripts disabled; strict preparation and runtime fingerprints remain required. Node/Electron engines, other direct dependencies and global CLI installs are unchanged. No broad audit fix or fresh advisory-count claim.

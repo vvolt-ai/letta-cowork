@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 const require=createRequire(import.meta.url);
 export const safety=require('../scripts/patch-native-memfs-safety.cjs');
 export const NODE_HEADER='#!/usr/bin/env node';
-// Exact upstream 0.34.93 scripts/postinstall-patches.js wrapper replacement. This
+// Exact upstream 0.34.97 scripts/postinstall-patches.js wrapper replacement. This
 // helper does not execute the package launcher or run an install hook.
 export const BUN_HEADER=`#!/bin/sh
 ":" //#; exec /usr/bin/env sh -c 'command -v bun >/dev/null && exec bun "$0" "$@" || exec node "$0" "$@"' "$0" "$@"`;

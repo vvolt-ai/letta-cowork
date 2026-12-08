@@ -2,8 +2,8 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
-const VERSION = '0.34.93';
-const STOCK_SHA256 = 'c702ef127bad4c90bd233f5967fc9edb2e72b46368bcbfca6c19d74340e786f7';
+const VERSION = '0.34.97';
+const STOCK_SHA256 = '0dc68af8ea2f8efce34aacfbcb772f3eb3c1c71fb64d04d08598368c6d44a381';
 // Upstream now patches dist/letta.js, not the exported runtime payload.
 // Its Node and Bun install environments therefore retain the same payload hash.
 const BUN_STOCK_SHA256 = STOCK_SHA256;
