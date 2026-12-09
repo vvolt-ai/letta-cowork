@@ -149,6 +149,7 @@ const veraMcpCallTool: ClientToolDefinition = {
       },
       args: {
         type: "object",
+        description: "Inline JSON matching the discovered schema, including bounded base64 fields when allowed. No automatic loading of local files or attachment references. Normal tool history may retain arguments; do not duplicate payloads in prose or debug output.",
         additionalProperties: true,
       },
     },

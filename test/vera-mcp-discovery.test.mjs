@@ -17,3 +17,17 @@ test('desktop global results retain exact names and paging without double prefix
 test('desktop stale invocation calls only the exact original namespace and preserves errors',async()=>{
  const calls=[];const tools=load({mcpInvokeVisibleTool:async(name,args)=>{calls.push({name,args});return {isError:true,output:JSON.stringify({code:'CONNECTOR_NOT_AVAILABLE',suggestedTools:[],executed:false})};}});const result=await tools.find(tool=>tool.name==='VeraMcpCallTool').run({toolName:'odoo__odoo_search',args:{}},{});assert.deepEqual(calls,[{name:'odoo__odoo_search',args:{}}]);assert.equal(result.isError,true);assert.equal(JSON.parse(result.output).executed,false);
 });
+test('desktop forwards a bounded inline binary argument unchanged without a file-argument option',async()=>{
+ const bytes=Buffer.alloc(19_500,65),datas=bytes.toString('base64');assert.equal(datas.length,26_000);
+ const args={model:'documents.document',values:{name:'synthetic-fixture.pdf',folder_id:123,description:'Synthetic offline transport fixture',datas}};
+ const calls=[];const tools=load({mcpInvokeVisibleTool:async(name,input)=>{calls.push({name,input});return {output:'{"id":456}'};}});
+ const call=tools.find(tool=>tool.name==='VeraMcpCallTool');assert.match(call.parameters.properties.args.description,/Inline JSON/);assert.match(call.parameters.properties.args.description,/history/);
+ const result=await call.run({toolName:'fixture__odoo_create',args},{});
+ assert.equal(result.isError,false);assert.equal(calls.length,1);assert.equal(calls[0].name,'fixture__odoo_create');assert.deepEqual(calls[0].input,args);
+ assert.deepEqual(Buffer.from(calls[0].input.values.datas,'base64'),bytes);assert.equal(result.output.includes(datas),false);
+});
+test('desktop does not retry an uncertain inline binary invocation',async()=>{
+ let calls=0;const tools=load({mcpInvokeVisibleTool:async()=>{calls++;throw new Error('Synthetic transport timeout');}});
+ const result=await tools.find(tool=>tool.name==='VeraMcpCallTool').run({toolName:'fixture__odoo_create',args:{model:'documents.document',values:{datas:Buffer.alloc(19_500,65).toString('base64')}}},{});
+ assert.equal(calls,1);assert.equal(result.isError,true);
+});
