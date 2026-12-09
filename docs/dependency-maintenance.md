@@ -1,5 +1,17 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-09
+
+Desktop app version is **2.0.2**, per Bhavesh's release-version request. This changes packaged app/update-check identity, not the embedded Code/SDK version numbers. It does not create an installer, tag or published release-feed entry.
+
+Commit and push of this migration were separately authorized on2026-12-09; deployment and live reload remain separate actions.
+
+Changed-source desktop lint has0 errors (150 warnings). Server release-contract lint is clean, but `sdk-session.ts` still reports55 errors/3 warnings; a read-only lint of committed HEAD has the same rule/location counts. This existing formatting/lint debt was not mass-rewritten as part of the upgrade.
+
+Code **0.34.98** / SDK **0.8.93** replace0.34.97 /0.8.92 together. Exact registry artifacts passed SHA-512 SRI verification; SDK peer floor is now `>=0.34.98 <0.35.0`. Native stock payload fingerprint is `0991275b5174beb31c498c95edeca9a178f5427628b82eb1a51a4ab4d9ab9275`; the launcher hash and Node/Electron engines are unchanged. Install used `--ignore-scripts`, followed only by reviewed strict preparation. Frozen Bun resolution reports no changes. No broad dependency/audit update or new advisory-count claim.
+
+Validation: desktop build, **562 Node tests passed /2 skipped**, **159 UI/state tests** using the committed in-memory Storage fixture, and **2 installed native integrations** pass. Vera paired build, **2,789 Jest tests /295 suites** and **10 installed SDK/native fixtures** pass. Local fixtures use synthetic services/private profiles; no live provider/customer memory operation. The unrelated tracked renderer artifact was preserved byte-for-byte. Repository-wide lint/format debt from the prior receipt is not claimed fixed. No installer, global CLI upgrade, live reload, commit/push or deployment. [Feature/activation boundaries](desktop-agent-sdk-runtime.md).
+
 ## Paired runtime upgrade — 2026-12-08
 
 Exact Code **0.34.97** / SDK **0.8.92** replace Code0.34.93 / SDK0.8.90. Registry `latest`, the stable tag and npm gitHead agree on Code `c91d44d89f0b0f582a73ae35f0520c71ae30d0ba`; SDK gitHead is `73ac4d930d0a6d09b8cfce4bcf9b9accff1bccf1`. SHA-512 tarball integrity checks passed before installation. The new SDK requires Code `>=0.34.97 <0.35.0`. Bun install used `--ignore-scripts`; only the reviewed native-preservation preparation was run. Runtime and separate Node/Bun wrapper fingerprints remain strict. No global CLI update or native binary/framework upgrade.

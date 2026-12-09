@@ -1,6 +1,14 @@
 # Desktop Agent SDK execution
 
-## Current pair — 2026-12-08 (local, activation separate)
+## Current pair — 2026-12-09 (local, activation separate)
+
+Exact Code **0.34.98** (stable tag/npm gitHead `17026e2fb2f4b04127477230577a0d5ad11e155d`) / SDK **0.8.93** (gitHead `0c97b25cd698cb5bca90884ab9c7c944b4028dd0`). Both tarballs passed SHA-512 SRI checks. The SDK now requires Code `>=0.34.98 <0.35.0`; pins, Bun lock, handshake, memory verifier and pooled-host identity move together. Node/Electron floors are unchanged. SDK0.8.93 still omits the typed bootstrap memory-enabled field at runtime, so the existing fresh-status compatibility check remains necessary.
+
+The [stable delta](https://github.com/letta-ai/letta-code/compare/v0.34.97...v0.34.98) contains native agent file/image sending (`file_paths`), background report/cloud-option persistence, external trace and Antigravity fixes, paused-computer output, WatchPR inaccessible-PR fallback, and best-effort headless per-command PID isolation. Auto-preset native sessions inherit supported harness behavior; availability, file-read checks, target/backend support and existing approvals still apply. This does not add file forwarding to Vera's copied delegation tools or prove live cloud transfers, external-provider behavior or Linux sandbox operation on this Mac.
+
+All existing managed-patch sites were checked against the new stock payload SHA-256 `0991275b5174beb31c498c95edeca9a178f5427628b82eb1a51a4ab4d9ab9275`. The separate launcher fingerprint is unchanged. Refusal marking, genuine busy checks, scoped ownership and recovery preservation remain intact. Both builds and all migration regressions pass; see [dependency receipt](dependency-maintenance.md). No global CLI upgrade, running-app reload, commit/push or deployment is implied.
+
+## Previous pair — 2026-12-08 (historical receipt)
 
 Exact Code **0.34.97** (stable tag/npm gitHead `c91d44d89f0b0f582a73ae35f0520c71ae30d0ba`) / SDK **0.8.92**. The new SDK peer floor is `>=0.34.97 <0.35.0`; upgrading the SDK alone against the previous Code0.34.93 is unsupported. Both published tarballs passed SHA-512 SRI checks before installation. Bun lock, native handshake, memory-preservation fingerprint and pool identity move together. Node/Electron requirements and unrelated direct dependencies are unchanged.
 

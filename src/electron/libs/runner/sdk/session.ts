@@ -131,7 +131,7 @@ async function openSdk(
     if (
       info.backend !== 'api' ||
       info.protocol_version !== 1 ||
-      info.letta_code_version !== '0.34.97' ||
+      info.letta_code_version !== '0.34.98' ||
       !info.capabilities.runtime_start
     )
       throw Error('SDK_NATIVE_HOST_INCOMPATIBLE');
@@ -556,7 +556,7 @@ export class DesktopSdkSession {
       throw Error('SDK_RUNTIME_IDENTITY_MISMATCH');
     if (this.options.memoryDisabled !== true) {
       if (!this.binding.memoryDirectory) throw Error('SDK_MEMFS_NOT_LOADED');
-      // SDK0.8.92 types declare bootstrap.memfsEnabled but its runtime omits
+      // SDK0.8.93 types declare bootstrap.memfsEnabled but its runtime omits
       // that field. Fresh native device status reports the active directory;
       // verify that scope/path plus the real checkout instead of trusting types.
       let lastDeviceMemoryObservation: string | undefined;
