@@ -15,6 +15,10 @@ Restricted rendering disables raw HTML and remote images, permits only explicit 
 
 ## Backend dependency
 
+Settings reuse the common `AgentDropdown` and `ConversationDropdown` (also used by session setup), and the existing `listLettaAgents` / `listLettaConversations` bridges. Their existing SDK helpers follow pagination; agent search uses the established server search path. There is no dashboard-specific listing endpoint or lookup IPC. Changing connection clears agent/conversation; changing agent clears the conversation. The default is **New conversation every refresh**. **Reuse selected conversation** chooses a chat whose exact agent/connection, private status and nonarchived state are revalidated by the dashboard backend before saving/running. To recover from corruption, switch to fresh and save; prompt, document and old chats are retained. Reusing a chat puts dashboard context in its history; avoid a chat concurrently used for other work. Pending lookups cannot overwrite a changed identity/target.
+
+Conversation selection additionally requires `services/vera-cowork-server/migrations/20261211-personal-dashboards_conversations.sql` before deploying the updated backend. Upgrade the backend before using the new settings UI; a missing capability must fail visibly rather than silently ignore the selected conversation.
+
 Requires the server's personal-dashboard module and authorized application of `services/vera-cowork-server/migrations/20261211-personal-dashboards.sql`. No database migration or deployment is performed by desktop builds. The server owns access checks, settings tokens, durable queue/lease fencing, saved prompts and successful Markdown timestamps.
 
 This slice reads existing owner-scoped scheduler results, not live mailbox/ERP sources. Configure daily business jobs separately in **Schedules**. Their permissions do not transfer to dashboard refresh. On partial source coverage the server conservatively retains the prior whole document and reports partial state; per-section partial merging is not implemented. Updates use visible-page polling every 15 seconds rather than new push infrastructure.

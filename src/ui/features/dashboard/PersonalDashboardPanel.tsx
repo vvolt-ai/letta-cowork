@@ -1,6 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { DashboardRequestGate } from './dashboard-state';
+import { AgentDropdown } from '../chat/components/AgentDropdown';
+import {
+  ConversationDropdown,
+  type ConversationOption,
+} from '../chat/components/ConversationDropdown';
 import { InnerPageLayout } from '../layout/components/InnerPageLayout';
 
 import type { DashboardConfiguration, PersonalDashboard } from '../../../shared/personal-dashboard';
@@ -11,6 +16,7 @@ const MarkdownRenderer = lazy(() => import('../../render/markdownRenderer'));
 const EMPTY: DashboardConfiguration = {
   title: 'My workspace',
   maintainingAgentId: '',
+  conversationId: null,
   lettaConnectionId: 'organization-default',
   maintenancePrompt: STARTER,
   enabled: true,
@@ -27,6 +33,7 @@ function settings(row: PersonalDashboard | null): DashboardConfiguration {
   const {
     title,
     maintainingAgentId,
+    conversationId,
     lettaConnectionId,
     maintenancePrompt,
     enabled,
@@ -36,6 +43,7 @@ function settings(row: PersonalDashboard | null): DashboardConfiguration {
   return {
     title,
     maintainingAgentId,
+    conversationId: conversationId ?? null,
     lettaConnectionId,
     maintenancePrompt,
     enabled,
@@ -57,9 +65,10 @@ export function PersonalDashboardPanel({
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState<DashboardConfiguration>({ ...EMPTY });
   const [busy, setBusy] = useState(false);
-  const [agents, setAgents] = useState<Array<{ id: string; name: string }>>([]);
-  const [agentState, setAgentState] = useState('Loading agents…');
   const [connections, setConnections] = useState<Array<{ id: string; name: string }>>([]);
+  const [conversations, setConversations] = useState<ConversationOption[]>([]);
+  const [conversationsLoading, setConversationsLoading] = useState(false);
+  const [conversationsError, setConversationsError] = useState('');
   const gate = useRef(new DashboardRequestGate());
   const alive = useRef(true);
   const busyRef = useRef(false);
@@ -85,7 +94,6 @@ export function PersonalDashboardPanel({
         setDashboard(null);
         setEditing(false);
         setForm({ ...EMPTY });
-        setAgents([]);
       }
       setError(message);
     } finally {
@@ -131,37 +139,46 @@ export function PersonalDashboardPanel({
     };
   }, []);
 
+  const choosingConversation = form.conversationId !== null;
   useEffect(() => {
-    if (!editing) return;
+    if (!editing || !choosingConversation || !form.maintainingAgentId) return;
     let cancelled = false;
-    void window.electron
-      .listLettaAgents(
-        '',
-        form.lettaConnectionId === 'organization-default' ? undefined : form.lettaConnectionId,
-      )
-      .then((result: unknown) => {
-        if (cancelled) return;
-        const raw = Array.isArray(result)
-          ? result
-          : ((result as { agents?: unknown; items?: unknown })?.agents ??
-            (result as { items?: unknown })?.items);
-        const rows = Array.isArray(raw)
-          ? raw.filter(
-              (row): row is { id: string; name: string } =>
-                !!row && typeof row.id === 'string' && typeof row.name === 'string',
-            )
-          : [];
-        setAgents(rows);
-        setAgentState(rows.length ? '' : 'No accessible agents in this connection.');
+    void Promise.resolve()
+      .then(() => {
+        if (cancelled) return [];
+        setConversations([]);
+        setConversationsLoading(true);
+        setConversationsError('');
+        return window.electron.listLettaConversations(
+          form.maintainingAgentId,
+          form.lettaConnectionId === 'organization-default' ? undefined : form.lettaConnectionId,
+        );
+      })
+      .then((rows) => {
+        if (!cancelled)
+          setConversations(
+            rows.filter((row) => row.agentId === form.maintainingAgentId && !row.archived),
+          );
       })
       .catch(() => {
         if (!cancelled)
-          setAgentState('Could not verify agents in this connection. Reopen settings to retry.');
+          setConversationsError(
+            'Could not load conversations for this agent and connection. Reopen settings to retry.',
+          );
+      })
+      .finally(() => {
+        if (!cancelled) setConversationsLoading(false);
       });
     return () => {
       cancelled = true;
     };
-  }, [editing, form.lettaConnectionId]);
+  }, [
+    editing,
+    choosingConversation,
+    identityScope,
+    form.lettaConnectionId,
+    form.maintainingAgentId,
+  ]);
 
   const mutate = async (work: () => Promise<PersonalDashboard>) => {
     if (busyRef.current) return;
@@ -189,7 +206,6 @@ export function PersonalDashboardPanel({
           setDashboard(null);
           setEditing(false);
           setForm({ ...EMPTY });
-          setAgents([]);
         }
         setError(message);
       }
@@ -200,8 +216,6 @@ export function PersonalDashboardPanel({
   };
   const openSettings = () => {
     setForm(settings(dashboard));
-    setAgents([]);
-    setAgentState('Loading agents…');
     setEditing(true);
   };
   const markdown = dashboard?.markdown ?? '';
@@ -286,6 +300,12 @@ export function PersonalDashboardPanel({
           className='mb-6 space-y-4 rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5'
           onSubmit={(event) => {
             event.preventDefault();
+            if (!form.maintainingAgentId || form.conversationId === '') {
+              setError(
+                'Choose an agent and a conversation, or select the fresh-conversation option.',
+              );
+              return;
+            }
             void mutate(() => window.electron.personalDashboardConfigure(identityScope, form));
           }}
         >
@@ -323,12 +343,11 @@ export function PersonalDashboardPanel({
                 className={`${input} mt-1`}
                 value={form.lettaConnectionId}
                 onChange={(event) => {
-                  setAgents([]);
-                  setAgentState('Loading agents…');
                   setForm({
                     ...form,
                     lettaConnectionId: event.target.value,
                     maintainingAgentId: '',
+                    conversationId: null,
                   });
                 }}
               >
@@ -346,28 +365,76 @@ export function PersonalDashboardPanel({
                   )}
               </select>
             </label>
-            <label className='block text-xs text-ink-800'>
-              Maintaining agent
-              <select
-                required
-                className={`${input} mt-1`}
+            <div className='block text-xs text-ink-800'>
+              <AgentDropdown
+                key={`${identityScope}:${form.lettaConnectionId}`}
+                label='Maintaining agent'
                 value={form.maintainingAgentId}
-                onChange={(event) => setForm({ ...form, maintainingAgentId: event.target.value })}
-              >
-                <option value=''>Select an agent</option>
-                {agents.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.name} · {row.id.slice(-8)}
-                  </option>
-                ))}
-                {form.maintainingAgentId &&
-                  !agents.some((row) => row.id === form.maintainingAgentId) && (
-                    <option value={form.maintainingAgentId}>Saved agent — not verified</option>
-                  )}
-              </select>
-              <span role='status'>{agentState}</span>
-            </label>
+                connectionId={
+                  form.lettaConnectionId === 'organization-default'
+                    ? undefined
+                    : form.lettaConnectionId
+                }
+                disabled={busy}
+                onChange={(id) => {
+                  if (id !== form.maintainingAgentId)
+                    setForm({ ...form, maintainingAgentId: id, conversationId: null });
+                }}
+              />
+            </div>
           </div>
+          <fieldset className='space-y-2 rounded-xl border border-[var(--color-border)] p-3'>
+            <legend className='px-1 text-xs font-semibold text-ink-800'>Conversation</legend>
+            <div className='flex flex-wrap gap-3 text-sm text-ink-800'>
+              <label>
+                <input
+                  type='radio'
+                  name='dashboard-conversation'
+                  checked={form.conversationId === null}
+                  onChange={() => setForm({ ...form, conversationId: null })}
+                />{' '}
+                New conversation every refresh
+              </label>
+              <label>
+                <input
+                  type='radio'
+                  name='dashboard-conversation'
+                  disabled={!form.maintainingAgentId}
+                  checked={form.conversationId !== null}
+                  onChange={() => setForm({ ...form, conversationId: '' })}
+                />{' '}
+                Reuse selected conversation
+              </label>
+            </div>
+            {form.conversationId !== null && (
+              <ConversationDropdown
+                key={`${identityScope}:${form.lettaConnectionId}:${form.maintainingAgentId}`}
+                label='Dashboard conversation'
+                value={form.conversationId}
+                conversations={conversations}
+                emptyValue=''
+                emptyLabel='Select a conversation'
+                disabled={busy || !form.maintainingAgentId || conversationsLoading}
+                onChange={(conversationId) => setForm({ ...form, conversationId })}
+              />
+            )}
+            {choosingConversation && conversationsLoading && (
+              <p role='status' className='text-xs text-muted'>
+                Loading conversations for selected agent…
+              </p>
+            )}
+            {choosingConversation && conversationsError && (
+              <p role='alert' className='text-xs text-red-700'>
+                {conversationsError}
+              </p>
+            )}
+            <p className='text-xs text-muted'>
+              To recover from a corrupted chat, choose “New conversation every refresh” and save.
+              Your dashboard and prompt are retained; old chats are not deleted. Only private,
+              nonarchived conversations are eligible. Reusing a chat puts dashboard data in its
+              history—avoid a chat that is being used for other work.
+            </p>
+          </fieldset>
           <label className='block text-xs text-ink-800'>
             Maintenance prompt
             <textarea
@@ -410,9 +477,7 @@ export function PersonalDashboardPanel({
             <button
               type='submit'
               className={button}
-              disabled={
-                busy || changed || !agents.some((row) => row.id === form.maintainingAgentId)
-              }
+              disabled={busy || changed || !form.maintainingAgentId || form.conversationId === ''}
             >
               {busy ? 'Saving…' : 'Save settings'}
             </button>

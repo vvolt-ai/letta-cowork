@@ -21,6 +21,7 @@ const data: Record<string, PersonalDashboard> = Object.fromEntries(
       title: `Workspace ${id}`,
       markdown: `# Private ${id}\n\n| Task | State |\n| --- | --- |\n| Fixture | Pending |\n\n![tracking](https://tracking.test/pixel)\n\n[Unsafe](javascript:alert%281%29)\n\n<script>window.fixtureAttack=true</script>\n\n${longContent}`,
       maintainingAgentId: 'agent-fixture',
+      conversationId: null,
       lettaConnectionId: 'organization-default',
       maintenancePrompt: `Owner ${id} priorities`,
       enabled: true,
@@ -44,6 +45,8 @@ let hold = false,
   release: undefined | (() => void),
   conflict = false,
   reads = 0;
+const targetQueries: Array<{ kind: string; search?: string; after?: string; agentId?: string }> =
+  [];
 const clone = (value: PersonalDashboard) => structuredClone(value);
 const scope = (expected: string) => {
   if (expected !== `fixture:${owner}`) throw new Error('Dashboard account changed.');
@@ -66,6 +69,8 @@ Object.assign(window, {
     },
     poll: () => document.dispatchEvent(new Event('visibilitychange')),
     reads: () => reads,
+    targetQueries: () => targetQueries,
+    current: () => clone(data[owner]),
   },
   electron: {
     personalDashboardRead: async (expected: string) => {
@@ -103,7 +108,19 @@ Object.assign(window, {
         isActive: true,
       },
     ],
-    listLettaAgents: async () => [{ id: 'agent-fixture', name: 'Fixture maintainer' }],
+    listLettaAgents: async (search = '') => {
+      targetQueries.push({ kind: 'agents', search });
+      return search
+        ? [{ id: 'agent-search-result', name: `Found ${search}` }]
+        : [
+            { id: 'agent-fixture', name: 'Fixture maintainer' },
+            { id: 'agent-page-two', name: 'Second page maintainer' },
+          ];
+    },
+    listLettaConversations: async (agentId: string) => {
+      targetQueries.push({ kind: 'conversations', agentId });
+      return [{ id: 'conv-fixture', agentId, summary: 'Existing dashboard chat', archived: false }];
+    },
   },
 });
 

@@ -11,15 +11,17 @@ interface AgentDropdownProps {
   onChange: (agentId: string) => void;
   connectionId?: string;
   disabled?: boolean;
+  label?: string;
 }
 
-export function AgentDropdown({ value, onChange, connectionId, disabled = false }: AgentDropdownProps) {
+export function AgentDropdown({ value, onChange, connectionId, disabled = false, label = 'Agent' }: AgentDropdownProps) {
   const [agents, setAgents] = useState<Agent[]>([]);
   const [searchResults, setSearchResults] = useState<Agent[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [chosenAgent, setChosenAgent] = useState<Agent | null>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const prevValueRef = useRef<string>(value);
   const requestIdRef = useRef(0);
@@ -57,7 +59,9 @@ export function AgentDropdown({ value, onChange, connectionId, disabled = false 
     // Reload whenever the selected Letta account changes.
     setAgents([]);
     setSearchResults(null);
+    setChosenAgent(null);
     void fetchAgents();
+    return () => { requestIdRef.current++; };
   }, [connectionId]);
 
   useEffect(() => {
@@ -72,6 +76,7 @@ export function AgentDropdown({ value, onChange, connectionId, disabled = false 
     const queryText = searchQuery.trim();
     if (!queryText) {
       setSearchResults(null);
+      if (!agents.length) void fetchAgents();
       return;
     }
     const timer = window.setTimeout(() => void fetchAgents(queryText), 250);
@@ -94,7 +99,7 @@ export function AgentDropdown({ value, onChange, connectionId, disabled = false 
     e.stopPropagation();
     return !disabled && setIsOpen(!isOpen)
   }
-  const selectedAgent = agents.find((agent) => agent.id === value)
+  const selectedAgent = (chosenAgent?.id === value ? chosenAgent : null) ?? agents.find((agent) => agent.id === value)
     ?? searchResults?.find((agent) => agent.id === value);
   const locallyFilteredAgents = useMemo(() => {
     const query = searchQuery.trim().toLocaleLowerCase();
@@ -112,15 +117,16 @@ export function AgentDropdown({ value, onChange, connectionId, disabled = false 
   return (
     <div className="relative w-full min-w-0" ref={dropdownRef}>
       <label className="text-xs text-ink-700">
-        Agent
+        {label}
         <button
           type="button"
+          aria-label={label === 'Agent' ? undefined : label}
           className="mt-1 flex w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink-800 outline-none focus:border-accent/40 disabled:opacity-60"
           onClick={(e) => openDropdown(e)}
           disabled={disabled}
         >
           <span className={`min-w-0 truncate ${selectedAgent ? "text-ink-800" : "text-ink-500"}`}>
-            {loading ? "Loading..." : selectedAgent ? selectedAgent.name : "Select an agent"}
+            {loading ? "Loading..." : selectedAgent ? selectedAgent.name : value || "Select an agent"}
           </span>
           <svg
             className={`h-4 w-4 shrink-0 text-ink-500 transition-transform ${isOpen ? "rotate-180" : ""}`}
@@ -138,6 +144,7 @@ export function AgentDropdown({ value, onChange, connectionId, disabled = false 
           <div className="flex items-center justify-between border-b border-border bg-surface-tertiary px-3 py-2">
             <span className="text-xs font-medium text-ink-600">Available Agents</span>
             <button
+              type="button"
               onClick={() => void fetchAgents(searchQuery.trim())}
               disabled={loading}
               className="flex items-center gap-1 rounded px-2 py-1 text-xs text-ink-600 hover:bg-surface hover:text-accent disabled:opacity-50"
@@ -158,12 +165,13 @@ export function AgentDropdown({ value, onChange, connectionId, disabled = false 
             <input
               type="search"
               value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
+              onChange={(event) => { requestIdRef.current++; setSearchResults(null); setLoading(false); setSearchQuery(event.target.value); }}
               placeholder="Search agents by name…"
               aria-label="Search agents"
               autoFocus
               className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-ink-800 outline-none placeholder:text-ink-400 focus:border-accent/40 focus:ring-1 focus:ring-accent/20"
               onClick={(event) => event.stopPropagation()}
+              onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); void fetchAgents(searchQuery.trim()); } }}
             />
           </div>
           {loading && agents.length === 0 && (
@@ -175,6 +183,7 @@ export function AgentDropdown({ value, onChange, connectionId, disabled = false 
             <div className="flex items-center justify-between p-3 text-sm text-error">
               <span>{error}</span>
               <button
+                type="button"
                 onClick={() => void fetchAgents(searchQuery.trim())}
                 className="text-xs text-accent hover:text-accent-hover"
               >
@@ -199,6 +208,7 @@ export function AgentDropdown({ value, onChange, connectionId, disabled = false 
                     onClick={(e) => {
                       e.stopPropagation();
                       e.preventDefault();
+                      setChosenAgent(agent);
                       onChange(agent.id);
                       setIsOpen(false);
                     }}

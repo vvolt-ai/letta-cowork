@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { useAppStore } from "../../../../store/useAppStore";
 import { AgentDropdown } from "../AgentDropdown";
+import { ConversationDropdown } from "../ConversationDropdown";
 
 interface Model {
   name: string;
@@ -22,19 +23,6 @@ interface LettaConversationOption {
 
 const NEW_CONVERSATION_VALUE = "__new_conversation__";
 
-function formatConversationDate(timestamp?: number | string | null): string {
-  if (!timestamp) return "";
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "numeric",
-      minute: "2-digit",
-    }).format(new Date(timestamp));
-  } catch {
-    return "";
-  }
-}
 
 const MODEL_KEY_REGEX = /model/i;
 
@@ -400,30 +388,14 @@ export function StartSessionModal({
           </label>
           <label className="grid min-w-0 gap-1.5">
             <span className="text-xs font-medium text-muted">Conversation</span>
-            <select
-              className="w-full min-w-0 max-w-full rounded-xl border border-ink-900/10 bg-surface-secondary px-4 py-2.5 text-sm text-ink-800 focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/20 transition-colors"
+            <ConversationDropdown
               value={selectedConversationId}
-              onChange={(e) => setSelectedConversationId(e.target.value)}
+              onChange={setSelectedConversationId}
+              conversations={conversationOptions}
+              emptyValue={NEW_CONVERSATION_VALUE}
+              emptyLabel={selectedAgentId.trim() ? "Create new conversation" : "Select an agent first"}
               disabled={pendingStart || !selectedAgentId.trim() || conversationsLoading}
-            >
-              <option value={NEW_CONVERSATION_VALUE}>
-                {selectedAgentId.trim() ? "Create new conversation" : "Select an agent first"}
-              </option>
-              {conversationOptions.map((conversation) => {
-                const summary = conversation.summary?.trim();
-                const label = summary && summary !== conversation.id
-                  ? `${summary} — ${conversation.id}`
-                  : conversation.id;
-                const meta = [formatConversationDate(conversation.lastMessageAt ?? conversation.updatedAt ?? conversation.createdAt), conversation.model]
-                  .filter(Boolean)
-                  .join(" • ");
-                return (
-                  <option key={conversation.id} value={conversation.id}>
-                    {meta ? `${label} — ${meta}` : label}
-                  </option>
-                );
-              })}
-            </select>
+            />
             {conversationsLoading ? (
               <span className="text-[11px] text-muted">Loading conversations for selected agent…</span>
             ) : conversationsError ? (

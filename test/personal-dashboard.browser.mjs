@@ -67,6 +67,64 @@ try {
     'Keep this unsaved owner draft',
   );
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Maintaining agent', exact: true }).click();
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('button').filter({ hasText: 'Second page maintainer' }).click();
+  await page.getByRole('radio', { name: 'Reuse selected conversation', exact: true }).check();
+  await page
+    .getByRole('combobox', { name: 'Dashboard conversation', exact: true })
+    .selectOption('conv-fixture');
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await page
+    .getByRole('heading', { name: 'Workspace settings', exact: true })
+    .waitFor({ state: 'hidden' });
+  assert.equal(
+    await page.evaluate(() => window.dashboardFixture.current().conversationId),
+    'conv-fixture',
+  );
+  assert(
+    await page.evaluate(() =>
+      window.dashboardFixture
+        .targetQueries()
+        .some((q) => q.kind === 'conversations' && q.agentId === 'agent-page-two'),
+    ),
+  );
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('radio', { name: 'New conversation every refresh', exact: true }).check();
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await page
+    .getByRole('heading', { name: 'Workspace settings', exact: true })
+    .waitFor({ state: 'hidden' });
+  assert.equal(
+    await page.evaluate(() => window.dashboardFixture.current().conversationId),
+    null,
+    'Fresh recovery clears the selected chat without changing agent',
+  );
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('radio', { name: 'Reuse selected conversation', exact: true }).check();
+  await page
+    .getByRole('combobox', { name: 'Dashboard conversation', exact: true })
+    .selectOption('conv-fixture');
+  await page.getByRole('button', { name: 'Maintaining agent', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Search agents', exact: true }).fill('Natalia');
+  await page.getByRole('searchbox', { name: 'Search agents', exact: true }).press('Enter');
+  await page.getByRole('button').filter({ hasText: 'Found Natalia' }).click();
+  assert(
+    await page
+      .getByRole('radio', { name: 'New conversation every refresh', exact: true })
+      .isChecked(),
+    'Changing agent clears stale conversation selection',
+  );
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await page
+    .getByRole('heading', { name: 'Workspace settings', exact: true })
+    .waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => window.dashboardFixture.current().conversationId), null);
+  assert(
+    await page.evaluate(() => window.dashboardFixture.current().markdown.includes('# Private one')),
+    'Fresh selection retains saved dashboard',
+  );
   await page.evaluate(() => {
     window.dashboardFixture.holdNext();
     window.dashboardFixture.poll();
@@ -90,7 +148,7 @@ try {
   assert.deepEqual(outside, [], 'No tracking-image or other external requests');
   assert.deepEqual(errors, [], 'No page runtime errors');
   console.log(
-    'Dashboard browser fixture passed: safe rendering, prompt preservation, conflict handling, stale read fencing, owner switch, narrow layout.',
+    'Dashboard browser fixture passed: shared dropdowns and existing listing bridges, agent search, selected conversation, fresh recovery, target reset, safe rendering, conflicts, stale reads, owner switch and narrow layout.',
   );
 } finally {
   await browser?.close();

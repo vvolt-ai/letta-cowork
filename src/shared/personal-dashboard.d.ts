@@ -4,6 +4,7 @@ export interface PersonalDashboard {
   title: string;
   markdown: string;
   maintainingAgentId: string;
+  conversationId: string | null;
   lettaConnectionId: string;
   maintenancePrompt: string;
   enabled: boolean;
@@ -25,6 +26,7 @@ export interface PersonalDashboard {
 export interface DashboardConfiguration {
   title: string;
   maintainingAgentId: string;
+  conversationId: string | null;
   lettaConnectionId: string;
   maintenancePrompt: string;
   enabled: boolean;
