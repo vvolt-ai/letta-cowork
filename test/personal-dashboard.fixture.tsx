@@ -7,6 +7,8 @@ import { PersonalDashboardPanel } from '../src/ui/features/dashboard/PersonalDas
 import type { PersonalDashboard, DashboardConfiguration } from '../src/shared/personal-dashboard';
 
 const now = new Date().toISOString();
+const fixtureParams = new URLSearchParams(location.search);
+const connectionCount = Math.min(3, Math.max(0, Number(fixtureParams.get('connections') ?? '1')));
 let owner = 'one';
 const longContent = Array.from(
   { length: 25 },
@@ -22,7 +24,7 @@ const data: Record<string, PersonalDashboard> = Object.fromEntries(
       markdown: `# Private ${id}\n\n| Task | State |\n| --- | --- |\n| Fixture | Pending |\n\n![tracking](https://tracking.test/pixel)\n\n[Unsafe](javascript:alert%281%29)\n\n<script>window.fixtureAttack=true</script>\n\n${longContent}`,
       maintainingAgentId: 'agent-fixture',
       conversationId: null,
-      lettaConnectionId: 'organization-default',
+      lettaConnectionId: fixtureParams.get('savedConnection') ?? 'organization-default',
       maintenancePrompt: `Owner ${id} priorities`,
       enabled: true,
       refreshIntervalMinutes: 60,
@@ -101,12 +103,14 @@ Object.assign(window, {
       return clone(current);
     },
     listLettaConnections: async () => [
-      {
-        id: 'fixture-connection',
-        name: 'Fixture connection',
+      ...Array.from({ length: connectionCount }, (_, index) => ({
+        id: index ? `fixture-connection-${index + 1}` : 'fixture-connection',
+        name: `Fixture connection ${index + 1}`,
         scope: 'organization',
         isActive: true,
-      },
+      })),
+      { id: 'fixture-inactive', name: 'Inactive fixture', scope: 'organization', isActive: false },
+      { id: 'fixture-personal', name: 'Personal fixture', scope: 'personal', isActive: true },
     ],
     listLettaAgents: async (search = '') => {
       targetQueries.push({ kind: 'agents', search });

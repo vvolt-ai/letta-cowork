@@ -47,6 +47,11 @@ try {
   );
   assert.equal(await page.locator('article table').count(), 1);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  assert.equal(
+    await page.getByRole('combobox', { name: 'Letta connection', exact: true }).count(),
+    0,
+    'Single organization connection needs no selector',
+  );
   await page
     .getByLabel('Maintenance prompt', { exact: true })
     .fill('Keep this unsaved owner draft');
@@ -147,6 +152,44 @@ try {
   });
   assert.deepEqual(outside, [], 'No tracking-image or other external requests');
   assert.deepEqual(errors, [], 'No page runtime errors');
+  await page.goto(origin + '/test/personal-dashboard.fixture.html?connections=2');
+  await page.getByRole('heading', { name: 'Private one', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('combobox', { name: 'Letta connection', exact: true }).waitFor();
+  assert.equal(
+    await page
+      .getByRole('combobox', { name: 'Letta connection', exact: true })
+      .locator('option')
+      .count(),
+    3,
+    'Only two active org connections plus the default option',
+  );
+  await page.goto(origin + '/test/personal-dashboard.fixture.html?connections=0');
+  await page.getByRole('heading', { name: 'Private one', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  assert.equal(
+    await page.getByRole('combobox', { name: 'Letta connection', exact: true }).count(),
+    0,
+  );
+  await page.goto(
+    origin +
+      '/test/personal-dashboard.fixture.html?connections=1&savedConnection=fixture-connection',
+  );
+  await page.getByRole('heading', { name: 'Private one', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  assert.equal(
+    await page.getByRole('combobox', { name: 'Letta connection', exact: true }).count(),
+    0,
+  );
+  await page.getByRole('button', { name: 'Save settings', exact: true }).click();
+  await page
+    .getByRole('heading', { name: 'Workspace settings', exact: true })
+    .waitFor({ state: 'hidden' });
+  assert.equal(
+    await page.evaluate(() => window.dashboardFixture.current().lettaConnectionId),
+    'fixture-connection',
+    'Hidden selector preserves saved explicit connection',
+  );
   console.log(
     'Dashboard browser fixture passed: shared dropdowns and existing listing bridges, agent search, selected conversation, fresh recovery, target reset, safe rendering, conflicts, stale reads, owner switch and narrow layout.',
   );

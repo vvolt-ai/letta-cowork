@@ -336,35 +336,39 @@ export function PersonalDashboardPanel({
               onChange={(event) => setForm({ ...form, title: event.target.value })}
             />
           </label>
-          <div className='grid gap-4 sm:grid-cols-2'>
-            <label className='block text-xs text-ink-800'>
-              Letta connection
-              <select
-                className={`${input} mt-1`}
-                value={form.lettaConnectionId}
-                onChange={(event) => {
-                  setForm({
-                    ...form,
-                    lettaConnectionId: event.target.value,
-                    maintainingAgentId: '',
-                    conversationId: null,
-                  });
-                }}
-              >
-                <option value='organization-default'>
-                  Organization default (current user binding)
-                </option>
-                {connections.map((row) => (
-                  <option key={row.id} value={row.id}>
-                    {row.name}
+          <div className={`grid gap-4 ${connections.length > 1 ? 'sm:grid-cols-2' : ''}`}>
+            {connections.length > 1 && (
+              <label className='block text-xs text-ink-800'>
+                Letta connection
+                <select
+                  className={`${input} mt-1`}
+                  value={form.lettaConnectionId}
+                  onChange={(event) => {
+                    setForm({
+                      ...form,
+                      lettaConnectionId: event.target.value,
+                      maintainingAgentId: '',
+                      conversationId: null,
+                    });
+                  }}
+                >
+                  <option value='organization-default'>
+                    Organization default (current user binding)
                   </option>
-                ))}
-                {form.lettaConnectionId !== 'organization-default' &&
-                  !connections.some((row) => row.id === form.lettaConnectionId) && (
-                    <option value={form.lettaConnectionId}>Saved connection — verify access</option>
-                  )}
-              </select>
-            </label>
+                  {connections.map((row) => (
+                    <option key={row.id} value={row.id}>
+                      {row.name}
+                    </option>
+                  ))}
+                  {form.lettaConnectionId !== 'organization-default' &&
+                    !connections.some((row) => row.id === form.lettaConnectionId) && (
+                      <option value={form.lettaConnectionId}>
+                        Saved connection — verify access
+                      </option>
+                    )}
+                </select>
+              </label>
+            )}
             <div className='block text-xs text-ink-800'>
               <AgentDropdown
                 key={`${identityScope}:${form.lettaConnectionId}`}

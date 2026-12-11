@@ -15,6 +15,8 @@ Restricted rendering disables raw HTML and remote images, permits only explicit 
 
 ## Backend dependency
 
+The Letta connection selector appears only when the selected organization has more than one active organization connection. With zero or one available connection it stays hidden and the agent control fills the row; the saved/default binding is preserved rather than silently switching accounts. Personal/inactive connections do not count toward this choice.
+
 Settings reuse the common `AgentDropdown` and `ConversationDropdown` (also used by session setup), and the existing `listLettaAgents` / `listLettaConversations` bridges. Their existing SDK helpers follow pagination; agent search uses the established server search path. There is no dashboard-specific listing endpoint or lookup IPC. Changing connection clears agent/conversation; changing agent clears the conversation. The default is **New conversation every refresh**. **Reuse selected conversation** chooses a chat whose exact agent/connection, private status and nonarchived state are revalidated by the dashboard backend before saving/running. To recover from corruption, switch to fresh and save; prompt, document and old chats are retained. Reusing a chat puts dashboard context in its history; avoid a chat concurrently used for other work. Pending lookups cannot overwrite a changed identity/target.
 
 Conversation selection additionally requires `services/vera-cowork-server/migrations/20261211-personal-dashboards_conversations.sql` before deploying the updated backend. Upgrade the backend before using the new settings UI; a missing capability must fail visibly rather than silently ignore the selected conversation.
