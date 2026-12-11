@@ -377,6 +377,9 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.invoke("api:admin:list-channel-shares"),
 
   // ── Scheduler ────────────────────────────────────────────────────────────
+  personalDashboardRead: (scope: string) => electron.ipcRenderer.invoke("personal-dashboard:read", scope),
+  personalDashboardConfigure: (scope: string, config: import("../shared/personal-dashboard.js").DashboardConfiguration) => electron.ipcRenderer.invoke("personal-dashboard:configure", scope, config),
+  personalDashboardRefresh: (scope: string) => electron.ipcRenderer.invoke("personal-dashboard:refresh", scope),
   schedulerList: () =>
     electron.ipcRenderer.invoke("scheduler:list"),
   schedulerCreate: (dto: Record<string, unknown>) =>

@@ -8,6 +8,8 @@ Execution uses the native Agent SDK only. Start with [desktop SDK runtime](docs/
 
 Core capabilities:
 
+- private personal Markdown dashboards with editable maintenance prompts and server-backed refresh; see [dashboard integration](docs/personal-dashboard.md)
+
 - chat with Letta agents in a desktop UI
 - manage/persist session metadata
 - connect Zoho Mail and route emails into agents

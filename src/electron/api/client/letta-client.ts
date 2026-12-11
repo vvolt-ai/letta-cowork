@@ -13,6 +13,7 @@ import { ConnectorEndpoints } from "../endpoints/connectors.js";
 import { EmailEndpoints } from "../endpoints/emails.js";
 import { McpEndpoints } from "../endpoints/mcp.js";
 import { SchedulerEndpoints } from "../endpoints/scheduler.js";
+import { PersonalDashboardEndpoints } from "../endpoints/personal-dashboard.js";
 
 import type { InstallConnectorPluginInput } from "../endpoints/connectors.js";
 import type {
@@ -763,6 +764,10 @@ export class VeraCoworkApiClient extends BaseHttpClient {
 
   get scheduler(): SchedulerEndpoints {
     return new SchedulerEndpoints(this);
+  }
+
+  get personalDashboard(): PersonalDashboardEndpoints {
+    return new PersonalDashboardEndpoints(this);
   }
 
   // ============================================

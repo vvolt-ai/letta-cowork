@@ -20,6 +20,7 @@ import { useEmailSelection } from "./hooks/useEmailSelection";
 import { ConfigurationTab } from "./features/sidebar/components/ConfigurationTab";
 import { SkillsPanel } from "./features/skills/SkillsPanel";
 import { SchedulesPanel } from "./features/scheduler/SchedulesPanel";
+import { PersonalDashboardPanel } from "./features/dashboard/PersonalDashboardPanel";
 import { RunsDebuggerPanel } from "./features/runs-debugger";
 import { SkillDownloadDialog } from "./features/settings/components/SkillDownloadDialog";
 import { useDownloadSkill } from "./hooks/useDownloadSkill";
@@ -81,6 +82,7 @@ function FullApp() {
   const [showConfiguration, setShowConfiguration] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
   const [showSchedules, setShowSchedules] = useState(false);
+  const [showDashboard, setShowDashboard] = useState(false);
   const [showRuns, setShowRuns] = useState(false);
   const [showSuperAdmin, setShowSuperAdmin] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -281,6 +283,7 @@ function FullApp() {
   // Close Configuration / Skills / Schedules / Runs panel when the user selects a conversation
   useEffect(() => {
     if (activeSessionId) {
+      setShowDashboard(false);
       setShowConfiguration(false);
       setShowSkills(false);
       setShowSchedules(false);
@@ -301,6 +304,7 @@ function FullApp() {
 
   // Wrapped handleStartSessionClick for Sidebar - opens a fresh composer directly.
   const handleStartSessionClickWithEnv = useCallback((agentId?: string) => {
+    setShowDashboard(false);
     setShowConfiguration(false);
     setShowSkills(false);
     setShowSchedules(false);
@@ -579,9 +583,10 @@ function FullApp() {
             key={`${user?.id??''}:${user?.organizationId??''}`}
             connected={connected}
             onAgentSelection={handleNavigationAgent}
-            onShowChat={() => { setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowSchedules(false); setShowRuns(false); setShowSuperAdmin(false); }}
+            onShowChat={() => { setShowDashboard(false); setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowSchedules(false); setShowRuns(false); setShowSuperAdmin(false); }}
+            onOpenDashboard={() => { setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowSchedules(false); setShowRuns(false); setShowSuperAdmin(false); setShowDashboard(true); }}
             onOpenMemory={(agentId) => { setMemoryTarget({agentId,connectionId:activeSession?.agentId===agentId?activeSession.lettaConnectionId:undefined,scope:navigationScope}); setIsMemoryOpen(true); }}
-            onOpenSchedules={() => { setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowRuns(false); setShowSuperAdmin(false); setShowSchedules(true); }}
+            onOpenSchedules={() => { setShowDashboard(false); setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowRuns(false); setShowSuperAdmin(false); setShowSchedules(true); }}
             onOpenRemoteAccess={() => { setSettingsSection('remote-access'); setShowSettings(true); }}
             onNewSession={handleStartSessionClickWithEnv}
             lettaEnvOpen={lettaEnvOpen}
@@ -635,6 +640,8 @@ function FullApp() {
             />
           ) : showSuperAdmin ? (
             <SuperAdminPanel onClose={() => setShowSuperAdmin(false)} />
+          ) : showDashboard ? (
+            <PersonalDashboardPanel key={navigationScope} identityScope={navigationScope} onClose={() => setShowDashboard(false)} />
           ) : showSchedules ? (
             <SchedulesPanel onClose={() => setShowSchedules(false)} />
           ) : showSkills ? (

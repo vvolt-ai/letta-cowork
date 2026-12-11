@@ -498,6 +498,9 @@ interface Window {
 
     // Scheduler
     schedulerList: () => Promise<any[]>;
+    personalDashboardRead: (scope: string) => Promise<import("../shared/personal-dashboard").PersonalDashboard | null>;
+    personalDashboardConfigure: (scope: string, config: import("../shared/personal-dashboard").DashboardConfiguration) => Promise<import("../shared/personal-dashboard").PersonalDashboard>;
+    personalDashboardRefresh: (scope: string) => Promise<import("../shared/personal-dashboard").PersonalDashboard>;
     schedulerCreate: (dto: Record<string, unknown>) => Promise<any>;
     schedulerUpdate: (id: string, dto: Record<string, unknown>) => Promise<any>;
     schedulerToggle: (id: string) => Promise<any>;

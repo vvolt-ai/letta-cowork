@@ -26,6 +26,7 @@ type Props = {
   onResumeSession: (id: string) => void;
   onOpenMemory: (agentId: string) => void;
   onOpenSchedules: () => void;
+  onOpenDashboard?: () => void;
   onOpenRemote: () => void;
   onOpenEmails: () => void;
   onOpenSettings?: () => void;
@@ -34,6 +35,7 @@ type Props = {
 };
 function Icon({ name }: { name: string }) {
   const paths: Record<string, ReactNode> = {
+    dashboard: <><rect x='3' y='3' width='7' height='7' rx='1' /><rect x='14' y='3' width='7' height='4' rx='1' /><rect x='3' y='14' width='7' height='7' rx='1' /><rect x='14' y='11' width='7' height='10' rx='1' /></>,
     chats: <path d='M21 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z' />,
     schedules: (
       <>
@@ -402,6 +404,7 @@ export function AgentWorkspaceNavigation(props: Props) {
           ) : null}
         </div>
         <nav className='agentActions' aria-label='Workspace navigation'>
+          {action('Dashboard', 'dashboard', () => props.onOpenDashboard?.())}
           {action('Schedules', 'schedules', props.onOpenSchedules)}
           {action('Remote Access', 'remote', props.onOpenRemote)}
           {action('Emails', 'emails', props.onOpenEmails)}

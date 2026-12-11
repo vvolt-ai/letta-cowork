@@ -10,6 +10,7 @@ export interface SidebarProps {
   onOpenSettings?: () => void;
   onOpenMemory?: (agentId: string) => void;
   onOpenSchedules?: () => void;
+  onOpenDashboard?: () => void;
   onOpenRemoteAccess?: () => void;
   onShowChat?: () => void;
   onAgentSelection?: (agentId: string, name?: string) => void;
@@ -103,6 +104,7 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         onOpenSettings={props.onOpenSettings}
         onOpenMemory={(id) => props.onOpenMemory?.(id)}
         onOpenSchedules={() => props.onOpenSchedules?.()}
+        onOpenDashboard={() => props.onOpenDashboard?.()}
         onOpenRemote={() => props.onOpenRemoteAccess?.()}
         onOpenEmails={() => setShowEmailView(true)}
         onShowChat={() => props.onShowChat?.()}

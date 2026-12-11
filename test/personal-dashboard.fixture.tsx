@@ -1,0 +1,130 @@
+import React, { useState } from 'react';
+import { createRoot } from 'react-dom/client';
+
+import '../src/ui/index.css';
+import { PersonalDashboardPanel } from '../src/ui/features/dashboard/PersonalDashboardPanel';
+
+import type { PersonalDashboard, DashboardConfiguration } from '../src/shared/personal-dashboard';
+
+const now = new Date().toISOString();
+let owner = 'one';
+const longContent = Array.from(
+  { length: 25 },
+  (_, i) =>
+    `## Work ${i + 1}\n\nPending fixture work with an evidence link: [record](https://example.test/record).\n`,
+).join('\n');
+const data: Record<string, PersonalDashboard> = Object.fromEntries(
+  ['one', 'two'].map((id) => [
+    id,
+    {
+      id,
+      title: `Workspace ${id}`,
+      markdown: `# Private ${id}\n\n| Task | State |\n| --- | --- |\n| Fixture | Pending |\n\n![tracking](https://tracking.test/pixel)\n\n[Unsafe](javascript:alert%281%29)\n\n<script>window.fixtureAttack=true</script>\n\n${longContent}`,
+      maintainingAgentId: 'agent-fixture',
+      lettaConnectionId: 'organization-default',
+      maintenancePrompt: `Owner ${id} priorities`,
+      enabled: true,
+      refreshIntervalMinutes: 60,
+      configurationToken: `config-${id}`,
+      configurationUpdatedAt: now,
+      createdAt: now,
+      updatedAt: now,
+      updatedByAgentId: 'agent-fixture',
+      refreshState: {
+        status: 'idle',
+        runId: null,
+        lastAttemptAt: now,
+        lastSuccessAt: now,
+        error: null,
+      },
+    },
+  ]),
+);
+let hold = false,
+  release: undefined | (() => void),
+  conflict = false,
+  reads = 0;
+const clone = (value: PersonalDashboard) => structuredClone(value);
+const scope = (expected: string) => {
+  if (expected !== `fixture:${owner}`) throw new Error('Dashboard account changed.');
+  return data[owner];
+};
+Object.assign(window, {
+  dashboardFixture: {
+    holdNext: () => {
+      hold = true;
+    },
+    release: () => {
+      release?.();
+      release = undefined;
+    },
+    conflict: () => {
+      conflict = true;
+    },
+    append: () => {
+      data[owner].markdown += '\n\nNew fixture outcome';
+    },
+    poll: () => document.dispatchEvent(new Event('visibilitychange')),
+    reads: () => reads,
+  },
+  electron: {
+    personalDashboardRead: async (expected: string) => {
+      reads++;
+      const saved = clone(scope(expected));
+      if (hold) {
+        hold = false;
+        await new Promise<void>((resolve) => {
+          release = resolve;
+        });
+      }
+      return saved;
+    },
+    personalDashboardConfigure: async (expected: string, config: DashboardConfiguration) => {
+      const current = scope(expected);
+      if (conflict) {
+        conflict = false;
+        throw Error('409 Settings changed elsewhere. Your edits were not applied.');
+      }
+      if (current.configurationToken !== config.configurationToken)
+        throw Error('409 Settings changed.');
+      Object.assign(current, config, { configurationToken: `updated-${Date.now()}` });
+      return clone(current);
+    },
+    personalDashboardRefresh: async (expected: string) => {
+      const current = scope(expected);
+      current.markdown += '\n\nManual refresh outcome';
+      return clone(current);
+    },
+    listLettaConnections: async () => [
+      {
+        id: 'fixture-connection',
+        name: 'Fixture connection',
+        scope: 'organization',
+        isActive: true,
+      },
+    ],
+    listLettaAgents: async () => [{ id: 'agent-fixture', name: 'Fixture maintainer' }],
+  },
+});
+
+export function Fixture() {
+  const [identity, setIdentity] = useState(owner);
+  return (
+    <div style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
+      <button
+        onClick={() => {
+          owner = owner === 'one' ? 'two' : 'one';
+          setIdentity(owner);
+        }}
+      >
+        Switch fixture owner
+      </button>
+      <div style={{ flex: 1, minHeight: 0 }}>
+        <PersonalDashboardPanel key={identity} identityScope={`fixture:${identity}`} />
+      </div>
+    </div>
+  );
+}
+const root = document.getElementById('root');
+if (!root) throw Error('Fixture root missing');
+createRoot(root).render(<Fixture />);

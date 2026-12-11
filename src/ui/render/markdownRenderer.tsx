@@ -2,6 +2,7 @@ import { useState, useRef, useCallback, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
+import { dashboardUrl } from "../features/dashboard/dashboard-state";
 
 // Syntax highlighting is the most expensive Markdown phase on Windows. Large
 // responses still render as Markdown, but code blocks keep their plain styling.
@@ -73,9 +74,11 @@ function CodeBlock({ language, children }: { language: string | null; children: 
   );
 }
 
-export default function MarkdownRenderer({ text }: { text: string }) {
+export default function MarkdownRenderer({ text, restricted = false }: { text: string; restricted?: boolean }) {
   return (
     <ReactMarkdown
+      skipHtml={restricted}
+      urlTransform={restricted ? dashboardUrl : undefined}
       remarkPlugins={REMARK_PLUGINS}
       rehypePlugins={text.length <= LARGE_MARKDOWN_HIGHLIGHT_LIMIT ? HIGHLIGHT_PLUGINS : NO_REHYPE_PLUGINS}
       components={{
@@ -84,7 +87,7 @@ export default function MarkdownRenderer({ text }: { text: string }) {
         h3: (props) => <h3 className="mt-3 mb-1 text-[13px] font-semibold text-ink-800 leading-snug" {...props} />,
         h4: (props) => <h4 className="mt-2.5 mb-0.5 text-[12px] font-semibold text-ink-800" {...props} />,
         p: (props) => <p className="mt-0 mb-4 text-[15px] leading-[1.75] text-ink-800 last:mb-0" {...props} />,
-        a: (props) => (
+        a: (props) => restricted && !dashboardUrl(props.href ?? "") ? <span>{props.children}</span> : (
           <a
             {...props}
             target="_blank"
@@ -92,7 +95,7 @@ export default function MarkdownRenderer({ text }: { text: string }) {
             className="font-medium text-[var(--color-accent)] underline decoration-[var(--color-accent)]/40 underline-offset-2 transition-colors hover:decoration-[var(--color-accent)]"
           />
         ),
-        img: ({ alt, ...rest }) => (
+        img: ({ alt, ...rest }) => restricted ? <span className="text-muted">{alt ? `[Image omitted: ${alt}]` : "[Image omitted]"}</span> : (
           <img
             alt={alt ?? ""}
             className="my-3 max-w-full rounded-lg border border-[var(--color-border)]"
