@@ -97,9 +97,10 @@ Normal chat rendering stays unchanged; the dashboard drawer opts into restricted
 Markdown via context. ERP remains configured-connector-only; templates grant no
 permissions and no business-action buttons are generated from Markdown.
 
-Activation requires additive migration before ID-aware server/worker deployment,
-then the separate index migration and default-off feature enablement. Do not run
-old singleton workers after multiple owner rows exist. No migrations/deployment
+Collections and contextual chat are enabled by default; the enablement flag was
+removed at Bhavesh's explicit request on 2026-12-13. Schema management follows the
+deployment's ORM configuration or explicit SQL upgrade process. Do not run old
+singleton workers after multiple owner rows exist. No migrations/deployment
 are implied by a desktop build. Structured live-source items/actions remain later
 work, not a capability of the current slice.
 

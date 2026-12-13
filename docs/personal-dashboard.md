@@ -4,7 +4,7 @@ The **Dashboards** workspace navigation opens private current Markdown workspace
 
 ## Collections and contextual questions
 
-The collection UI is capability-gated. With the paired backend enabled, users can
+The collection UI checks backend compatibility. With the updated backend, users can
 create multiple Contracts, Logistics, Invoices, Email or Custom boards, including
 multiple instances of a kind. Templates supply editable instructions, not extra
 access or business tools. New boards start with automatic maintenance **paused**.
@@ -60,20 +60,20 @@ The Letta connection selector appears only when the selected organization has mo
 
 Settings reuse the common `AgentDropdown` and `ConversationDropdown` (also used by session setup), and the existing `listLettaAgents` / `listLettaConversations` bridges. Their existing SDK helpers follow pagination; agent search uses the established server search path. There is no dashboard-specific listing endpoint or lookup IPC. Changing connection clears agent/conversation; changing agent clears the conversation. The default is **New conversation every refresh**. **Reuse selected conversation** chooses a chat whose exact agent/connection, private status and nonarchived state are revalidated by the dashboard backend before saving/running. To recover from corruption, switch to fresh and save; prompt, document and old chats are retained. Reusing a chat puts dashboard context in its history; avoid a chat concurrently used for other work. Pending lookups cannot overwrite a changed identity/target.
 
-Conversation selection additionally requires `services/vera-cowork-server/migrations/20261211-personal-dashboards_conversations.sql` before deploying the updated backend. Upgrade the backend before using the new settings UI; a missing capability must fail visibly rather than silently ignore the selected conversation.
+Conversation selection requires the corresponding TypeORM fields. An explicit SQL upgrade is provided at `services/vera-cowork-server/migrations/20261211-personal-dashboards_conversations.sql`. Upgrade the backend before using the new settings UI; a missing capability must fail visibly rather than silently ignore the selected conversation.
 
-Requires the server's personal-dashboard module and authorized application of `services/vera-cowork-server/migrations/20261211-personal-dashboards.sql`. No database migration or deployment is performed by desktop builds. The server owns access checks, settings tokens, durable queue/lease fencing, saved prompts and successful Markdown timestamps.
+Requires the server's personal-dashboard module and compatible TypeORM schema. `services/vera-cowork-server/migrations/20261211-personal-dashboards.sql` is available for explicit SQL upgrades. No database migration or deployment is performed by desktop builds. The server owns access checks, settings tokens, durable queue/lease fencing, saved prompts and successful Markdown timestamps.
 
-Collections additionally require the two **staged** `20261213-personal-dashboards-multiple-*`
-migrations in the backend repository. Stage A adds fields while retaining owner
-uniqueness; apply it before deploying the updated server, even with the feature
-flag off. After **all API/worker replicas** are ID-aware, separately authorize Stage
-B, then enable `PERSONAL_DASHBOARDS_MULTI_ENABLED=true`. Keep production schema
-synchronization disabled. Do not run old singleton workers after Stage B. A safe
-rollback keeps the ID-aware read/worker implementation and all user rows; never
-delete boards or restore the old singleton index over populated multi-board data.
+Collections are available by default; no enablement environment flag is needed.
+Use the deployment's configured TypeORM schema management. For explicit SQL
+upgrades, the two `20261213-personal-dashboards-multiple-*` scripts add fields and
+remove the old singleton index. Do not run old singleton workers after owner
+uniqueness is removed, whether by ORM synchronization or SQL. A safe rollback
+keeps ID-aware reads/workers and all user rows; never delete boards or restore the
+old singleton index over populated multi-board data. This change does not alter
+the deployment's ORM synchronization setting.
 
-Restart the updated desktop to load the new preload/IPC methods. Missing/disabled
+Restart the updated desktop to load the new preload/IPC methods. Missing
 capabilities show an explicit notice and retain the legacy default workspace.
 Generic Vera dashboard helpers now accept an optional exact `dashboardId`;
 omission still targets the default only. Always inspect discovered schemas and

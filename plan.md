@@ -26,7 +26,7 @@ attach an arbitrary conversation. This replaces the initially suggested client
 binding operation, while reusing native chat for actual turns.
 
 Deployed activation is separate: the two staged backend migrations, ID-aware
-server/worker deployment, feature enablement and a new-preload desktop restart
+server/worker deployment and a new-preload desktop restart
 are not performed by implementation/builds. Concrete API/rollout details are in
 `docs/personal-dashboard.md` and the backend's `docs/personal-dashboards.md`.
 

@@ -108,7 +108,7 @@ export function DashboardWorkspace({
         setCapability(result);
         if (!result.multiDashboard)
           setLegacyReason(
-            'Multiple dashboards are not enabled on the backend. Complete the staged migration and backend rollout first. Your existing workspace remains available.',
+            'This backend does not provide dashboard collections. Update the backend to use multiple dashboards. Your existing workspace remains available.',
           );
         else await load();
       } catch (failure) {
