@@ -24,6 +24,59 @@ export function registerPersonalDashboardHandlers() {
   ipcMain.handle('personal-dashboard:read', (_event, scope: string) =>
     scoped(scope, (api) => api.personalDashboard.read()),
   );
+  const boardId = (id: string) => {
+    if (
+      typeof id !== 'string' ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+    )
+      throw Error('Invalid dashboard ID.');
+    return id;
+  };
+  ipcMain.handle('personal-dashboards:capabilities', (_event, scope: string) =>
+    scoped(scope, (api) => api.personalDashboard.capabilities()),
+  );
+  ipcMain.handle('personal-dashboards:list', (_event, scope: string, offset = 0) => {
+    if (!Number.isInteger(offset) || offset < 0 || offset > 10000)
+      throw Error('Invalid dashboard page.');
+    return scoped(scope, (api) => api.personalDashboard.list(offset));
+  });
+  ipcMain.handle('personal-dashboards:read', (_event, scope: string, id: string) =>
+    scoped(scope, (api) => api.personalDashboard.readBoard(boardId(id))),
+  );
+  ipcMain.handle(
+    'personal-dashboards:create',
+    (_event, scope: string, config: DashboardConfiguration) =>
+      scoped(scope, (api) => api.personalDashboard.create(config)),
+  );
+  ipcMain.handle(
+    'personal-dashboards:configure',
+    (_event, scope: string, id: string, config: DashboardConfiguration) =>
+      scoped(scope, (api) => api.personalDashboard.configureBoard(boardId(id), config)),
+  );
+  ipcMain.handle(
+    'personal-dashboards:refresh',
+    (_event, scope: string, id: string, token: string) =>
+      scoped(scope, (api) => api.personalDashboard.refreshBoard(boardId(id), token)),
+  );
+  ipcMain.handle(
+    'personal-dashboards:archive',
+    (_event, scope: string, id: string, token: string) =>
+      scoped(scope, (api) => api.personalDashboard.archive(boardId(id), token)),
+  );
+  ipcMain.handle(
+    'personal-dashboards:interaction',
+    (_event, scope: string, id: string, token: string, create: boolean) => {
+      if (typeof create !== 'boolean') throw Error('Invalid interaction operation.');
+      return scoped(scope, (api) => api.personalDashboard.interaction(boardId(id), token, create));
+    },
+  );
+  ipcMain.handle(
+    'personal-dashboards:interaction-reset',
+    (_event, scope: string, id: string, token: string, conversationId: string) =>
+      scoped(scope, (api) =>
+        api.personalDashboard.resetInteraction(boardId(id), token, conversationId),
+      ),
+  );
   ipcMain.handle(
     'personal-dashboard:configure',
     (_event, scope: string, config: DashboardConfiguration) =>

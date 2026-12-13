@@ -594,6 +594,8 @@ function withMessageTimestamp<T extends StreamMessage>(message: T, fallback: num
 export type SessionView = {
   id: string;
   title: string;
+  /** Embedded views must not consume unrelated main-chat startup/navigation. */
+  embedded?: boolean;
   status: SessionStatus;
   cwd?: string;
   agentName?: string;
@@ -699,7 +701,7 @@ export interface AppState {
   setGlobalError: (error: string | null) => void;
   setShowStartModal: (show: boolean) => void;
   setActiveSessionId: (id: string | null, fetchHistory?: boolean) => void;
-  openExistingConversation: (conversation: ExistingConversationSelection) => void;
+  openExistingConversation: (conversation: ExistingConversationSelection, options?: { activate?: boolean }) => void;
   renameSession: (sessionId: string, title: string) => void;
   fetchSessionHistory: (sessionId: string, limit?: number, before?: string) => void;
   setEmailSessionId: (id: string) => void;
@@ -918,7 +920,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     }
   },
 
-  openExistingConversation: (conversation) => {
+  openExistingConversation: (conversation, options) => {
     const existing = get().sessions[conversation.id];
 
     set((state) => ({
@@ -927,6 +929,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         [conversation.id]: {
           ...(existing ?? createSession(conversation.id)),
           title: conversation.title ?? existing?.title ?? "",
+          embedded: options?.activate === false,
           agentId: conversation.agentId ?? existing?.agentId,
           // The picker account is authoritative, including undefined = org default.
           lettaConnectionId: conversation.lettaConnectionId,
@@ -937,7 +940,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
       },
     }));
 
-    get().setActiveSessionId(conversation.id, false);
+    if (options?.activate !== false) get().setActiveSessionId(conversation.id, false);
 
     const selected = get().sessions[conversation.id];
     if (selected && !selected.hydrated && !selected.isLoadingHistory) {
@@ -1360,7 +1363,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         // It is cleared back to "idle" when a new prompt is submitted (see handleSend).
 
         // Switch to this session if it's the one we were waiting for
-        if (rootState.pendingStart && !background) {
+        if (rootState.pendingStart && !background && !existing.embedded) {
           if (status === "running") {
             // Consume the new-chat draft only once startup is confirmed.
             get().setPrompt("");
@@ -1377,7 +1380,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           // Late arrival: session arrived after the 45s timeout fired.
           // If the user sees "Failed to start session" but the session IS now running,
           // auto-navigate to it and clear the error.
-          !background &&
+          !background && !existing.embedded &&
           status === "running" &&
           !rootState.activeSessionId &&
           rootState.globalError?.includes("Failed to start session")

@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref, UIEventHandler } from "react";
 
 interface InnerPageLayoutProps {
   title: string;
@@ -10,6 +10,8 @@ interface InnerPageLayoutProps {
   children: ReactNode;
   contentClassName?: string;
   contentWidthClassName?: string;
+  scrollContainerRef?: Ref<HTMLDivElement>;
+  onContentScroll?: UIEventHandler<HTMLDivElement>;
 }
 
 /**
@@ -27,6 +29,8 @@ export function InnerPageLayout({
   children,
   contentClassName = "px-6 py-6 sm:px-8",
   contentWidthClassName = "max-w-6xl",
+  scrollContainerRef,
+  onContentScroll,
 }: InnerPageLayoutProps) {
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-[var(--color-bg-000)]">
@@ -73,7 +77,7 @@ export function InnerPageLayout({
         </div>
       </header>
 
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
+      <div ref={scrollContainerRef} onScroll={onContentScroll} className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain">
         <div className={`mx-auto w-full ${contentWidthClassName} ${contentClassName}`}>
           {children}
         </div>

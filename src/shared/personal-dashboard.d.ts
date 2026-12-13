@@ -1,6 +1,13 @@
 /** Serializable dashboard contract shared across the IPC boundary; types only. */
+export type DashboardKind = 'custom' | 'contracts' | 'logistics' | 'invoices' | 'email';
 export interface PersonalDashboard {
   id: string;
+  kind?: DashboardKind;
+  isDefault?: boolean;
+  sortOrder?: number;
+  archivedAt?: string | null;
+  contentRevision?: number;
+  interactionConversationId?: string | null;
   title: string;
   markdown: string;
   maintainingAgentId: string;
@@ -24,6 +31,8 @@ export interface PersonalDashboard {
 }
 
 export interface DashboardConfiguration {
+  kind?: DashboardKind;
+  sortOrder?: number;
   title: string;
   maintainingAgentId: string;
   conversationId: string | null;
@@ -32,4 +41,37 @@ export interface DashboardConfiguration {
   enabled: boolean;
   refreshIntervalMinutes: number;
   configurationToken: string | null;
+}
+
+export interface DashboardSummary {
+  id: string;
+  title: string;
+  kind: DashboardKind;
+  isDefault: boolean;
+  archivedAt: string | null;
+  sortOrder: number;
+  updatedAt: string | null;
+  configurationToken: string;
+  refreshState: PersonalDashboard['refreshState'];
+}
+
+export interface DashboardCapabilities {
+  multiDashboard: boolean;
+  interactiveChat: boolean;
+  schemaVersion: number;
+  structuredActions: false;
+}
+
+export interface DashboardInteractionContext {
+  dashboardId: string;
+  title: string;
+  markdown: string;
+  contentRevision: number;
+  updatedAt: string | null;
+  maintainingAgentId: string;
+  lettaConnectionId: string;
+  /** Concrete authorized connection: never resolve a mutable default at dispatch. */
+  executionConnectionId: string;
+  interactionConversationId: string | null;
+  configurationToken: string;
 }

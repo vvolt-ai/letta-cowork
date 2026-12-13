@@ -1,4 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { DashboardRequestGate } from './dashboard-state';
 import { AgentDropdown } from '../chat/components/AgentDropdown';
@@ -28,6 +37,12 @@ const input =
 const button =
   'rounded-xl border border-[var(--color-border)] px-3 py-2 text-xs font-semibold text-ink-800 hover:bg-[var(--color-surface-secondary)] disabled:opacity-50';
 
+export interface DashboardEditorDraft {
+  form: DashboardConfiguration;
+  editing: boolean;
+  scrollTop?: number;
+}
+
 function settings(row: PersonalDashboard | null): DashboardConfiguration {
   if (!row) return { ...EMPTY };
   const {
@@ -41,6 +56,8 @@ function settings(row: PersonalDashboard | null): DashboardConfiguration {
     configurationToken,
   } = row;
   return {
+    kind: row.kind,
+    sortOrder: row.sortOrder,
     title,
     maintainingAgentId,
     conversationId: conversationId ?? null,
@@ -55,15 +72,32 @@ function settings(row: PersonalDashboard | null): DashboardConfiguration {
 export function PersonalDashboardPanel({
   onClose,
   identityScope,
+  dashboardId,
+  initialConfiguration,
+  editorDraft,
+  onDraftChange,
+  onDashboardChange,
+  onSaved,
+  onAskAgent,
 }: {
   onClose?: () => void;
   identityScope: string;
+  /** undefined = legacy default; null = create; UUID = exact collection board. */
+  dashboardId?: string | null;
+  initialConfiguration?: Partial<DashboardConfiguration>;
+  editorDraft?: DashboardEditorDraft;
+  onDraftChange?: (draft: DashboardEditorDraft) => void;
+  onDashboardChange?: (dashboard: PersonalDashboard | null) => void;
+  onSaved?: (dashboard: PersonalDashboard) => void;
+  onAskAgent?: () => void;
 }) {
   const [dashboard, setDashboard] = useState<PersonalDashboard | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [form, setForm] = useState<DashboardConfiguration>({ ...EMPTY });
+  const [editing, setEditing] = useState(editorDraft?.editing ?? dashboardId === null);
+  const [form, setForm] = useState<DashboardConfiguration>(
+    () => editorDraft?.form ?? { ...EMPTY, ...initialConfiguration },
+  );
   const [busy, setBusy] = useState(false);
   const [connections, setConnections] = useState<Array<{ id: string; name: string }>>([]);
   const [conversations, setConversations] = useState<ConversationOption[]>([]);
@@ -73,33 +107,51 @@ export function PersonalDashboardPanel({
   const alive = useRef(true);
   const busyRef = useRef(false);
   const [clock, setClock] = useState(() => Date.now());
+  const scrollContainer = useRef<HTMLDivElement>(null);
+  const scrollTop = useRef(editorDraft?.scrollTop ?? 0);
+
+  useEffect(() => {
+    onDraftChange?.({ form, editing, scrollTop: scrollTop.current });
+  }, [form, editing, onDraftChange]);
+  useLayoutEffect(() => {
+    if (!loading && scrollContainer.current) scrollContainer.current.scrollTop = scrollTop.current;
+  }, [loading, dashboard?.id]);
 
   const load = useCallback(async () => {
     if (busyRef.current) return;
     const request = gate.current.next();
     try {
-      const data = await window.electron.personalDashboardRead(identityScope);
+      if (dashboardId === null) {
+        setLoading(false);
+        return;
+      }
+      const data =
+        dashboardId === undefined
+          ? await window.electron.personalDashboardRead(identityScope)
+          : await window.electron.personalDashboardsRead(identityScope, dashboardId);
       if (!alive.current || !gate.current.current(request)) return;
       setDashboard(data);
+      onDashboardChange?.(data);
       setError(null);
     } catch (failure) {
       if (!alive.current || !gate.current.current(request)) return;
       const message = failure instanceof Error ? failure.message : 'Dashboard unavailable.';
       // Never keep cached private content visible after a permission failure.
       if (
-        /401|403|forbidden|unauthorized|access.*inactive|account changed|API_AUTH_STATE_CHANGED|sign in/i.test(
+        /401|403|404|unavailable|forbidden|unauthorized|access.*inactive|account changed|API_AUTH_STATE_CHANGED|sign in/i.test(
           message,
         )
       ) {
         setDashboard(null);
         setEditing(false);
         setForm({ ...EMPTY });
+        onDashboardChange?.(null);
       }
       setError(message);
     } finally {
       if (alive.current && gate.current.current(request)) setLoading(false);
     }
-  }, [identityScope]);
+  }, [identityScope, dashboardId, onDashboardChange]);
 
   useEffect(() => {
     alive.current = true;
@@ -190,6 +242,8 @@ export function PersonalDashboardPanel({
       const data = await work();
       if (!alive.current || !gate.current.current(request)) return;
       setDashboard(data);
+      onDashboardChange?.(data);
+      onSaved?.(data);
       setForm(settings(data));
       setEditing(false);
     } catch (failure) {
@@ -238,20 +292,43 @@ export function PersonalDashboardPanel({
 
   return (
     <InnerPageLayout
+      scrollContainerRef={scrollContainer}
+      onContentScroll={(event) => {
+        scrollTop.current = event.currentTarget.scrollTop;
+        onDraftChange?.({ form, editing, scrollTop: scrollTop.current });
+      }}
       title={dashboard?.title ?? 'Your daily workspace'}
       description='Priorities, results and next steps — maintained in the background.'
       onClose={onClose}
       actions={
         <div className='flex gap-2'>
+          {onAskAgent && (
+            <button
+              className={button}
+              disabled={!dashboard || editing || busy}
+              onClick={onAskAgent}
+            >
+              Ask agent
+            </button>
+          )}
           <button className={button} onClick={openSettings} disabled={busy || loading || editing}>
             Settings
           </button>
           <button
             className={button}
             disabled={!dashboard || busy || active || editing}
-            onClick={() =>
-              void mutate(() => window.electron.personalDashboardRefresh(identityScope))
-            }
+            onClick={() => {
+              if (!dashboard) return;
+              void mutate(() =>
+                dashboardId
+                  ? window.electron.personalDashboardsRefresh(
+                      identityScope,
+                      dashboardId,
+                      dashboard.configurationToken,
+                    )
+                  : window.electron.personalDashboardRefresh(identityScope),
+              );
+            }}
           >
             {active ? 'Refreshing…' : 'Refresh now'}
           </button>
@@ -306,7 +383,13 @@ export function PersonalDashboardPanel({
               );
               return;
             }
-            void mutate(() => window.electron.personalDashboardConfigure(identityScope, form));
+            void mutate(() =>
+              dashboardId === null
+                ? window.electron.personalDashboardsCreate(identityScope, form)
+                : dashboardId
+                  ? window.electron.personalDashboardsConfigure(identityScope, dashboardId, form)
+                  : window.electron.personalDashboardConfigure(identityScope, form),
+            );
           }}
         >
           <h2 className='text-base font-semibold text-ink-900'>Workspace settings</h2>
@@ -336,6 +419,38 @@ export function PersonalDashboardPanel({
               onChange={(event) => setForm({ ...form, title: event.target.value })}
             />
           </label>
+          {dashboardId !== undefined && (
+            <div className='grid gap-4 sm:grid-cols-2'>
+              <label className='block text-xs text-ink-800'>
+                Dashboard kind
+                <select
+                  className={`${input} mt-1`}
+                  value={form.kind ?? 'custom'}
+                  onChange={(event) =>
+                    setForm({ ...form, kind: event.target.value as DashboardConfiguration['kind'] })
+                  }
+                >
+                  {['custom', 'contracts', 'logistics', 'invoices', 'email'].map((kind) => (
+                    <option key={kind} value={kind}>
+                      {kind}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className='block text-xs text-ink-800'>
+                Display position (lower first)
+                <input
+                  type='number'
+                  min={0}
+                  max={1000000}
+                  step={1}
+                  className={`${input} mt-1`}
+                  value={form.sortOrder ?? 0}
+                  onChange={(event) => setForm({ ...form, sortOrder: Number(event.target.value) })}
+                />
+              </label>
+            </div>
+          )}
           <div className={`grid gap-4 ${connections.length > 1 ? 'sm:grid-cols-2' : ''}`}>
             {connections.length > 1 && (
               <label className='block text-xs text-ink-800'>
@@ -490,6 +605,10 @@ export function PersonalDashboardPanel({
               className={button}
               disabled={busy}
               onClick={() => {
+                if (dashboardId === null) {
+                  onClose?.();
+                  return;
+                }
                 setEditing(false);
                 setForm(settings(dashboard));
               }}

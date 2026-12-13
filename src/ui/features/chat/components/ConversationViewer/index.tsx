@@ -1,4 +1,5 @@
 import { memo, useEffect, useRef } from "react";
+import type { ReactNode } from 'react';
 import { useShallow } from "zustand/react/shallow";
 
 import { useMessageWindow } from "../../../../hooks/useMessageWindow";
@@ -12,6 +13,7 @@ interface ConversationViewerProps {
   showBackButton?: boolean;
   showOpenInLetta?: boolean;
   fullWidthComposer?: boolean;
+  composer?: ReactNode;
 }
 
 export const ConversationViewer = memo(function ConversationViewer({
@@ -20,6 +22,7 @@ export const ConversationViewer = memo(function ConversationViewer({
   showBackButton = false,
   showOpenInLetta = true,
   fullWidthComposer = false,
+  composer,
 }: ConversationViewerProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -153,12 +156,12 @@ export const ConversationViewer = memo(function ConversationViewer({
 
       {/* Input */}
       <div className="min-w-0 shrink-0 border-t border-[var(--color-border)] bg-[var(--color-surface)]/95 px-3 py-3 backdrop-blur-md sm:px-4">
-        <PromptInput
+        {composer ?? <PromptInput
           overrideSessionId={sessionId}
           disabled={isProcessing}
           sendEvent={sendEvent!}
           fullWidth={fullWidthComposer}
-        />
+        />}
       </div>
     </div>
   );

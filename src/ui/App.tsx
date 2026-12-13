@@ -20,7 +20,7 @@ import { useEmailSelection } from "./hooks/useEmailSelection";
 import { ConfigurationTab } from "./features/sidebar/components/ConfigurationTab";
 import { SkillsPanel } from "./features/skills/SkillsPanel";
 import { SchedulesPanel } from "./features/scheduler/SchedulesPanel";
-import { PersonalDashboardPanel } from "./features/dashboard/PersonalDashboardPanel";
+import { DashboardWorkspace } from "./features/dashboard/DashboardWorkspace";
 import { RunsDebuggerPanel } from "./features/runs-debugger";
 import { SkillDownloadDialog } from "./features/settings/components/SkillDownloadDialog";
 import { useDownloadSkill } from "./hooks/useDownloadSkill";
@@ -641,7 +641,7 @@ function FullApp() {
           ) : showSuperAdmin ? (
             <SuperAdminPanel onClose={() => setShowSuperAdmin(false)} />
           ) : showDashboard ? (
-            <PersonalDashboardPanel key={navigationScope} identityScope={navigationScope} onClose={() => setShowDashboard(false)} />
+            <DashboardWorkspace key={navigationScope} identityScope={navigationScope} onClose={() => setShowDashboard(false)} />
           ) : showSchedules ? (
             <SchedulesPanel onClose={() => setShowSchedules(false)} />
           ) : showSkills ? (

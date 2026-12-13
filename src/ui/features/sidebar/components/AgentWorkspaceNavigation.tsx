@@ -404,7 +404,7 @@ export function AgentWorkspaceNavigation(props: Props) {
           ) : null}
         </div>
         <nav className='agentActions' aria-label='Workspace navigation'>
-          {action('Dashboard', 'dashboard', () => props.onOpenDashboard?.())}
+          {action('Dashboards', 'dashboard', () => props.onOpenDashboard?.())}
           {action('Schedules', 'schedules', props.onOpenSchedules)}
           {action('Remote Access', 'remote', props.onOpenRemote)}
           {action('Emails', 'emails', props.onOpenEmails)}

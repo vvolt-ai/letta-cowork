@@ -382,6 +382,15 @@ electron.contextBridge.exposeInMainWorld("electron", {
   // ── Scheduler ────────────────────────────────────────────────────────────
   personalDashboardRead: (scope: string) => electron.ipcRenderer.invoke("personal-dashboard:read", scope),
   personalDashboardConfigure: (scope: string, config: import("../shared/personal-dashboard.js").DashboardConfiguration) => electron.ipcRenderer.invoke("personal-dashboard:configure", scope, config),
+  personalDashboardsCapabilities: (scope: string) => electron.ipcRenderer.invoke('personal-dashboards:capabilities', scope),
+  personalDashboardsList: (scope: string, offset = 0) => electron.ipcRenderer.invoke('personal-dashboards:list', scope, offset),
+  personalDashboardsRead: (scope: string, id: string) => electron.ipcRenderer.invoke('personal-dashboards:read', scope, id),
+  personalDashboardsCreate: (scope: string, config: import('../shared/personal-dashboard.js').DashboardConfiguration) => electron.ipcRenderer.invoke('personal-dashboards:create', scope, config),
+  personalDashboardsConfigure: (scope: string, id: string, config: import('../shared/personal-dashboard.js').DashboardConfiguration) => electron.ipcRenderer.invoke('personal-dashboards:configure', scope, id, config),
+  personalDashboardsRefresh: (scope: string, id: string, token: string) => electron.ipcRenderer.invoke('personal-dashboards:refresh', scope, id, token),
+  personalDashboardsArchive: (scope: string, id: string, token: string) => electron.ipcRenderer.invoke('personal-dashboards:archive', scope, id, token),
+  personalDashboardsInteraction: (scope: string, id: string, token: string, create: boolean) => electron.ipcRenderer.invoke('personal-dashboards:interaction', scope, id, token, create),
+  personalDashboardsResetInteraction: (scope: string, id: string, token: string, conversationId: string) => electron.ipcRenderer.invoke('personal-dashboards:interaction-reset', scope, id, token, conversationId),
   personalDashboardRefresh: (scope: string) => electron.ipcRenderer.invoke("personal-dashboard:refresh", scope),
   schedulerList: () =>
     electron.ipcRenderer.invoke("scheduler:list"),

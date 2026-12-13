@@ -1,4 +1,7 @@
-import { lazy, Suspense, useMemo } from "react";
+import { createContext, lazy, Suspense, useContext, useMemo } from "react";
+
+/** Opt-in safe rendering for private dashboard discussions; normal chat unchanged. */
+export const RestrictedMarkdownContext = createContext(false);
 
 const loadMarkdownRenderer = () => import("./markdownRenderer");
 const MarkdownRenderer = lazy(loadMarkdownRenderer);
@@ -15,6 +18,7 @@ export function looksLikeMarkdown(text: string): boolean {
 }
 
 export default function MDContent({ text }: { text: string }) {
+  const restricted = useContext(RestrictedMarkdownContext);
   const value = String(text ?? "");
   const shouldUseMarkdown = useMemo(() => value.length <= MAX_RICH_MARKDOWN_LENGTH && looksLikeMarkdown(value), [value]);
 
@@ -24,7 +28,7 @@ export default function MDContent({ text }: { text: string }) {
 
   return (
     <Suspense fallback={<div className="whitespace-pre-wrap">{value}</div>}>
-      <MarkdownRenderer text={value} />
+      <MarkdownRenderer text={value} restricted={restricted} />
     </Suspense>
   );
 }

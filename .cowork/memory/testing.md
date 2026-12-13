@@ -93,3 +93,36 @@ Current platform is Electron45.3.0 / Node24.22.2 / ABI150; SDK0.8.81/Code0.34.51
   them incidentally. New startup modules have zero lint errors/warnings. Renderer
   remote-only policy tests also passed (3 cases). Existing large-bundle warnings
   remain; no unrelated formatting or generated-output cleanup was performed.
+
+## Multi-dashboard tests (2026-12-13)
+
+- `test/dashboard-interaction.test.ts`: target/connection validation, bounded
+  untrusted context, no configuration token in prompts, exact question receipts,
+  cancelled-admission correlation and nonactivating conversation registration.
+- `test/dashboard-collection.browser.mjs`: real collection/panel/viewer controls
+  with fake APIs/native events, per-board chat reuse, separate maintenance ID,
+  one-use approval routing, preserved settings/questions, no global draft/focus
+  changes, owner switch and narrow layout. External requests are blocked; no live
+  model/ERP/mail calls. Existing singleton browser fixture remains a regression.
+- Paired backend commands and staged migration requirements are documented in
+  `docs/personal-dashboard.md`; backend Jest and a disposable Unix-socket-only
+  PostgreSQL fixture test owner/default isolation, row-lock chat creation and
+  late-publication fencing after archive. This is not production DB validation.
+- Do not claim source adapters, structured action buttons, live shipment closure,
+  invoice posting, contract approval, email sending or deployment from these tests.
+- Local final receipt: 101 backend Jest tests, 39 desktop Bun tests, 38 native
+  Node regressions, two browser fixtures and the private PostgreSQL fixture passed.
+  Backend/Electron/React builds and a temporary-directory production renderer
+  build passed. Changed dashboard modules lint clean; existing generated HTML
+  was hash-checked unchanged. Live activation and human acceptance remain pending.
+
+Agent setup extension adds confirmation/default-paused/owner routing and native
+gateway discovery/call coverage. The PostgreSQL fixture verifies exactly one
+concurrent position update wins and an already staged maintenance result still
+publishes after presentation-only reordering. Check `node -v` in the actual command
+shell: a login shell selected unsupported Node 18 while the inherited runtime used
+supported Node 24. Use the supported installed runtime; do not reinstall packages
+to work around that shell mismatch. No live fixture records are created.
+Extension receipt: backend build, all 110 targeted tests and private PostgreSQL
+checks passed. Focused lint has no errors; synthetic fixture typing warnings
+remain. No live setup, deployment, migration, commit or push was performed.

@@ -500,6 +500,15 @@ interface Window {
     // Scheduler
     schedulerList: () => Promise<any[]>;
     personalDashboardRead: (scope: string) => Promise<import("../shared/personal-dashboard").PersonalDashboard | null>;
+    personalDashboardsCapabilities?: (scope: string) => Promise<import('../shared/personal-dashboard').DashboardCapabilities>;
+    personalDashboardsList: (scope: string, offset?: number) => Promise<{ dashboards: import('../shared/personal-dashboard').DashboardSummary[]; nextOffset: number | null }>;
+    personalDashboardsRead: (scope: string, id: string) => Promise<import('../shared/personal-dashboard').PersonalDashboard>;
+    personalDashboardsCreate: (scope: string, config: import('../shared/personal-dashboard').DashboardConfiguration) => Promise<import('../shared/personal-dashboard').PersonalDashboard>;
+    personalDashboardsConfigure: (scope: string, id: string, config: import('../shared/personal-dashboard').DashboardConfiguration) => Promise<import('../shared/personal-dashboard').PersonalDashboard>;
+    personalDashboardsRefresh: (scope: string, id: string, token: string) => Promise<import('../shared/personal-dashboard').PersonalDashboard>;
+    personalDashboardsArchive: (scope: string, id: string, token: string) => Promise<{ archived: boolean; id: string }>;
+    personalDashboardsInteraction: (scope: string, id: string, token: string, create: boolean) => Promise<import('../shared/personal-dashboard').DashboardInteractionContext>;
+    personalDashboardsResetInteraction: (scope: string, id: string, token: string, conversationId: string) => Promise<{ cleared: boolean; dashboardId: string }>;
     personalDashboardConfigure: (scope: string, config: import("../shared/personal-dashboard").DashboardConfiguration) => Promise<import("../shared/personal-dashboard").PersonalDashboard>;
     personalDashboardRefresh: (scope: string) => Promise<import("../shared/personal-dashboard").PersonalDashboard>;
     schedulerCreate: (dto: Record<string, unknown>) => Promise<any>;

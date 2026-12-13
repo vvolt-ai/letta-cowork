@@ -80,3 +80,31 @@ The shared auth hook reports UI readiness through the preload; only the main
 window/main frame is accepted. Essential readiness is separate from optional work.
 Preserve hidden launches, auth enforcement, user data and owned-session cleanup.
 Windows timing and installer acceptance require separate Windows validation.
+
+## Dashboard collection boundary (2026-12-13, source verified)
+
+See `docs/personal-dashboard.md` and approved `plan.md`. `DashboardWorkspace`
+owns board selection and private in-memory drafts; only the selected board polls.
+Backend records store per-board Markdown/settings and separate interaction vs
+maintenance conversation bindings. First explicit Send prepares the chat under a
+server row lock, then uses the existing desktop native SDK. Registration with
+the server's concrete `executionConnectionId` pins the validated account even if
+the organization default changes between preparation and native dispatch.
+`openExistingConversation(...,{activate:false})` preserves the main chat/draft;
+embedded session status cannot consume an unrelated main-chat startup.
+Exact native prompt acknowledgments clear only the corresponding submitted draft.
+Normal chat rendering stays unchanged; the dashboard drawer opts into restricted
+Markdown via context. ERP remains configured-connector-only; templates grant no
+permissions and no business-action buttons are generated from Markdown.
+
+Activation requires additive migration before ID-aware server/worker deployment,
+then the separate index migration and default-off feature enablement. Do not run
+old singleton workers after multiple owner rows exist. No migrations/deployment
+are implied by a desktop build. Structured live-source items/actions remain later
+work, not a capability of the current slice.
+
+The agent setup catalog also lists/creates/orders/archives owned boards. The
+additional-board creation tool defaults to paused; legacy configure without an ID
+still means the default only. Presentation ordering compares the previous numeric
+position under the board lock without rotating the maintenance token or cancelling
+its lease. These setup tools do not add live-source readers or business actions.
