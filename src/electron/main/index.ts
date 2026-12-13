@@ -1,13 +1,13 @@
 /**
- * Electron Main Process Entry Point
- * Initializes the application and wires together all components
+ * Desktop runtime, dynamically loaded by bootstrap after startup feedback.
+ * Initializes the application and wires together all components.
  */
 
 import path from "path";
 
-import { app } from "electron";
+import { app, type BrowserWindow } from "electron";
+
 import { REMOTE_APP_ONLY } from '../app-mode.js';
-import {shouldLaunchHidden,supportsLoginItems} from './startup-policy.js';
 
 // Initialize environment before importing other modules
 initializeLettaEnv();
@@ -66,6 +66,7 @@ try {
 // Import modular components
 import { setupLifecycleHandlers, registerGlobalShortcuts } from "./lifecycle.js";
 import { setupMenu } from "./menu.js";
+import { supportsLoginItems } from './startup-policy.js';
 import { setupTray } from "./tray.js";
 import { createMainWindow, getMainWindow, setMainWindow } from "./window.js";
 import { expressServer } from "../emails/express/index.js";
@@ -76,27 +77,10 @@ import { initializeCoworkExtensions } from "../services/extensions/extension-loa
 import { initializeRemoteAccessService } from "../services/remote-access/remoteAccessService.js";
 import { installRequiredSkills } from "../services/skillInstaller.js";
 
-const singleInstanceLock = app.requestSingleInstanceLock();
-
-if (!singleInstanceLock) {
-    app.quit();
-} else {
-    app.on("second-instance", () => {
-        const existingWindow = getMainWindow();
-        if (!existingWindow || existingWindow.isDestroyed()) return;
-        if (existingWindow.isMinimized()) existingWindow.restore();
-        existingWindow.show();
-        existingWindow.focus();
-    });
-}
-
 /**
- * Initialize the application when ready
+ * Called once by the minimal bootstrap after Electron and the splash are ready.
  */
-app.on("ready", () => {
-    const login = process.platform==='darwin'?app.getLoginItemSettings():{};
-    const launchHidden = shouldLaunchHidden(process.argv,process.platform,login);
-
+export function initializeDesktop(): BrowserWindow {
     if (app.isPackaged && supportsLoginItems(process.platform)) {
         app.setLoginItemSettings({
             openAtLogin: true,
@@ -117,8 +101,8 @@ app.on("ready", () => {
     // Setup lifecycle event handlers
     setupLifecycleHandlers();
 
-    // Create main window. Login-start launches hidden so Cowork can run in the background.
-    const mainWindow = createMainWindow({ show: !launchHidden });
+    // Bootstrap reveals the interface only after its readiness handshake.
+    const mainWindow = createMainWindow({ show: false });
     setMainWindow(mainWindow);
     setupTray();
 
@@ -143,17 +127,19 @@ app.on("ready", () => {
 
     // Initialize remote access runner for server-routed tool execution
     initializeRemoteAccessService(mainWindow);
-});
+    return mainWindow;
+}
 
-app.on("activate", () => {
+export function activateDesktopWindow(): BrowserWindow {
     const existingWindow = getMainWindow();
     if (existingWindow && !existingWindow.isDestroyed()) {
         existingWindow.show();
         existingWindow.focus();
-        return;
+        return existingWindow;
     }
 
     const mainWindow = createMainWindow({ show: true });
     setMainWindow(mainWindow);
     setupTray();
-});
+    return mainWindow;
+}

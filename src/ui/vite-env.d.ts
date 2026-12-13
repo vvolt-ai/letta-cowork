@@ -217,6 +217,7 @@ interface Window {
     apiGetUrl: () => Promise<string>;
 
     // Authentication
+    reportStartupPhase?: (phase: 'ready') => void;
     apiIsAuthenticated: () => Promise<boolean>;
     apiListBusinessRoles: () => Promise<import('../electron/api/types/business-role').BusinessRole[]>;
     apiGetBusinessRoleProfile: () => Promise<import('../electron/api/types/business-role').BusinessRoleProfile>;

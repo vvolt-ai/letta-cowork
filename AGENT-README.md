@@ -31,7 +31,8 @@ React UI
 
 Electron main
   └─ src/electron/
-      ├─ main.ts
+      ├─ main/bootstrap.ts      # early instance lock and startup feedback
+      ├─ main/index.ts          # deferred desktop runtime initialization
       ├─ preload.cts
       ├─ ipc-handlers.ts
       ├─ libs/runner/index.ts

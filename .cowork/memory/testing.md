@@ -68,3 +68,28 @@ Regression: test/scheduler-agent-picker.test.tsx checks create/edit/closed rende
 ## 2026-11-11 broader dependency maintenance
 
 Current platform is Electron45.3.0 / Node24.22.2 / ABI150; SDK0.8.81/Code0.34.51 unchanged. Compatible direct/dev updates plus reviewed storage/environment/native packaging upgrades and security pins are documented in docs/dependency-maintenance.md. Frozen Bun install, full staged-output build,342 Node/native and68 UI tests pass. New test/dependency-data-compat.test.mjs uses only synthetic JSON/env fixtures and actually executes PTY/Sharp on updated Electron; never open real userData to test a storage migration. TypeScript7 and desktop ESLint10 remain held for concrete peer incompatibilities. Bun1.3.9 does not enforce version-scoped overrides in the controlled probe; inert entries were removed. Remaining multi-major audit chains must not be forced onto one global major. No live business calls, app restart, installer, commit/push or deployment claimed by this local validation.
+## 2026-12-13 installer and early startup
+
+- `bun run transpile:electron` and renderer `tsc --noEmit --incremental false`
+  passed. Production Vite build passed using a temporary `--outDir`; the existing
+  dirty `dist-react/index.html` was verified byte-identical before/after.
+- Combined `desktop-startup`, `ci-build-workflow`, `remote-app-only`,
+  `macos-packaging`, `native-memfs-package`, and `startup-optimization` suites:
+  52 passed. Startup tests include early/hidden activation, duplicate hidden
+  invocation, one runtime after
+  repeated clicks, main-frame-only readiness, slow/failure feedback, preload
+  failure/reload and native-dialog fallback when a splash cannot be created.
+- Real isolated Electron 45.3.0 fixtures passed: `electron-startup-smoke.cjs`
+  (sandboxed local splash, literal status text, action link) and
+  `electron-preload-smoke.cjs` (narrow readiness bridge, real sender/frame identity,
+  two paint frames in a hidden window, invalid phase rejected). Use a fresh
+  explicit temporary profile; do not start the actual desktop runtime for these.
+- Installer configuration passed electron-builder schema validation. Windows CI
+  includes startup regressions after packaging. No Windows EXE, install/upgrade
+  test, signing verification, or Windows startup benchmark has run for these
+  uncommitted changes. macOS local checks are not Windows acceptance.
+- Root lint remains blocked by seven errors in five unmodified files (existing
+  secret-redaction/audit/export helpers and mod identity tests); do not change
+  them incidentally. New startup modules have zero lint errors/warnings. Renderer
+  remote-only policy tests also passed (3 cases). Existing large-bundle warnings
+  remain; no unrelated formatting or generated-output cleanup was performed.

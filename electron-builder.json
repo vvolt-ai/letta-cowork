@@ -43,8 +43,17 @@
     },
     "win": {
         "target": [
-            "portable"
+            "nsis"
         ],
         "icon": "assets/vera-icon.png"
+    },
+    "nsis": {
+        "oneClick": false,
+        "perMachine": false,
+        "allowToChangeInstallationDirectory": true,
+        "createDesktopShortcut": true,
+        "createStartMenuShortcut": true,
+        "deleteAppDataOnUninstall": false,
+        "artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
     }
 }

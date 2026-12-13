@@ -1,6 +1,9 @@
 import electron from "electron";
 
 electron.contextBridge.exposeInMainWorld("electron", {
+  reportStartupPhase: (phase: 'ready') => {
+    if (phase === 'ready') electron.ipcRenderer.send('desktop-startup:phase', phase);
+  },
   subscribeStatistics: (callback: (stats: any) => void) =>
     ipcOn("statistics", stats => {
       callback(stats);

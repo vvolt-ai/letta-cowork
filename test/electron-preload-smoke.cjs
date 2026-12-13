@@ -25,6 +25,7 @@ app
           contextIsolation: true,
           nodeIntegration: false,
           sandbox: true,
+          backgroundThrottling: false,
         },
       });
       win.webContents.on('preload-error', (_event, _file, error) => errors.push(error.message));
@@ -39,6 +40,20 @@ app
       assert.equal(result.reply.fixture, 'ELECTRON45_PRELOAD_OK');
       assert.equal(result.nodeRequire, 'undefined');
       assert.equal(result.nodeProcess, 'undefined');
+      const phases = [];
+      const phaseReceived = new Promise((resolve) => {
+        ipcMain.on('desktop-startup:phase', (event, phase) => {
+          assert.equal(event.sender, win.webContents);
+          assert.equal(event.senderFrame, win.webContents.mainFrame);
+          phases.push(phase);
+          resolve();
+        });
+      });
+      await win.webContents.executeJavaScript(
+        "new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => { window.electron.reportStartupPhase('invalid'); window.electron.reportStartupPhase('ready'); resolve(); })))",
+      );
+      await phaseReceived;
+      assert.deepEqual(phases, ['ready']);
       assert.deepEqual(errors, []);
       console.log(
         JSON.stringify({
@@ -46,6 +61,7 @@ app
           sandboxedPreload: true,
           contextBridge: true,
           ipc: true,
+          startupBridge: true,
           rendererNodeDisabled: true,
         }),
       );

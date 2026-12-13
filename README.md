@@ -49,7 +49,7 @@ Agents remember across conversations (via memory blocks), but each conversation 
 letta-cowork/
 ├── src/
 │   ├── electron/                 # Electron main process
-│   │   ├── main.ts              # Main entry point
+│   │   ├── main/bootstrap.ts    # Early lock/splash, then desktop runtime
 │   │   ├── preload.cts          # Preload script for IPC
 │   │   ├── envManager.ts        # Environment configuration
 │   │   ├── ipc-handlers.ts      # IPC communication handlers
@@ -273,6 +273,10 @@ bun run dist:win
 # Linux
 bun run dist:linux
 ```
+
+Windows builds now produce an NSIS installer, not a self-extracting portable app.
+Use the installed shortcut after setup. Startup readiness, slow/error feedback,
+data preservation and Windows acceptance checks: [Windows startup](docs/windows-startup.md).
 
 ### GitHub automatic builds
 

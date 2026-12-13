@@ -71,3 +71,12 @@ Session approval choices support three scopes: allow once, always allow that too
 ## App-update notifications, 2026-10-26
 
 Bhavesh selected Vera-managed metadata, not automatic installation. New services/desktop-updates core + owner/main-frame IPC expose scoped status/check/snooze/version-bound browser download; renderer notice and Settings→App updates do not touch SDK ownership or active sessions. Main pins Vera origin/user/org, discards late cross-scope responses, never exposes the download URL/token to renderer, revalidates version+SHA before opening HTTPS in browser. Packaged auto checks /24h snooze; dev manual only. Authoritative UI/setup notes: docs/app-update-notifications.md, with server catalog contract in vera-cowork-server/docs/desktop-updates.md. Tests181 Node+18 Bun,169 server suites/1094 tests, browser component actions, real sandboxed and packaged-code IPC, strict signed macOS package and11 SDK fixtures passed locally. No real release published, catalog configured or deployment performed; source publication does not activate the feed. Existing users need one manual updater-capable install; CI14-day artifacts/static1.0.2 alone are not release publication. Pending own-audit edits remain separate.
+## Windows startup boundary (2026-12-13)
+
+Local installer/splash implementation: see `docs/windows-startup.md`. Windows now
+targets NSIS instead of portable extraction. `main/bootstrap.ts` acquires the
+instance lock, prepares a sandboxed splash, then dynamically imports `main/index.ts`.
+The shared auth hook reports UI readiness through the preload; only the main
+window/main frame is accepted. Essential readiness is separate from optional work.
+Preserve hidden launches, auth enforcement, user data and owned-session cleanup.
+Windows timing and installer acceptance require separate Windows validation.

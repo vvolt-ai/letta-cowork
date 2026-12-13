@@ -78,6 +78,20 @@ export function useAuth(): UseAuthResult {
     void checkAuth();
   }, [checkAuth]);
 
+  // Shared by full and remote-only shells. A login screen is ready too; this
+  // handshake is presentation only and never bypasses server authentication.
+  useEffect(() => {
+    if (isLoading) return;
+    let secondFrame = 0;
+    const firstFrame = requestAnimationFrame(() => {
+      secondFrame = requestAnimationFrame(() => getApi()?.reportStartupPhase?.('ready'));
+    });
+    return () => {
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(secondFrame);
+    };
+  }, [isLoading]);
+
   const login = useCallback(async (email: string, password: string) => {
     try {
       const api = getApi();
