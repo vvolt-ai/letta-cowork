@@ -37,6 +37,7 @@ export interface MessageBatch {
  * Session creation options
  */
 export interface SessionStartOptions {
+    clientRequestId?: string;
     prompt?: string;
     content?: unknown;
     attachments?: unknown[];
@@ -54,6 +55,7 @@ export interface SessionStartOptions {
  * Session continuation options
  */
 export interface SessionContinueOptions {
+    clientRequestId?: string;
     sessionId: string;
     prompt?: string;
     content?: unknown;

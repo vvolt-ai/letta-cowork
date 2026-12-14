@@ -126,3 +126,37 @@ to work around that shell mismatch. No live fixture records are created.
 Extension receipt: backend build, all 110 targeted tests and private PostgreSQL
 checks passed. Focused lint has no errors; synthetic fixture typing warnings
 remain. No live setup, deployment, migration, commit or push was performed.
+
+## Immediate send feedback — 2026-12-14
+
+Verified 51 renderer/store regressions and 48 Node native startup/admission/Stop
+checks, plus Electron and renderer TypeScript compilation. The real-composer
+Chrome fixture exercises delayed native receipts, duplicate clicks/shortcuts,
+newer typing, failed-send attachment retention, selective accepted-file removal,
+and late acknowledgments after switching conversations without live API/model
+calls. Commands and contract: `docs/chat-experience.md`,
+`test/send-progress{,-native}.test.*` and `test/send-progress.browser.mjs`.
+
+In Bun 1.3.9, do not construct a pending `.rejects` matcher before the synchronous
+reset/cancellation that must reject it: the fixture can wait before reaching its
+trigger. Attach a normal Promise catch, trigger the event, then await/assert the
+result. Two initial validation runs were interrupted for this fixture issue;
+the corrected lifecycle suite passed. No production hang was inferred from it.
+Focused submission modules have no lint errors; existing composer attachment
+non-null assertions and its component re-export produce warnings. No commit,
+push, app restart, deployment or human/live acceptance is implied by these checks.
+
+Cold-start follow-up: four failing-before regressions reproduced history/list
+hydration overwriting accepted live state (history idle/running/completed and a
+late idle session-list snapshot). Six added cases cover that race, no fake busy
+state from history alone, and real terminal settlement. The expanded renderer
+suite passes 57 tests. The browser fixture now also uses the real ChatWorkspace
+header/timeline with startup hydration and 21 seconds of virtual time without
+agent text, not just the isolated composer. This is deterministic lifecycle
+coverage, not an observed production startup-speed benchmark.
+The full-workspace cold-start browser check passed: Thinking/Preparing remained
+visible after late history hydration and 21 seconds of virtual quiet time, then
+the real fixture terminal event settled it. Renderer compilation and diff hygiene
+passed; store lint has zero errors and legacy style/type warnings. A first browser
+assertion was corrected to match Completed plus its counted 'Response finished'
+detail, rather than incorrectly requiring that detail text without its tool count.

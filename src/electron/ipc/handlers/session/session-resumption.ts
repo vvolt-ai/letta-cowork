@@ -24,6 +24,8 @@ import type { MessageContentItem } from "@letta-ai/letta-agent-sdk";
  * Handle session.continue event
  * Only works with real Letta conversation IDs.
  */
+import { emitSendProgress } from './send-progress.js';
+
 export async function handleContinueSession(
     options: SessionContinueOptions
 ): Promise<void> {
@@ -31,13 +33,14 @@ export async function handleContinueSession(
 
     // Validate we have a real conversation ID
     if (!conversationId || !/^(agent-|conv-|conversation-|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/.test(conversationId)) {
+        emitSendProgress(options, 'failed');
         log("session.continue: ERROR - invalid conversation ID", { conversationId });
         emit({ type: "session.status", payload: { sessionId: conversationId || "unknown", status: "error", error: "Invalid conversation ID" } });
         return;
     }
 
     const admission=recordConversationMessageAdmission(conversationId);
-    emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'queued'}});
+    emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'queued',clientRequestId:options.clientRequestId}});
     let dispatched=false;
     const previewPrompt = (prompt ?? "").slice(0, 50);
     debug("session.continue: continuing session", {
@@ -63,7 +66,7 @@ export async function handleContinueSession(
         if (isCancelled()) {timing.finish('queue_wait','skipped');return;}
         timing.finish('queue_wait');
         dispatched=true;
-        emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'dispatched'}});
+        emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'dispatched',clientRequestId:options.clientRequestId}});
 
         let runtimeSession = getSession(conversationId);
         if (!runtimeSession) {
@@ -127,6 +130,7 @@ export async function handleContinueSession(
             type: "stream.user_prompt",
             payload: {
                 afterStop:admission.afterStop,
+                clientRequestId: options.clientRequestId,
                 sessionId: conversationId,
                 prompt,
                 attachments,
@@ -240,5 +244,5 @@ export async function handleContinueSession(
             });
             if(activeHandle){try{await activeHandle.abort();}catch(cleanupError){log('session.continue: failed cleanup after error',{error:String(cleanupError)});}}
         }
-    }); } finally {if(!dispatched)emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'cancelled'}});}
+    }); } catch(error) { emitSendProgress(options, 'failed'); throw error; } finally {if(!dispatched)emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'cancelled',clientRequestId:options.clientRequestId}});}
 }

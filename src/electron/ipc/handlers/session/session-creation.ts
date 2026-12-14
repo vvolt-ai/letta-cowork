@@ -4,6 +4,7 @@
  */
 
 import { cancelAllQueuedConversationTurns } from "./conversation-turn-queue.js";
+import { emitSendProgress } from './send-progress.js';
 import { generateTitleFromPrompt } from "./title-generator.js";
 import { log, debug, broadcast } from "./utils.js";
 import { runLetta, clearAgentCache, type RunnerHandle } from "../../../libs/runner/index.js";
@@ -85,6 +86,7 @@ export async function handleStartSession(
     const permissionGrants = createSessionPermissionGrants();
     const safePrompt = prompt ?? "";
     const safeTitle = (title?.trim() ?? "") || generateTitleFromPrompt(safePrompt);
+    let startedSessionId: string | undefined;
 
     try {
         debug("session.start: calling runLetta (waits for real conversation ID)");
@@ -114,6 +116,7 @@ export async function handleStartSession(
                 debug("session.start: onSessionUpdate called", { updates });
                 if (updates.lettaConversationId) {
                     const conversationId = updates.lettaConversationId;
+                    startedSessionId = conversationId;
                     debug("session.start: session initialized", { conversationId });
 
                     const sessionTitle = safeTitle;
@@ -154,7 +157,7 @@ export async function handleStartSession(
                     });
                     emit({
                         type: "stream.user_prompt",
-                        payload: { sessionId: conversationId, prompt, attachments, content },
+                        payload: { sessionId: conversationId, prompt, attachments, content, clientRequestId: options.clientRequestId },
                     });
 
                     if (resolvedAgentId) {
@@ -191,10 +194,17 @@ export async function handleStartSession(
         debug("session.start: runLetta returned handle", { conversationId });
 
     } catch (error) {
+        emitSendProgress(options, 'failed');
         log("session.start: ERROR", { error: String(error) });
         console.error("Failed to start session:", error);
         // runLetta cleans up its own failed initialization. Do not cancel
         // unrelated sessions because one new session failed to start.
-        emit({ type: "runner.error", payload: { message: String(error) } });
+        if (options.clientRequestId && startedSessionId) {
+            emit({ type: 'session.status', payload: { sessionId: startedSessionId, status: 'error', error: String(error) } });
+        } else if (!options.clientRequestId) {
+            // Correlated pre-admission failures are surfaced only to their
+            // originating composer by session.sendProgress, not another chat.
+            emit({ type: "runner.error", payload: { message: String(error) } });
+        }
     }
 }

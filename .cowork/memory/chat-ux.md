@@ -1,5 +1,29 @@
 # Chat UX first pass — 2026-12-04
 
+## Approved immediate send feedback — 2026-12-14
+
+Bhavesh approved immediate per-composer Sending/Preparing/Queued feedback, exact
+native acknowledgment correlation, duplicate prevention, and preservation of newer
+drafts/attachments on delayed or failed acceptance. The existing send path clears
+input after a fire-and-forget IPC call, before native acceptance. Add an optional
+client request ID without changing runtime admission, permissions or SDK ownership.
+Only actual native admission consumes a matching draft; timers report uncertainty,
+never failed delivery or automatic retries. Clear local progress on account reset.
+Validate delayed/failing/late acknowledgments, conversation switching, Stop/queue
+and embedded composers with synthetic fixtures. Current branch only; no commit,
+push, dependency installation, restart, deployment or live business writes.
+
+Cold-start correction, 2026-12-14: Bhavesh reported the first send after launch
+showing Ready for about 20 seconds, despite accepted input and native startup
+events. Reproduced `thinking → idle` when automatic `session.history` arrived after
+`stream.user_prompt`; a stale history completion could also falsely end the turn.
+History hydration must merge messages/cursors without clearing locally observed
+live progress, tools, approvals or elapsed baseline. Late session-list metadata
+must not demote a locally live turn. Do not infer live activity solely from a
+historical backend `running` snapshot. Actual terminal/error/Stop events remain
+authoritative. The isolated composer fixture alone cannot validate this lifecycle;
+exercise the real workspace header/timeline with delayed startup hydration.
+
 **Owner:** Bhavesh. **Status:** First pass implemented and locally validated; human visual acceptance pending. **Sensitivity:** Internal project context.
 
 Source: Bhavesh requested a message/progress/loader UX plan, provided four screenshots, then authorized starting implementation in the existing checkout. Keep theme/navigation; no worktrees, commits, pushes, restarts or deployments are authorized by this implementation request.

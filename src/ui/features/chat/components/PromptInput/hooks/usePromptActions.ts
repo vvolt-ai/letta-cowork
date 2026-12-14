@@ -4,10 +4,12 @@
 
 import { useCallback, useEffect, useRef } from "react";
 
-import { useAppStore } from "../../../../../store/useAppStore";
-import { generateSessionTitle } from "../../../../../utils/session";
 import { useSlashCommands } from "./useSlashCommands";
+import { composerDraftKey, useAppStore } from "../../../../../store/useAppStore";
 import {isPromptTurnRunning,markStopRequested,requestConversationStop} from '../../../../../utils/request-stop';
+import { sendProgress } from '../../../../../utils/send-progress';
+import { sendPrompt } from '../../../../../utils/send-prompt';
+import { generateSessionTitle } from "../../../../../utils/session";
 
 import type { ChatAttachment, ClientEvent, MessageContentItem } from "../../../../../types";
 
@@ -42,7 +44,8 @@ export function usePromptActions(
   onOpenMemory?: () => void,
   overrideSessionId?: string
 ): UsePromptActionsResult {
-  const prompt = useAppStore((state) => state.prompt);
+  const scope = useAppStore(state => overrideSessionId ? `chat:${overrideSessionId}` : composerDraftKey(state));
+  const prompt = useAppStore((state) => overrideSessionId ? state.composerDrafts[scope] ?? '' : state.prompt);
   const cwd = useAppStore((state) => state.cwd);
   const pendingStart = useAppStore((state) => state.pendingStart);
   const globalActiveSessionId = useAppStore((state) => state.activeSessionId);
@@ -56,7 +59,7 @@ export function usePromptActions(
     : draftSelectedModel.trim();
   const newConversationAgentId = useAppStore((state) => state.newConversationAgentId);
   const permissionMode = useAppStore((state) => state.permissionMode);
-  const setPrompt = useAppStore((state) => state.setPrompt);
+  const setPrompt = useCallback((text: string) => useAppStore.getState().setComposerDraft(scope, text), [scope]);
   const setPendingStart = useAppStore((state) => state.setPendingStart);
   const setGlobalError = useAppStore((state) => state.setGlobalError);
   const setActiveSessionId = useAppStore((state) => state.setActiveSessionId);
@@ -68,7 +71,7 @@ export function usePromptActions(
   // stale backend "running" after the visible turn is done, which leaves the
   // input stuck on the red stop button. stream.user_prompt/init/result drive
   // ephemeral.status for the live turn.
-  const isRunning = isPromptTurnRunning(activeSession,pendingStart);
+  const isRunning = isPromptTurnRunning(activeSession,!overrideSessionId && !activeSessionId && pendingStart);
 
   const handleSend = useCallback(
     async (options?: SendMessageOptions) => {
@@ -84,7 +87,7 @@ export function usePromptActions(
         setGlobalError(null);
         setPendingStart(true);
         const derivedTitle = generateSessionTitle(text, options?.attachments ?? []);
-        sendEvent({
+        await sendPrompt(sendEvent, {
           type: "session.start",
           payload: {
             title: derivedTitle,
@@ -97,7 +100,7 @@ export function usePromptActions(
             model: requestModel,
             permissionMode,
           },
-        });
+        }, scope);
         // Keep the draft until session.status confirms a real running session.
         // Startup failure must not erase the user's unsent text.
       } else {
@@ -105,7 +108,7 @@ export function usePromptActions(
           setGlobalError("Session is still running. Please wait for it to finish.");
           return;
         }
-        sendEvent({
+        await sendPrompt(sendEvent, {
           type: "session.continue",
           payload: {
             sessionId: activeSessionId,
@@ -118,8 +121,7 @@ export function usePromptActions(
             model: requestModel,
             permissionMode,
           },
-        });
-        setPrompt("");
+        }, scope);
       }
     },
     [
@@ -133,9 +135,9 @@ export function usePromptActions(
       permissionMode,
       requestModel,
       sendEvent,
+      scope,
       setGlobalError,
       setPendingStart,
-      setPrompt,
     ]
   );
 
@@ -160,7 +162,7 @@ export function usePromptActions(
       const hasAttachments = (options?.attachments?.length ?? 0) > 0;
       if (!trimmedText && !hasAttachments) return;
 
-      sendEvent({
+      await sendPrompt(sendEvent, {
         type: "session.continue",
         payload: {
           sessionId: activeSessionId,
@@ -173,11 +175,9 @@ export function usePromptActions(
           model: requestModel,
           permissionMode,
         },
-      });
-      setPrompt("");
-      setGlobalError(null);
+      }, scope);
     },
-    [activeSession?.agentId, activeSession?.cwd, activeSession?.lettaConnectionId, activeSessionId, overrideSessionId, permissionMode, prompt, requestModel, sendEvent, setGlobalError, setPrompt]
+    [activeSession?.agentId, activeSession?.cwd, activeSession?.lettaConnectionId, activeSessionId, overrideSessionId, permissionMode, prompt, requestModel, sendEvent, scope]
   );
 
   const handleStopAndResend = useCallback(
@@ -197,9 +197,10 @@ export function usePromptActions(
         return item;
       });
 
-      if (!markStopRequested(activeSessionId, {queuedPrompt:combinedText,typedText:text})) return;
+      if (sendProgress.locked(scope)) throw new Error('A message is awaiting acknowledgment.');
+      if (!markStopRequested(activeSessionId, {queuedPrompt:combinedText,typedText:text})) throw new Error('Stop is already pending.');
 
-      sendEvent({
+      await sendPrompt(sendEvent, {
         type: "session.stopAndContinue",
         payload: {
           sessionId: activeSessionId,
@@ -212,10 +213,9 @@ export function usePromptActions(
           model: requestModel,
           permissionMode,
         },
-      });
-      setPrompt("");
+      }, scope);
     },
-    [activeSession?.agentId, activeSession?.cwd, activeSession?.lastPrompt, activeSession?.lettaConnectionId, activeSessionId, overrideSessionId, permissionMode, prompt, requestModel, sendEvent, setPrompt]
+    [activeSession?.agentId, activeSession?.cwd, activeSession?.lastPrompt, activeSession?.lettaConnectionId, activeSessionId, overrideSessionId, permissionMode, prompt, requestModel, sendEvent, scope]
   );
 
   // Keep one slash-command dispatcher. PromptInput previously used a second,
@@ -257,7 +257,7 @@ export function usePromptActions(
       // Only show the error if the session truly hasn't appeared yet.
       // The Letta API can sometimes take >15s to respond; giving it 45s
       // prevents false "Failed to start" errors when the server is just slow.
-      if (state.pendingStart && !state.activeSessionId && !hasRunningSession) {
+      if (state.pendingStart && !sendProgress.hasNewStart() && !state.activeSessionId && !hasRunningSession) {
         state.setPendingStart(false);
         state.setGlobalError("Failed to start session. Please try again.");
       }

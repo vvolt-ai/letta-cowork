@@ -41,6 +41,14 @@ function stage(name: string) {
     .getState()
     .handleServerEvent({ type: 'session.status', payload: { sessionId: id, status: 'running' } });
   if (name === 'thinking') return;
+  if (name === 'cold-start') {
+    // Automatic app-start hydration returns after the user's accepted prompt,
+    // while native startup is still emitting queue/loop messages, not text.
+    useAppStore.getState().handleServerEvent({type:'session.history',payload:{sessionId:id,status:'idle',messages:[],hasMore:false}});
+    emit({type:'queue_update'});
+    emit({type:'loop_status'});
+    return;
+  }
   emit({
     type: 'assistant',
     uuid: 'message-update',
@@ -188,6 +196,7 @@ function Fixture() {
       >
         {[
           'thinking',
+          'cold-start',
           'tools',
           'responding',
           'verifying',

@@ -8,6 +8,7 @@ import { createPreferenceStorage } from './preferenceStorage';
 
 import { truncateInput } from "../utils/chat";
 import { mergeConversationHistory, getConversationMessageId, type ConversationStreamMessage } from "../utils/conversation";
+import { sendProgress } from '../utils/send-progress';
 
 import type {
   ServerEvent,
@@ -93,6 +94,13 @@ function initialEphemeralState(): EphemeralState {
     pendingResultStatus: undefined,
     pendingResultError: undefined,
   };
+}
+
+/** Only locally observed turn activity is live evidence. Backend history/list
+ * snapshots may predate a send; their `running` status alone is not evidence. */
+function hasLiveTurn(ephemeral: EphemeralState): boolean {
+  return !ephemeral.errorMessage && !ephemeral.stopState &&
+    ['thinking', 'running_tool', 'generating', 'waiting_approval'].includes(ephemeral.status);
 }
 
 function formatToolInput(raw: unknown): string | undefined {
@@ -671,6 +679,9 @@ export interface AppState {
   prompt: string;
   /** In-memory composer drafts scoped to a conversation or new-chat agent. */
   composerDrafts: Record<string, string>;
+  composerDraftRevisions: Record<string, number>;
+  setComposerDraft: (scope: string, prompt: string) => void;
+  acknowledgeComposer: (scope: string, revision: number, draft: string, startedSessionId?: string) => void;
   cwd: string;
   pendingStart: boolean;
   globalError: string | null;
@@ -721,7 +732,7 @@ export interface AppState {
   appendCliResult: (sessionId: string, result: CliResultMessage) => void;
 }
 
-function composerDraftKey(state: Pick<AppState, 'activeSessionId' | 'newConversationAgentId'>): string {
+export function composerDraftKey(state: Pick<AppState, 'activeSessionId' | 'newConversationAgentId'>): string {
   return state.activeSessionId ? `chat:${state.activeSessionId}` : `new:${state.newConversationAgentId}`;
 }
 
@@ -745,6 +756,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
   emailSessionId: null,
   prompt: "",
   composerDrafts: {},
+  composerDraftRevisions: {},
   cwd: "",
   pendingStart: false,
   globalError: null,
@@ -769,13 +781,15 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
 
   setIPCSendEvent: (sendEvent) => set({ ipcSendEvent: sendEvent }),
 
-  resetOrganizationState: () =>
+  resetOrganizationState: () => {
+    sendProgress.reset();
     set({
       sessions: {},
       activeSessionId: null,
       emailSessionId: null,
       prompt: "",
       composerDrafts: {},
+      composerDraftRevisions: {},
       pendingStart: false,
       globalError: null,
       sessionsLoaded: false,
@@ -784,7 +798,8 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
       newConversationAgentId: "",
           rejectedModels: [],
       notifications: [],
-    }),
+    });
+  },
 
   addNotification: (notification) =>
     set((state) => ({
@@ -833,7 +848,25 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     }
   },
 
-  setPrompt: (prompt) => set((state) => ({ prompt, composerDrafts: { ...state.composerDrafts, [composerDraftKey(state)]: prompt } })),
+  setPrompt: (prompt) => get().setComposerDraft(composerDraftKey(get()), prompt),
+  setComposerDraft: (scope, prompt) => set(state => ({
+    ...(composerDraftKey(state) === scope ? { prompt } : {}),
+    composerDrafts: { ...state.composerDrafts, [scope]: prompt },
+    composerDraftRevisions: { ...state.composerDraftRevisions, [scope]: (state.composerDraftRevisions[scope] ?? 0) + 1 },
+  })),
+  acknowledgeComposer: (scope, revision, draft, startedSessionId) => set(state => {
+    const currentScope = composerDraftKey(state);
+    const currentDraft = currentScope === scope ? state.prompt : state.composerDrafts[scope] ?? '';
+    const unchanged = (state.composerDraftRevisions[scope] ?? 0) === revision && currentDraft === draft;
+    const composerDrafts = { ...state.composerDrafts, [scope]: unchanged ? '' : currentDraft };
+    if (scope.startsWith('new:') && startedSessionId && currentScope === scope) {
+      const remainder = unchanged ? '' : currentDraft;
+      composerDrafts[scope] = '';
+      composerDrafts[`chat:${startedSessionId}`] = remainder;
+      return { composerDrafts, activeSessionId: startedSessionId, prompt: remainder, pendingStart: false, showStartModal: false };
+    }
+    return { composerDrafts, ...(unchanged && currentScope === scope ? { prompt: '' } : {}), ...(scope.startsWith('new:') && startedSessionId ? {pendingStart:false} : {}) };
+  }),
   setCwd: (cwd) => set({ cwd }),
   setPendingStart: (pendingStart) => set({ pendingStart }),
   setGlobalError: (globalError) => set({ globalError }),
@@ -896,7 +929,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         // Auto-resume: if the session is idle/completed (not actively running),
         // reset its ephemeral status to "idle" so it appears ready for new messages
         // without the user needing to do any manual resume action.
-        if (session && session.status !== "running" && state.ipcSendEvent) {
+        if (session && session.status !== "running" && !hasLiveTurn(session.ephemeral) && state.ipcSendEvent) {
           set((s) => {
             const sess = s.sessions[id];
             if (!sess) return s;
@@ -1099,6 +1132,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
   },
 
   handleServerEvent: (event) => {
+    sendProgress.observe(event);
     const rootState = get();
 
     switch (event.type) {
@@ -1108,7 +1142,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           const existing = rootState.sessions[session.id] ?? createSession(session.id);
           nextSessions[session.id] = {
             ...existing,
-            status: session.status,
+            status: hasLiveTurn(existing.ephemeral) ? 'running' : session.status,
             // Preserve local title if server sends null/empty (happens on new sessions)
             title: session.title || existing.title,
             agentName: session.agentName || existing.agentName,
@@ -1212,13 +1246,19 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           // `nextBefore` is an opaque API cursor. Never substitute a normalized
           // UI message identity such as `<tool-call-id>::result`.
           const oldestMessageId = nextBefore ?? null;
+          // Cold startup history can finish after stream.user_prompt. Hydrate
+          // messages/cursors without erasing that newer accepted turn, its tools,
+          // approvals, draft or elapsed-time baseline.
+          const liveTurn = hasLiveTurn(existing.ephemeral);
+          const preserveProgress = liveTurn || existing.ephemeral.stopState || existing.ephemeral.errorMessage ||
+            (existing.ephemeral.verifyingCompletion && existing.status === 'running');
 
           return {
             sessions: {
               ...state.sessions,
               [sessionId]: {
                 ...existing,
-                status:(existing.ephemeral.stopState || (existing.ephemeral.verifyingCompletion && existing.status === 'running')) ? existing.status : existing.ephemeral.errorMessage?'error':status,
+                status:liveTurn ? 'running' : (existing.ephemeral.stopState || (existing.ephemeral.verifyingCompletion && existing.status === 'running')) ? existing.status : existing.ephemeral.errorMessage?'error':status,
                 messages: mergedMessages,
                 hydrated: true,
                 hasMoreHistory: hasMore,
@@ -1226,7 +1266,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
                 totalDisplayableCount,
                 oldestMessageId: oldestMessageId ?? null,
                 isLoadingHistory: false,
-                ephemeral: (existing.ephemeral.stopState || existing.ephemeral.errorMessage || (existing.ephemeral.verifyingCompletion && existing.status === 'running'))?existing.ephemeral:clearEphemeral(
+                ephemeral: preserveProgress ? existing.ephemeral : clearEphemeral(
                   existing.ephemeral ?? initialEphemeralState(),
                   status === "completed" ? "completed" : "idle"
                 ),
@@ -1363,7 +1403,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         // It is cleared back to "idle" when a new prompt is submitted (see handleSend).
 
         // Switch to this session if it's the one we were waiting for
-        if (rootState.pendingStart && !background && !existing.embedded) {
+        if (rootState.pendingStart && !background && !existing.embedded && !sendProgress.hasNewStart()) {
           if (status === "running") {
             // Consume the new-chat draft only once startup is confirmed.
             get().setPrompt("");

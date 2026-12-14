@@ -27,7 +27,8 @@ export function useIPC(onEvent: (event: ServerEvent) => void) {
 
   const sendEvent = useCallback((event: ClientEvent) => {
     if (!window.electron?.sendClientEvent) {
-      console.warn('[useIPC] sendClientEvent unavailable outside Electron', event);
+      if (event.type === 'session.start' || event.type === 'session.continue' || event.type === 'session.stopAndContinue')
+        throw new Error('Message transport is unavailable.');
       return;
     }
     window.electron.sendClientEvent(event);

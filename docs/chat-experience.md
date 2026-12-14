@@ -2,6 +2,40 @@
 
 The chat keeps the existing workspace theme/navigation, with one primary turn-progress card and compact, opt-in activity details. Activity details and Message content use borderless, content-width disclosure buttons with hover/focus affordances, rather than full-width boxed cards. `TurnProgress` uses accepted-input timestamps and existing SDK states; it does not invent percentages, completion estimates, startup milestones or connection health.
 
+## Immediate send acknowledgment
+
+The composer shows **Sending your message…** synchronously before native IPC
+admission. An optional `clientRequestId` follows start/continue/stop-and-continue
+through native preparation, queue admission and the actual user-prompt receipt.
+These are local transport/admission states, not claims that a model is thinking
+or executing a tool. Existing SDK turn progress remains authoritative afterward.
+
+Only exact admission consumes a matching composer revision and the submitted
+attachment IDs. A later receipt cannot clear newer typing, newly selected files,
+another conversation or an embedded composer's main-chat draft. Native admission
+prevents a second unacknowledged dispatch; explicitly queued intent remains
+supported. Account reset drops local trackers without replay. A slow receipt
+shows uncertainty after 30 seconds, never automatic failure or a blind resend.
+Explicit rejection retains input and permits a deliberate retry. Accepted work
+that is subsequently cancelled is distinguished from a pre-admission failure.
+
+No permissions, approval mode, runtime ownership, model selection or backend API
+changes are implied. Update/restart the paired desktop runtime to load the additive
+Electron receipt handling; renderer hot reload alone is not a native upgrade.
+
+Cold app-start hydration is not a terminal event. A history response can arrive
+after accepted input but before the first reasoning/tool/text update. Merge its
+messages and pagination without resetting a locally active turn to Ready or
+Completed, and do not demote it using late session-list metadata. Preserve the
+accepted-input elapsed baseline and current activity. Conversely, historical
+backend `running` metadata alone must not create a spinner. Real terminal/error
+and verified Stop events still settle the turn. This protects feedback during
+initialization; it does not claim to eliminate the SDK's cold-start latency.
+
+Repeatable checks: `test/send-progress.test.ts`,
+`test/send-progress-native.test.mjs` (after Electron compilation), and
+`node test/send-progress.browser.mjs` using the isolated real-composer fixture.
+
 ## Message boundaries
 
 - API assistant message IDs identify individual messages. OTIDs identify lineage/turns and must not concatenate distinct API messages.

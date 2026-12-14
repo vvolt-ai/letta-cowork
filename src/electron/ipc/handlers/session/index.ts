@@ -17,6 +17,7 @@ import {
 } from "./session-lifecycle.js";
 import { handleContinueSession } from "./session-resumption.js";
 import { debug } from "./utils.js";
+import { emitSendProgress } from './send-progress.js';
 
 import type { ClientEvent } from "../../../types.js";
 import type { CanUseToolResponse } from "@letta-ai/letta-agent-sdk";
@@ -47,18 +48,22 @@ export async function handleSessionEvent(event: ClientEvent): Promise<void> {
     }
 
     if (event.type === "session.start") {
+        emitSendProgress(event.payload, 'preparing');
         await handleStartSession(event.payload as Parameters<typeof handleStartSession>[0]);
         return;
     }
 
     if (event.type === "session.continue") {
+        emitSendProgress(event.payload, 'preparing');
         await handleContinueSession(event.payload as Parameters<typeof handleContinueSession>[0]);
         return;
     }
 
     if (event.type === "session.stopAndContinue") {
+        emitSendProgress(event.payload, 'preparing');
         const payload = event.payload as Parameters<typeof handleContinueSession>[0];
-        await handleStopSession(payload.sessionId);
+        try { await handleStopSession(payload.sessionId); }
+        catch (error) { emitSendProgress(payload, 'failed'); throw error; }
         await handleContinueSession(payload);
         return;
     }

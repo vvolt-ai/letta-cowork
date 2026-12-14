@@ -15,7 +15,8 @@ import { ModelSelector } from "./ModelSelector";
 import { PromptTextArea } from "./PromptTextArea";
 import { SlashCommandSuggestions } from "./SlashCommandSuggestions";
 import { buildTextWithLinks } from "./utils/formatPrompt";
-import { useAppStore, type AppState, type PermissionMode } from "../../../../store/useAppStore";
+import { composerDraftKey, useAppStore, type AppState, type PermissionMode } from "../../../../store/useAppStore";
+import { sendProgress, sendProgressLabel, useSendProgress } from '../../../../utils/send-progress';
 
 import type { ChatAttachment, ClientEvent, MessageContentItem } from "../../../../types";
 
@@ -81,7 +82,11 @@ export const PromptInput = memo(function PromptInput({
   const newConversationAgentId = useAppStore((state: AppState) => state.newConversationAgentId);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
   const [defaultAgentId, setDefaultAgentId] = useState<string | null>(null);
-  const [isUploading, setIsUploading] = useState(false);
+  const scope = useAppStore(state => overrideSessionId ? `chat:${overrideSessionId}` : composerDraftKey(state));
+  const progress = useSendProgress(scope);
+  const submittingRef = useRef(new Set<string>());
+  const [submittingScopes, setSubmittingScopes] = useState<Set<string>>(new Set());
+  const isUploading = submittingScopes.has(scope) || Boolean(progress && !['queued', 'failed'].includes(progress.phase));
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
   const [interimTranscript, setInterimTranscript] = useState("");
 
@@ -147,7 +152,7 @@ export const PromptInput = memo(function PromptInput({
     attachments, attachmentsRef, dragActive, isUploading: attachmentsUploading,
     removeAttachment, handleFileInputChange, handleDragEnter, handleDragOver, handleDragLeave,
     handleDrop, handlePaste, hasReadyAttachments, hasBlockingErrors, hasPendingUploads,
-    cleanupAllAttachments, clearAllAttachments, fileInputRef, triggerFilePicker,
+    fileInputRef, triggerFilePicker,
   } = useAttachments({ disabled, isRunning, onUploadError: setGlobalError });
 
   // Slash suggestions
@@ -181,7 +186,9 @@ export const PromptInput = memo(function PromptInput({
     (prompt.trim().length > 0 || hasReadyAttachments) && !(disabled && !isRunning);
 
   const buildCurrentSendOptions = useCallback(() => {
-    const trimmedPrompt = prompt.trim();
+    const state = useAppStore.getState();
+    const currentPrompt = composerDraftKey(state) === scope ? state.prompt : state.composerDrafts[scope] ?? '';
+    const trimmedPrompt = currentPrompt.trim();
     const currentAttachments = attachmentsRef.current;
     const pendingUploads = currentAttachments.some((a) => a.status === "pending" || a.status === "uploading");
     const blockingErrors = currentAttachments.some((a) => a.status === "error" && !a.uploaded);
@@ -198,7 +205,7 @@ export const PromptInput = memo(function PromptInput({
       previewUrl: a.previewUrl ?? (a.kind === "image" || (a.uploaded!.mimeType || a.file.type || "").startsWith("image/") ? a.uploaded!.url : undefined),
     }));
 
-    const textToSend = buildTextWithLinks(prompt, attachmentMetadata);
+    const textToSend = buildTextWithLinks(currentPrompt, attachmentMetadata);
     const messageContent: MessageContentItem[] = [];
     if (textToSend.trim()) messageContent.push({ type: "text", text: textToSend });
     for (const attachment of attachmentMetadata) {
@@ -208,50 +215,65 @@ export const PromptInput = memo(function PromptInput({
     }
 
     return { text: textToSend, content: messageContent, attachments: attachmentMetadata, currentAttachments };
-  }, [attachmentsRef, prompt, setGlobalError]);
+  }, [attachmentsRef, scope, setGlobalError]);
 
   const clearPreparedAttachments = useCallback((currentAttachments: typeof attachmentsRef.current) => {
-    cleanupAllAttachments(currentAttachments);
-    attachmentsRef.current = [];
-    clearAllAttachments();
-  }, [attachmentsRef, cleanupAllAttachments, clearAllAttachments]);
+    // Remove only accepted attachments. New picks made during IPC preparation
+    // are separate intent and must survive a late receipt.
+    const accepted = new Set(currentAttachments.map(attachment => attachment.id));
+    attachmentsRef.current = attachmentsRef.current.filter(attachment => !accepted.has(attachment.id));
+    for (const attachment of currentAttachments) removeAttachment(attachment.id);
+  }, [attachmentsRef, removeAttachment]);
 
   // Submit handler
   const handleSubmit = useCallback(async () => {
     if (disabled && !isRunning) return;
     if (isRunning) { handleStop(); return; }
+    if (submittingRef.current.has(scope) || sendProgress.locked(scope)) return;
     if (attachmentsUploading) return;
 
     const prepared = buildCurrentSendOptions();
     if (!prepared) return;
 
     setGlobalError(null);
-    setIsUploading(true);
-    if (!overrideSessionId) onSendMessage?.();
-
+    submittingRef.current.add(scope);
+    setSubmittingScopes(previous => new Set([...previous, scope]));
+    const revision = useAppStore.getState().composerDraftRevisions[scope] ?? 0;
     try {
+      if (!overrideSessionId) onSendMessage?.();
       const handledAsCommand = prepared.attachments.length === 0 ? await handleSlashCommand(prepared.text) : false;
       if (!handledAsCommand) await handleSend({ text: prepared.text, content: prepared.content, attachments: prepared.attachments });
 
       clearPreparedAttachments(prepared.currentAttachments);
-      setPrompt("");
+      if (handledAsCommand && (useAppStore.getState().composerDraftRevisions[scope] ?? 0) === revision)
+        useAppStore.getState().setComposerDraft(scope, '');
     } catch (error) {
-      if (!(error instanceof Error)) setGlobalError("Failed to send message.");
-    } finally { setIsUploading(false); }
-  }, [attachmentsUploading, buildCurrentSendOptions, clearPreparedAttachments, disabled, handleSend, handleSlashCommand, handleStop, isRunning, onSendMessage, overrideSessionId, setGlobalError, setPrompt]);
+      const state = useAppStore.getState();
+      if (composerDraftKey(state) === scope && !state.globalError)
+        setGlobalError('Could not prepare or send the message. Your draft was kept.');
+      void error;
+    } finally {
+      submittingRef.current.delete(scope);
+      setSubmittingScopes(previous => { const next = new Set(previous); next.delete(scope); return next; });
+    }
+  }, [attachmentsUploading, buildCurrentSendOptions, clearPreparedAttachments, disabled, handleSend, handleSlashCommand, handleStop, isRunning, onSendMessage, overrideSessionId, setGlobalError, scope]);
 
   const handleQueueClick = useCallback(async () => {
     const prepared = buildCurrentSendOptions();
     if (!prepared) return;
-    await handleQueueAfterResponse({ text: prepared.text, content: prepared.content, attachments: prepared.attachments });
-    clearPreparedAttachments(prepared.currentAttachments);
+    try {
+      await handleQueueAfterResponse({ text: prepared.text, content: prepared.content, attachments: prepared.attachments });
+      clearPreparedAttachments(prepared.currentAttachments);
+    } catch { /* The scoped send helper reports failure and preserves input. */ }
   }, [buildCurrentSendOptions, clearPreparedAttachments, handleQueueAfterResponse]);
 
   const handleStopAndResendClick = useCallback(async () => {
     const prepared = buildCurrentSendOptions();
     if (!prepared) return;
-    await handleStopAndResend({ text: prepared.text, content: prepared.content, attachments: prepared.attachments });
-    clearPreparedAttachments(prepared.currentAttachments);
+    try {
+      await handleStopAndResend({ text: prepared.text, content: prepared.content, attachments: prepared.attachments });
+      clearPreparedAttachments(prepared.currentAttachments);
+    } catch { /* The scoped send helper reports failure and preserves input. */ }
   }, [buildCurrentSendOptions, clearPreparedAttachments, handleStopAndResend]);
 
   // Apply slash suggestion
@@ -288,6 +310,12 @@ export const PromptInput = memo(function PromptInput({
       className={`${fullWidth ? "w-full min-w-0 bg-transparent p-0" : "sticky bottom-0 left-0 right-0 z-40 bg-[var(--color-bg-000)]/92 px-5 pb-5 pt-2 backdrop-blur-md lg:px-8"}`}
       onDragEnter={handleDragEnter} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
     >
+      {(progress || submittingScopes.has(scope)) && (
+        <p role="status" aria-live="polite" className="mx-auto mb-2 flex max-w-[920px] items-center gap-2 px-2 text-xs text-[var(--color-text-secondary)]">
+          {progress?.phase !== 'failed' && <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" />}
+          {progress ? sendProgressLabel(progress) : 'Preparing your message…'}
+        </p>
+      )}
       <div className={`${fullWidth ? "w-full min-w-0" : "mx-auto w-full max-w-[920px]"} rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/88 px-3 py-2 shadow-[var(--shadow-soft)] backdrop-blur-sm transition ${dragActive ? "border-[var(--color-accent)] bg-[var(--color-accent-light)]/60 ring-2 ring-[var(--color-accent)]/15" : ""}`}>
         <AttachmentPreview attachments={attachments} onRemove={removeAttachment} />
         <SlashCommandSuggestions suggestions={slashSuggestions} selectedIndex={selectedSlashIndex} onSelect={applySlashSuggestion} />
