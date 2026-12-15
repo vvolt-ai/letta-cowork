@@ -3,7 +3,19 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { dashboardUrl, DashboardRequestGate } from '../src/ui/features/dashboard/dashboard-state';
+import { PersonalDashboardPanel } from '../src/ui/features/dashboard/PersonalDashboardPanel';
 import MarkdownRenderer from '../src/ui/render/markdownRenderer';
+
+test('configuration-only dashboard has no execution controls', () => {
+  const html = renderToStaticMarkup(
+    <PersonalDashboardPanel identityScope='fixture:configuration-only' dashboardId={null} onAskAgent={() => { throw Error('must not execute'); }} />,
+  );
+  expect(html).toContain('Save settings');
+  expect(html).toContain('Configuration is stored only');
+  expect(html).not.toContain('Refresh now');
+  expect(html).not.toContain('Ask agent');
+  expect(html).not.toContain('Enable background refresh');
+});
 
 test('dashboard links accept only explicit safe HTTP(S) without credentials', () => {
   expect(dashboardUrl('https://example.test/record?id=one')).toBe(

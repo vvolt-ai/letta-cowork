@@ -98,7 +98,8 @@ Object.assign(window, {
   electron: {
     personalDashboardsCapabilities: async () => ({
       multiDashboard: true,
-      interactiveChat: true,
+      interactiveChat: false,
+      backgroundProcessing: false,
       schemaVersion: 1,
       structuredActions: false,
     }),

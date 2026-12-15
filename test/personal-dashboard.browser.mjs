@@ -96,7 +96,7 @@ try {
     ),
   );
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('radio', { name: 'New conversation every refresh', exact: true }).check();
+  await page.getByRole('radio', { name: 'No saved conversation', exact: true }).check();
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
   await page
     .getByRole('heading', { name: 'Workspace settings', exact: true })
@@ -117,7 +117,7 @@ try {
   await page.getByRole('button').filter({ hasText: 'Found Natalia' }).click();
   assert(
     await page
-      .getByRole('radio', { name: 'New conversation every refresh', exact: true })
+      .getByRole('radio', { name: 'No saved conversation', exact: true })
       .isChecked(),
     'Changing agent clears stale conversation selection',
   );
@@ -134,8 +134,10 @@ try {
     window.dashboardFixture.holdNext();
     window.dashboardFixture.poll();
   });
-  await page.getByRole('button', { name: 'Refresh now', exact: true }).click();
-  await page.getByText('Manual refresh outcome', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Reload saved content', exact: true }).click();
+  assert.equal(await page.getByRole('button', { name: 'Refresh now', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Ask agent', exact: true }).count(), 0);
+  assert.equal(await page.evaluate(() => window.dashboardFixture.refreshCalls()), 0);
   await page.evaluate(() => window.dashboardFixture.release());
   await page.getByRole('button', { name: 'Switch fixture owner', exact: true }).click();
   await page.getByRole('heading', { name: 'Private two', exact: true }).waitFor();

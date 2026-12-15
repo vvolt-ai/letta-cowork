@@ -8,7 +8,7 @@ Execution uses the native Agent SDK only. Start with [desktop SDK runtime](docs/
 
 Core capabilities:
 
-- private multi-dashboard Markdown workspaces with independent maintenance and contextual native agent conversations (updated backend required; no enablement flag); see [dashboard integration](docs/personal-dashboard.md)
+- private multi-dashboard saved Markdown workspaces and configuration; background processing is removed and agent execution will be planned separately; see [dashboard integration](docs/personal-dashboard.md)
 
 - chat with Letta agents in a desktop UI
 - manage/persist session metadata

@@ -78,7 +78,6 @@ export function PersonalDashboardPanel({
   onDraftChange,
   onDashboardChange,
   onSaved,
-  onAskAgent,
 }: {
   onClose?: () => void;
   identityScope: string;
@@ -106,7 +105,6 @@ export function PersonalDashboardPanel({
   const gate = useRef(new DashboardRequestGate());
   const alive = useRef(true);
   const busyRef = useRef(false);
-  const [clock, setClock] = useState(() => Date.now());
   const scrollContainer = useRef<HTMLDivElement>(null);
   const scrollTop = useRef(editorDraft?.scrollTop ?? 0);
 
@@ -160,16 +158,13 @@ export function PersonalDashboardPanel({
       if (alive.current) void load();
     });
     const poll = () => {
-      setClock(Date.now());
       if (document.visibilityState === 'visible') void load();
     };
-    const timer = window.setInterval(poll, 15_000);
     document.addEventListener('visibilitychange', poll);
     window.addEventListener('online', poll);
     return () => {
       alive.current = false;
       requests.invalidate();
-      clearInterval(timer);
       document.removeEventListener('visibilitychange', poll);
       window.removeEventListener('online', poll);
     };
@@ -282,11 +277,6 @@ export function PersonalDashboardPanel({
       ) : null,
     [markdown],
   );
-  const state = dashboard?.refreshState;
-  const active = state?.status === 'queued' || state?.status === 'running';
-  const stale =
-    dashboard?.updatedAt &&
-    clock - new Date(dashboard.updatedAt).getTime() > dashboard.refreshIntervalMinutes * 120_000;
   const changed =
     editing && !!dashboard && form.configurationToken !== dashboard.configurationToken;
 
@@ -298,39 +288,15 @@ export function PersonalDashboardPanel({
         onDraftChange?.({ form, editing, scrollTop: scrollTop.current });
       }}
       title={dashboard?.title ?? 'Your daily workspace'}
-      description='Priorities, results and next steps — maintained in the background.'
+      description='Saved dashboard content and configuration. Agent execution is not configured.'
       onClose={onClose}
       actions={
         <div className='flex gap-2'>
-          {onAskAgent && (
-            <button
-              className={button}
-              disabled={!dashboard || editing || busy}
-              onClick={onAskAgent}
-            >
-              Ask agent
-            </button>
-          )}
           <button className={button} onClick={openSettings} disabled={busy || loading || editing}>
             Settings
           </button>
-          <button
-            className={button}
-            disabled={!dashboard || busy || active || editing}
-            onClick={() => {
-              if (!dashboard) return;
-              void mutate(() =>
-                dashboardId
-                  ? window.electron.personalDashboardsRefresh(
-                      identityScope,
-                      dashboardId,
-                      dashboard.configurationToken,
-                    )
-                  : window.electron.personalDashboardRefresh(identityScope),
-              );
-            }}
-          >
-            {active ? 'Refreshing…' : 'Refresh now'}
+          <button className={button} disabled={busy || editing} onClick={() => void load()}>
+            Reload saved content
           </button>
         </div>
       }
@@ -350,9 +316,7 @@ export function PersonalDashboardPanel({
       {dashboard && (
         <div className='mb-5 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted'>
           <span>
-            {dashboard.enabled
-              ? `Automatic · every ${dashboard.refreshIntervalMinutes} minutes`
-              : 'Automatic refresh paused'}
+            Saved content only · background processing removed
           </span>
           <span>
             Saved:{' '}
@@ -360,16 +324,6 @@ export function PersonalDashboardPanel({
               ? new Date(dashboard.updatedAt).toLocaleString()
               : 'Not yet generated'}
           </span>
-          <span role='status'>{state?.status === 'idle' ? 'Ready' : state?.status}</span>
-        </div>
-      )}
-      {(stale || state?.status === 'partial' || state?.status === 'failed') && (
-        <div
-          role='status'
-          className='mb-4 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900'
-        >
-          {state?.error ??
-            'This workspace is stale. Last saved content is shown; check source timestamps before acting.'}
         </div>
       )}
       {editing && (
@@ -512,7 +466,7 @@ export function PersonalDashboardPanel({
                   checked={form.conversationId === null}
                   onChange={() => setForm({ ...form, conversationId: null })}
                 />{' '}
-                New conversation every refresh
+                No saved conversation
               </label>
               <label>
                 <input
@@ -548,14 +502,13 @@ export function PersonalDashboardPanel({
               </p>
             )}
             <p className='text-xs text-muted'>
-              To recover from a corrupted chat, choose “New conversation every refresh” and save.
+              Choose “No saved conversation” to clear this saved reference.
               Your dashboard and prompt are retained; old chats are not deleted. Only private,
-              nonarchived conversations are eligible. Reusing a chat puts dashboard data in its
-              history—avoid a chat that is being used for other work.
+              nonarchived conversations are eligible. This is a saved reference only; saving does not send dashboard data or execute a turn.
             </p>
           </fieldset>
           <label className='block text-xs text-ink-800'>
-            Maintenance prompt
+            Dashboard instructions (saved only)
             <textarea
               aria-label='Maintenance prompt'
               required
@@ -566,32 +519,9 @@ export function PersonalDashboardPanel({
               onChange={(event) => setForm({ ...form, maintenancePrompt: event.target.value })}
             />
           </label>
-          <div className='flex flex-wrap items-center gap-5'>
-            <label className='flex items-center gap-2 text-sm text-ink-800'>
-              <input
-                type='checkbox'
-                checked={form.enabled}
-                onChange={(event) => setForm({ ...form, enabled: event.target.checked })}
-              />
-              Enable background refresh
-            </label>
-            <label className='text-xs text-ink-800'>
-              Every{' '}
-              <select
-                className='ml-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2'
-                value={form.refreshIntervalMinutes}
-                onChange={(event) =>
-                  setForm({ ...form, refreshIntervalMinutes: Number(event.target.value) })
-                }
-              >
-                {[60, 120, 240, 720, 1440].map((minutes) => (
-                  <option key={minutes} value={minutes}>
-                    {minutes / 60} hour{minutes === 60 ? '' : 's'}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+          <p className='text-xs text-muted'>
+            Configuration is stored only. Saving does not run an agent, queue a job or regenerate content.
+          </p>
           <div className='flex gap-2'>
             <button
               type='submit'
@@ -629,16 +559,10 @@ export function PersonalDashboardPanel({
       ) : (
         <div className='rounded-2xl border border-dashed border-[var(--color-border)] px-5 py-16 text-center'>
           <h2 className='text-lg font-semibold text-ink-900'>
-            {active
-              ? 'Preparing your workspace'
-              : dashboard
-                ? 'Your first workspace is ready to generate'
-                : 'Make room for your daily work'}
+            Your saved dashboard
           </h2>
           <p className='mx-auto mt-2 max-w-lg text-sm text-muted'>
-            {active
-              ? 'Your maintaining agent is checking saved job results. No content is invented while it runs.'
-              : 'Choose an agent and connection, describe your priorities, then refresh. Maintenance reads your authorized saved job results; it does not run business jobs or check live mailbox/ERP sources.'}
+            Configure this dashboard and save its instructions. Content generation and agent job execution will be connected separately.
           </p>
           {!dashboard && !editing && (
             <button className={`${button} mt-5`} onClick={openSettings}>

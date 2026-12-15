@@ -46,7 +46,8 @@ const data: Record<string, PersonalDashboard> = Object.fromEntries(
 let hold = false,
   release: undefined | (() => void),
   conflict = false,
-  reads = 0;
+  reads = 0,
+  refreshCalls = 0;
 const targetQueries: Array<{ kind: string; search?: string; after?: string; agentId?: string }> =
   [];
 const clone = (value: PersonalDashboard) => structuredClone(value);
@@ -71,6 +72,7 @@ Object.assign(window, {
     },
     poll: () => document.dispatchEvent(new Event('visibilitychange')),
     reads: () => reads,
+    refreshCalls: () => refreshCalls,
     targetQueries: () => targetQueries,
     current: () => clone(data[owner]),
   },
@@ -98,6 +100,7 @@ Object.assign(window, {
       return clone(current);
     },
     personalDashboardRefresh: async (expected: string) => {
+      refreshCalls++;
       const current = scope(expected);
       current.markdown += '\n\nManual refresh outcome';
       return clone(current);

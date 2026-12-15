@@ -61,115 +61,12 @@ try {
     'unsaved contracts instructions',
   );
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await page.getByRole('button', { name: 'Ask agent', exact: true }).click();
-  await page
-    .getByRole('textbox', { name: 'Dashboard question', exact: true })
-    .fill('What is missing from this contract?');
-  await page.waitForFunction(() => !document.querySelector('button')?.disabled);
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await page.getByText('Fixture answer', { exact: true }).waitFor();
-  assert.equal(
-    await page.getByRole('textbox', { name: 'Dashboard question', exact: true }).inputValue(),
-    '',
-  );
-  let snapshot = await page.evaluate(() => window.collectionFixture.snapshot());
-  let sends = snapshot.calls.filter((call) => call.type === 'session.continue');
-  assert.equal(sends.length, 1);
-  assert.equal(sends[0].payload.permissionMode, 'standard');
-  assert.equal(
-    sends[0].payload.lettaConnectionId,
-    'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
-    'Dispatch pins the validated account, not a mutable default selector',
-  );
+  assert.equal(await page.getByRole('button', { name: 'Ask agent', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: 'Refresh now', exact: true }).count(), 0);
+  const snapshot = await page.evaluate(() => window.collectionFixture.snapshot());
+  assert.equal(snapshot.calls.filter(call => call.type === 'session.continue').length, 0);
   assert.equal(snapshot.active, 'conv-main');
   assert.equal(snapshot.prompt, 'main chat unsent draft');
-  const firstSession = sends[0].payload.sessionId;
-  assert.notEqual(firstSession, 'conv-maintenance');
-  await page
-    .getByRole('textbox', { name: 'Dashboard question', exact: true })
-    .fill('Follow-up question');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await page.waitForFunction(
-    () => document.querySelector('textarea[aria-label="Dashboard question"]')?.value === '',
-  );
-  snapshot = await page.evaluate(() => window.collectionFixture.snapshot());
-  sends = snapshot.calls.filter((call) => call.type === 'session.continue');
-  assert.equal(
-    sends[1].payload.sessionId,
-    firstSession,
-    'Follow-ups reuse this board conversation',
-  );
-  await page.evaluate(() => window.collectionFixture.requestPermission());
-  await page.getByRole('button', { name: 'Allow once', exact: true }).click();
-  snapshot = await page.evaluate(() => window.collectionFixture.snapshot());
-  assert(
-    snapshot.calls.some(
-      (call) =>
-        call.type === 'permission.response' &&
-        call.payload.sessionId === firstSession &&
-        call.payload.scope === 'once',
-    ),
-  );
-  await page.evaluate(() => window.collectionFixture.holdAck());
-  await page
-    .getByRole('textbox', { name: 'Dashboard question', exact: true })
-    .fill('Question awaiting native acknowledgment');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await page.getByRole('button', { name: 'Awaiting acknowledgment…', exact: true }).waitFor();
-  await page
-    .getByRole('textbox', { name: 'Dashboard question', exact: true })
-    .fill('Newer unsent draft');
-  await page.evaluate(() => window.collectionFixture.releaseAck());
-  await page.getByRole('button', { name: 'Send', exact: true }).waitFor();
-  assert.equal(
-    await page.getByRole('textbox', { name: 'Dashboard question', exact: true }).inputValue(),
-    'Newer unsent draft',
-  );
-  await page.evaluate(() => window.collectionFixture.failSend());
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await page.getByRole('alert').filter({ hasText: 'not acknowledged' }).waitFor();
-  assert.equal(
-    await page.getByRole('textbox', { name: 'Dashboard question', exact: true }).inputValue(),
-    'Newer unsent draft',
-  );
-  await page.evaluate(() => window.collectionFixture.stopWarning(true));
-  assert(
-    await page.getByRole('button', { name: 'Send', exact: true }).isEnabled(),
-    'Stop uncertainty must not lock new user intent',
-  );
-  await page.getByRole('button', { name: 'Retry Stop verification', exact: true }).waitFor();
-  await page.evaluate(() => window.collectionFixture.stopWarning(false));
-  page.once('dialog', (dialog) => dialog.accept());
-  await page.getByRole('button', { name: 'New conversation', exact: true }).click();
-  await page.waitForFunction(
-    () => window.collectionFixture.snapshot().rows[0].interactionConversationId === null,
-  );
-  await page
-    .getByRole('textbox', { name: 'Dashboard question', exact: true })
-    .fill('unsent contract question');
-  await page.getByRole('button', { name: 'Close chat', exact: true }).click();
-  await page.getByRole('button', { name: 'Logistics', exact: true }).click();
-  await page.getByRole('heading', { name: 'Logistics fixture summary', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Ask agent', exact: true }).click();
-  await page
-    .getByRole('textbox', { name: 'Dashboard question', exact: true })
-    .fill('Why is this shipment blocked?');
-  await page.getByRole('button', { name: 'Send', exact: true }).click();
-  await page.waitForFunction(
-    () => document.querySelector('textarea[aria-label="Dashboard question"]')?.value === '',
-  );
-  snapshot = await page.evaluate(() => window.collectionFixture.snapshot());
-  sends = snapshot.calls.filter((call) => call.type === 'session.continue');
-  assert.notEqual(sends.at(-1).payload.sessionId, firstSession, 'Each board has a separate chat');
-  await page.getByRole('button', { name: 'Close chat', exact: true }).click();
-  await page.getByRole('button', { name: 'Contracts · Default', exact: true }).click();
-  await page.getByRole('heading', { name: 'Contracts fixture summary', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Ask agent', exact: true }).click();
-  assert.equal(
-    await page.getByRole('textbox', { name: 'Dashboard question', exact: true }).inputValue(),
-    'unsent contract question',
-  );
-  await page.getByRole('button', { name: 'Close chat', exact: true }).click();
   await page.getByRole('button', { name: '+ New dashboard', exact: true }).click();
   await page.getByRole('button', { name: 'Invoices', exact: true }).click();
   await page.getByRole('textbox', { name: 'Title', exact: true }).fill('Accounts review');
@@ -177,16 +74,11 @@ try {
   await page.getByText('Fixture agent', { exact: true }).click();
   await page.getByRole('button', { name: 'Save settings', exact: true }).click();
   await page.getByRole('button', { name: 'Accounts review', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Ask agent', exact: true }).click();
-  await page
-    .getByRole('textbox', { name: 'Dashboard question', exact: true })
-    .fill('private invoice draft');
   await page.setViewportSize({ width: 390, height: 844 });
   assert(
     await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
     'No narrow-screen horizontal page overflow',
   );
-  await page.getByRole('button', { name: 'Close chat', exact: true }).click();
   await page.evaluate(() =>
     window.collectionFixture.holdRead('11111111-1111-4111-8111-111111111111'),
   );
@@ -208,7 +100,7 @@ try {
     'Summary and embedded-chat Markdown must not load tracking images',
   );
   console.log(
-    'Dashboard collection browser fixture passed: multiple boards/templates, independent settings/drafts, per-board persistent chat, scoped approvals, global draft isolation, safe rendering, owner switch and narrow layout.',
+    'Dashboard collection browser fixture passed: multiple stored boards/templates, independent settings/drafts, no execution controls or model dispatch, global draft isolation, safe rendering, owner switch and narrow layout.',
   );
 } finally {
   await browser?.close();

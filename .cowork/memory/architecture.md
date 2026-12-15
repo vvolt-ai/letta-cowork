@@ -1,5 +1,18 @@
 # letta-cowork architecture memory
 
+## Current dashboard scope — 2026-12-15
+
+Owner requested storage/configuration only. Keep table, rows, Markdown, saved
+instructions, references and history. Background scheduler hooks/claims/runtime,
+result ingestion/staged publication/partial merging and bundled procedure are
+removed; no replacement runner is added. Target metadata validation is separate.
+Saves never queue work. Legacy refresh/new dashboard sessions return 410. Native
+execution tools and desktop execution controls/polling are removed. Legacy
+enabled/status fields are inert metadata. Ordinary schedules are unchanged.
+This supersedes older maintenance/auth-bootstrap notes below. No live deletion,
+cancellation, commit, push or deployment is implied. Plan execution separately.
+
+
 **Last updated:** 2026-06-23
 **Sensitivity:** Level 2 internal. No secrets.
 
