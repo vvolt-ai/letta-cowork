@@ -1,5 +1,15 @@
 # letta-cowork architecture memory
 
+## Direct dashboard publication — 2026-12-15
+
+Owner requested backend CRUD and Markdown read/add/update tools through existing
+Vera discovery. Normal Cowork/scheduled callers generate with authorized sources,
+then publish complete Markdown with starting configurationVersion/contentRevision
+CAS. No dashboard runner is restored. Open/reload saved content to see the stored
+revision. Delete is nondefault archive, not data/history erasure. Backend rollout
+and catalog refresh precede any live availability claim. Existing desktop runtime
+and recovery edits remain separate. See docs/personal-dashboard.md.
+
 ## Current dashboard scope — 2026-12-15
 
 Owner requested storage/configuration only. Keep table, rows, Markdown, saved

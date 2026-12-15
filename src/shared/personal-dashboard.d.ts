@@ -1,6 +1,7 @@
 /** Serializable dashboard contract shared across the IPC boundary; types only. */
 export type DashboardKind = 'custom' | 'contracts' | 'logistics' | 'invoices' | 'email';
 export interface PersonalDashboard {
+  configurationVersion?: string;
   backgroundProcessing?: false;
   id: string;
   kind?: DashboardKind;
@@ -57,6 +58,7 @@ export interface DashboardSummary {
 }
 
 export interface DashboardCapabilities {
+  directMarkdownPublishing?: boolean;
   multiDashboard: boolean;
   interactiveChat: boolean;
   backgroundProcessing?: false;
