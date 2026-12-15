@@ -1,4 +1,4 @@
-import { getOwnedDesktopSdkSessions } from './sdk/session.js';
+import { getOwnedRuntimeSessions as getOwnedDesktopSdkSessions } from './runtime-session-ownership.js';
 import { getSession, removeSession } from './state.js';
 import type { RunnerLettaSession } from './types.js';
 

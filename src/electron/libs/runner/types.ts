@@ -32,11 +32,14 @@ export type RunnerLettaSession = {
   readonly agentId: string | null;
   readonly conversationId: string | null;
   readonly accountScopeKey?: string;
+  readonly connectionId?: string;
   readonly cancellationRequested?: boolean;
   getDisplayName?():Promise<string|undefined>;
   readonly planMode?: import('./plan-mode/mode-manager.js').PlanModeManager;
   close?(): void;
 };
+/** Provider-neutral lifecycle; the legacy name stays as a source-compatible alias. */
+export type RunnerAgentSession = RunnerLettaSession;
 
 /**
  * Options for running a Letta session.
@@ -48,11 +51,13 @@ export type RunnerOptions = {
   session: RunnerSession;
   resumeConversationId?: string;
   preferredAgentId?: string;
+  /** Persisted routing hint only; verified conversation ownership wins. */
+  agentScopeHint?: string;
   lettaConnectionId?: string;
   model?: string;
   permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict";
   onEvent: (event: ServerEvent) => void;
-  onSessionUpdate?: (updates: { lettaConversationId?: string }) => void;
+  onSessionUpdate?: (updates: { lettaConversationId?: string;agentId?:string;lettaConnectionId?:string }) => void;
 };
 
 /**

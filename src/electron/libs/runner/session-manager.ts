@@ -1,5 +1,6 @@
 import { createSdkSession, resumeSdkSession, type DesktopSdkSessionOptions } from './sdk/index.js';
 import { captureDesktopSdkScope } from './sdk/session.js';
+import { ProviderDispatchedSession } from './provider-session.js';
 import {
   DEFAULT_CWD,
   storeSession,
@@ -55,6 +56,7 @@ export function createOrResumeSession(
   if (options.resumeConversationId) {
     if (!isValidLettaId(options.resumeConversationId))
       throw Error('Invalid conversation identity; no agent/account fallback was attempted.');
+    if(scope.config.source==='vera')return new ProviderDispatchedSession({...settings,conversationId:options.resumeConversationId,agentId:options.preferredAgentId,agentScopeHint:options.agentScopeHint});
     return resumeSdkSession(options.resumeConversationId, {
       ...settings,
       agentId: options.preferredAgentId,
@@ -64,12 +66,16 @@ export function createOrResumeSession(
     options.preferredAgentId?.trim() ||
     agentsByAccount.get(scope.key) ||
     process.env.LETTA_AGENT_ID?.trim();
+  if(scope.config.source==='vera'){
+    if(!agentId)throw Error('Choose a registered agent before starting a conversation.');
+    return new ProviderDispatchedSession({...settings,agentId});
+  }
   return createSdkSession(agentId, settings);
 }
 export async function initializeSession(
   session: RunnerLettaSession,
   _resumeConversationId: string | undefined,
-  onSessionUpdate?: (updates: { lettaConversationId?: string }) => void,
+  onSessionUpdate?: (updates: { lettaConversationId?: string;agentId?:string;lettaConnectionId?:string }) => void,
 ): Promise<{ sessionKey: string; currentSessionId: string }> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -84,7 +90,7 @@ export async function initializeSession(
     const key = result.conversationId;
     storeSession(key, session);
     if (session.accountScopeKey) agentsByAccount.set(session.accountScopeKey, result.agentId);
-    onSessionUpdate?.({ lettaConversationId: key });
+    onSessionUpdate?.({ lettaConversationId: key,agentId:result.agentId,...(session.connectionId?{lettaConnectionId:session.connectionId}:{}) });
     return { sessionKey: key, currentSessionId: key };
   } catch (error) {
     void session.abort().catch(() => undefined);

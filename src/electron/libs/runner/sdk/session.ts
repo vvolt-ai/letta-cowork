@@ -43,6 +43,7 @@ import {readWithDeadline,waitForRead} from '../../../services/letta-runtime/read
 import {desktopAppServers, type DesktopPoolRequest} from '../../../services/letta-runtime/desktop-app-server-pool.js';
 import {veraRuntimeActorIdentity} from '../../../services/letta-runtime/index.js';
 import {logRuntimeSecretEvent} from '../../../api/client/runtime-secret-cache.js';
+import {requireLettaRegistryTarget, type LettaRegistryTarget} from '../../../services/agents/provider-registry.js';
 
 export interface DesktopSdkScope {
   config: LettaRuntimeConfig;
@@ -70,6 +71,9 @@ export interface DesktopSdkSessionOptions {
   timing?:StartupTiming;
 }
 export interface DesktopSdkDependencies {
+  createPinnedClient?: typeof createLettaRuntimeClient;
+  /** Trusted main-process test/runtime port; never exposed through renderer IPC. */
+  admitTarget?:(agentId:string,scope:DesktopSdkScope,connectionId:string|undefined,signal:AbortSignal)=>Promise<LettaRegistryTarget>;
   createMemory?:typeof createScopedMemory;
   loadRuntimeEnv?:(agentId:string,signal:AbortSignal)=>Promise<Record<string,string>>;
   runtimeEnvTimeoutMs?:number;
@@ -239,6 +243,8 @@ export class DesktopSdkSession {
   private scheduler!: SdkToolScheduler;
   private _agentId: string | null;
   private _conversationId: string | null;
+  private registryRequestedConnection?: string;
+  private registryPinnedConnection?: string;
   constructor(
     options: DesktopSdkSessionOptions,
     private readonly dependencies: DesktopSdkDependencies = {},
@@ -286,7 +292,7 @@ export class DesktopSdkSession {
       else{
         // Construct the scoped capability only. No Git/API refresh on a chat
         // turn; explicit AgentMemory sync prepares this session's access.
-        this.memory=(this.dependencies.createMemory??createScopedMemory)({agentId:this._agentId!,baseURL:this.scope!.config.baseURL,apiKey:this.scope!.config.apiKey,fetch:this.scope!.config.fetch,connectionId:this.options.lettaConnectionId,disabled:this.options.memoryDisabled,getApiKey:this.scope!.config.source==='vera'?()=>getVeraCoworkApiClient().accessToken||undefined:undefined});
+        this.memory=(this.dependencies.createMemory??createScopedMemory)({agentId:this._agentId!,baseURL:this.scope!.config.baseURL,apiKey:this.scope!.config.apiKey,fetch:this.scope!.config.fetch,connectionId:(this.registryPinnedConnection ?? this.options.lettaConnectionId),disabled:this.options.memoryDisabled,getApiKey:this.scope!.config.source==='vera'?()=>getVeraCoworkApiClient().accessToken||undefined:undefined});
         this.memoryAccess={snapshot:()=>this.memory!.snapshot(),refresh:()=>this.memory!.sync(),push:request=>this.memory!.push(request),withRead:(name,read)=>this.memory!.withRead(name,read)};
       }
       this.timing.finish('memory_checkpoint','skipped');
@@ -302,7 +308,7 @@ export class DesktopSdkSession {
       const timeout=this.dependencies.runtimeEnvTimeoutMs??10000;
       if(!Number.isSafeInteger(timeout)||timeout<1||timeout>30000)throw Error('INVALID_SETUP_READ_DEADLINE');
       const signal=AbortSignal.any([this.ctrl.signal,AbortSignal.timeout(timeout)]);
-      const loaded=await abortableSetupRead(this.dependencies.loadRuntimeEnv?this.dependencies.loadRuntimeEnv(this._agentId!,signal):api!.getAgentSecretRuntimeEnv(this._agentId!,{signal,traceId:this.timing.traceId,connectionId:this.options.lettaConnectionId,onCacheOutcome:outcome=>this.timing.mark(`runtime_env_cache_${outcome}`)}),signal);
+      const loaded=await abortableSetupRead(this.dependencies.loadRuntimeEnv?this.dependencies.loadRuntimeEnv(this._agentId!,signal):api!.getAgentSecretRuntimeEnv(this._agentId!,{signal,traceId:this.timing.traceId,connectionId:(this.registryPinnedConnection ?? this.options.lettaConnectionId),onCacheOutcome:outcome=>this.timing.mark(`runtime_env_cache_${outcome}`)}),signal);
       this.checkOpen();if(currentActor()!==identity)throw Error('SDK_RUNTIME_ENV_ACTOR_CHANGED');
       this.runtimeEnv=Object.freeze({...loaded});
       logRuntimeSecretEvent('runtime_env_applied',{traceId:this.timing.traceId});
@@ -394,6 +400,32 @@ export class DesktopSdkSession {
       });
     return this.init;
   }
+  private async admitRegistryTarget(): Promise<void> {
+    this.checkOpen();
+    const scope = this.scope!;
+    if (scope.config.source !== 'vera') return; // Explicit local mode, never a fallback.
+    if (!this._agentId) throw Error('SDK_CANONICAL_AGENT_REQUIRED');
+    const connectionId = this.registryRequestedConnection ?? scope.config.defaultHeaders?.['x-letta-connection-id'] ?? this.options.lettaConnectionId ?? 'organization-default';
+    let target: LettaRegistryTarget;
+    if (this.dependencies.admitTarget) {
+      target = await waitForRead(this.dependencies.admitTarget(this._agentId, scope, connectionId, this.ctrl.signal), this.ctrl.signal);
+    } else {
+      const api = getVeraCoworkApiClient();
+      const identity = veraRuntimeActorIdentity(api);
+      target = await waitForRead(requireLettaRegistryTarget(api, { agentId: this._agentId, connectionId, expectedRuntimeBaseUrl: scope.config.baseURL, signal: this.ctrl.signal,
+        assertCurrent: () => { scope.assertCurrent(); if (getVeraCoworkApiClient() !== api || veraRuntimeActorIdentity(api) !== identity) throw Error('PROVIDER_REGISTRY_ACTOR_CHANGED'); } }), this.ctrl.signal);
+    }
+    this.checkOpen();
+    if (this.registryPinnedConnection && this.registryPinnedConnection !== target.connectionId) throw Error('SDK_ACCOUNT_SCOPE_CHANGED');
+    if (!this.registryPinnedConnection) {
+      this.registryRequestedConnection = connectionId;
+      this.registryPinnedConnection = target.connectionId;
+      // Preserve the conversation owner namespace, but pin every HTTP/native/tool
+      // credential lookup to the verified stored account, not a mutable default.
+      this.scope = { ...scope, config: { ...scope.config, defaultHeaders: { ...scope.config.defaultHeaders, 'x-letta-connection-id': target.connectionId } }, client: (this.dependencies.createPinnedClient ?? createLettaRuntimeClient)(target.connectionId) };
+      schedulers.set(this.scope, this.scheduler);
+    }
+  }
   private async initializeOnce(): Promise<SDKInitMessage> {
     this.checkOpen();
     this.scope = this.options.scope ?? captureDesktopSdkScope(this.options.lettaConnectionId);
@@ -404,6 +436,8 @@ export class DesktopSdkSession {
     // account; an explicitly supplied agent still must match that owner.
     if (!this._conversationId) this._agentId ??= process.env.LETTA_AGENT_ID?.trim() || null;
     if (!this._agentId && !this._conversationId) throw Error('SDK_AGENT_ID_REQUIRED');
+    const admittedAgentId = this._agentId;
+    if (this._agentId) await this.admitRegistryTarget();
     const client = this.scope.client;
     if (!this._conversationId) {
       const created = await this.timing.measure('conversation_create',()=>client.conversations.create({
@@ -418,6 +452,7 @@ export class DesktopSdkSession {
       throw Error('SDK_CONVERSATION_AGENT_MISMATCH');
     this._agentId = conversation.agent_id;
     if (!this._agentId) throw Error('SDK_CANONICAL_AGENT_REQUIRED');
+    if (this._agentId !== admittedAgentId) await this.admitRegistryTarget();
     this.model = this.options.model ?? conversation.model ?? '';
     this.checkOpen();
     this.ownerKey = this.scope.key + ':' + this._conversationId;
@@ -697,7 +732,7 @@ export class DesktopSdkSession {
           },
           workingDirectoryOwnerConversationId: this._conversationId!,
           lettaClient: this.scope!.client,
-          lettaConnectionId: getLettaConnectionScope(this.options.lettaConnectionId),
+          lettaConnectionId: getLettaConnectionScope(this.registryPinnedConnection ?? this.options.lettaConnectionId),
           runtimeEnv: this.runtimeEnv,
           // Preserve the incoming single-use exact human approval, not a model
           // field or an inherited parent decision. All other tools get none.
@@ -757,7 +792,7 @@ export class DesktopSdkSession {
           baseURL: this.scope!.config.baseURL,
           apiKey: this.scope!.config.apiKey,
           fetch: this.scope!.config.fetch,
-          connectionId: this.options.lettaConnectionId,
+          connectionId: (this.registryPinnedConnection ?? this.options.lettaConnectionId),
           expectedScopeId: this.memory.scopeId(),
           getApiKey:
             this.scope!.config.source === 'vera'
@@ -840,6 +875,8 @@ export class DesktopSdkSession {
     });
     try {
       await this.initialize();
+      this.checkOpen();
+      await this.admitRegistryTarget();
       this.checkOpen();
       const memoryNotice =
         this.nativeMemoryNotice ?? this.memory?.notice() ??

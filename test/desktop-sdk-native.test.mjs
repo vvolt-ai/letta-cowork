@@ -12,6 +12,7 @@ import {
   desktopNativeEnvironment,
 } from '../dist-electron/services/letta-runtime/native-host.js';
 import { registerClientTool } from '../dist-electron/services/client-tools/index.js';
+import { requireLettaRegistryTarget } from '../dist-electron/services/agents/provider-registry.js';
 const A = 'agent-11111111-1111-1111-1111-111111111111',
   C = 'conv-22222222-2222-2222-2222-222222222222',
   R = 'run-33333333-3333-3333-3333-333333333333';
@@ -41,7 +42,7 @@ const conversation = {
 function sse(res, body) {
   res.write('data: ' + JSON.stringify(body) + '\n\n');
 }
-async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0) {
+async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, registryProvider = 'letta') {
   const requests = [],
     paths = [];
   let calls = 0;
@@ -50,7 +51,11 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0) {
     let text = '';
     for await (const data of req) text += data;
     const body = text ? JSON.parse(text) : {};
-    const path = new URL(req.url, 'http://fixture').pathname;
+    const path = new URL(req.url, 'http://fixture').pathname.replace(/^\/letta\/runtime/, '');
+    if (path === '/agent-registry/execution-target') {
+      res.setHeader('Content-Type','application/json');
+      return res.end(JSON.stringify({ agentId: body.agentId, executionProvider: registryProvider, connectionId: '11111111-1111-4111-8111-111111111111', requestedConnectionId: body.connectionId, configurationRevision: 1 }));
+    }
     if (req.method === 'POST' && path.endsWith('/messages')) {
       requests.push(body);
       calls++;
@@ -105,11 +110,11 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0) {
   };
 }
 async function run(useTool, options = {}) {
-  const api = await fixture(useTool, options.stopReason, options.delayMs),
+  const api = await fixture(useTool, options.stopReason, options.delayMs, options.rejectRegistry ? 'openai' : 'letta'),
     root = await fs.mkdtemp(join(tmpdir(), 'cowork-native-test-'));
   let executions = 0,
     approvals = 0,
-    scopeChecks = 0;
+    scopeChecks = 0, registryAdmissions = 0, createdConversations = 0;
   const dispose = registerClientTool({
     name: 'DesktopSdkFixture',
     description: 'Isolated test fixture',
@@ -129,12 +134,12 @@ async function run(useTool, options = {}) {
   });
   const scope = {
     key: 'native-fixture:' + api.url,
-    config: { source: 'local', apiKey: 'fixture-only-key', baseURL: api.url },
+    config: { source: options.registry ? 'vera' : 'local', apiKey: 'fixture-only-key', baseURL: api.url + (options.registry ? '/letta/runtime' : '') },
     assertCurrent: () => {
       scopeChecks++;
     },
     client: {
-      conversations: { retrieve: async () => conversation, update: async () => conversation },
+      conversations: { create: async () => { if(options.registry) assert(registryAdmissions > 0); createdConversations++; return conversation; }, retrieve: async () => conversation, update: async () => conversation },
       runs: {
         retrieve: async () => ({ id: R, status: 'completed', agent_id: A, conversation_id: C }),
       },
@@ -143,7 +148,7 @@ async function run(useTool, options = {}) {
   const session = new DesktopSdkSession(
     {
       agentId: A,
-      conversationId: C,
+      conversationId: options.newConversation ? undefined : C,
       cwd: root,
       scope,
       memoryDisabled: true,
@@ -163,6 +168,14 @@ async function run(useTool, options = {}) {
       },
     },
     {
+      ...(options.registry ? { admitTarget: async (agentId, capturedScope, connectionId, signal) => {
+        assert.equal(agentId, A); assert.equal(capturedScope.key, scope.key); assert.equal(api.requests.length, 0, 'Registry admission must precede model submission');
+        registryAdmissions++;
+        return await requireLettaRegistryTarget({ apiBaseUrl: api.url, request: async (path, init) => {
+          const response = await fetch(api.url + path, { method: init.method, body: JSON.stringify(init.body), signal: init.signal, headers: {'Content-Type':'application/json'} });
+          if (!response.ok) throw Error('REGISTRY_FIXTURE_FAILED'); return response.json();
+        } }, { agentId, connectionId, expectedRuntimeBaseUrl: scope.config.baseURL, assertCurrent: scope.assertCurrent, signal });
+      }, createPinnedClient: (connectionId) => { assert.equal(connectionId, '11111111-1111-4111-8111-111111111111'); return scope.client; } } : {}),
       launch: (opts) =>
         startDesktopAppServer({
           ...opts,
@@ -189,6 +202,10 @@ async function run(useTool, options = {}) {
   );
   try {
     if (options.plan) session.planMode.setMode('plan');
+    if (options.rejectRegistry) {
+      await assert.rejects(session.send('Do not submit'), /NO_LETTA_FALLBACK/);
+      assert.equal(api.requests.length, 0); assert.equal(createdConversations, 0); return;
+    }
     await session.send(
       options.image
         ? [
@@ -219,6 +236,7 @@ async function run(useTool, options = {}) {
     assert.ok(scopeChecks > 3);
     if (options.stopReason) assert.ok(api.requests.length >= 1 && api.requests.length <= 4);
     else assert.equal(api.requests.length, useTool ? 2 : 1);
+    if (options.registry) { assert(registryAdmissions >= 2); assert.equal(session.agentId, A); assert.equal(session.conversationId, C); assert.equal(createdConversations, options.newConversation ? 1 : 0); }
     if (useTool)
       assert.ok(
         events.some(
@@ -252,6 +270,9 @@ test(
   { timeout: 60000 },
   () => run(false, { delayMs: 12000 }),
 );
+test('Vera registry target gates actual native SDK conversation creation and model submission', {timeout:60000}, () => run(false,{registry:true,newConversation:true}));
+test('Vera registry preserves existing conversation and approval/tool continuation through the native SDK', {timeout:60000}, () => run(true,{registry:true}));
+test('registry provider rejection prevents any Letta conversation/model submission', {timeout:30000}, () => run(false,{registry:true,rejectRegistry:true,newConversation:true}));
 test('native SDK preserves human-corrected approval input', { timeout: 60000 }, () =>
   run(true, { updatedInput: true }),
 );

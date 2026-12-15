@@ -131,10 +131,10 @@ export async function handleStartSession(
                     );
                     updateSession(conversationId, { status: "running", title: sessionTitle });
 
-                    const resolvedAgentId = agentId || process.env.LETTA_AGENT_ID || "";
+                    const resolvedAgentId = updates.agentId || agentId || process.env.LETTA_AGENT_ID || "";
                     addStoredSession({
                         id: conversationId, agentId: resolvedAgentId, agentName: undefined,
-                        lettaConnectionId,
+                        lettaConnectionId: updates.lettaConnectionId ?? lettaConnectionId,
                         model: model?.trim() || undefined,
                         title: sessionTitle, createdAt: Date.now(), updatedAt: Date.now(),
                         isEmailSession: isEmailSession ?? false,

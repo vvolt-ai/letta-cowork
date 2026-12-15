@@ -2,7 +2,8 @@ import type { Letta } from "@letta-ai/letta-client";
 import { loadConversationPages } from "./conversation-pages.js";
 import { loadFavoriteAgents } from './favorite-agents.js';
 import { getVeraCoworkApiClient } from "../../api/index.js";
-import { createLettaRuntimeClient, getLettaRuntimeConfig } from "../letta-runtime/index.js";
+import { createLettaRuntimeClient, getLettaRuntimeConfig, veraRuntimeActorIdentity } from "../letta-runtime/index.js";
+import { discoverRegisteredLettaAgents, requireLettaRegistryTarget } from './provider-registry.js';
 
 export interface LettaConnection {
   id: string;
@@ -14,6 +15,7 @@ export interface LettaConnection {
 }
 
 export interface LettaAgent {
+  executionProvider?: 'letta';
   id: string;
   name: string;
   description?: string | null;
@@ -91,6 +93,7 @@ function mapLettaAgent(agent: any): LettaAgent | null {
   const availableModels = Array.isArray(agent.available_models) ? agent.available_models : undefined;
   return {
     id,
+    executionProvider: 'letta',
     name: agent.name || agent.display_name || id,
     description: agent.description ?? null,
     createdAt: agent.created_at ?? null,
@@ -222,6 +225,13 @@ export async function listLettaConnections(): Promise<LettaConnection[]> {
 
 export async function listLettaAgents(queryText = "", connectionId?: string, favoritesOnly = false): Promise<LettaAgent[]> {
   if (typeof favoritesOnly !== 'boolean') throw Error('Invalid favourites filter.');
+  const config = getLettaApiConfig(connectionId);
+  if (config.source === 'vera') {
+    const api = getVeraCoworkApiClient(), actor = veraRuntimeActorIdentity(api);
+    const assertCurrent = () => { if (getVeraCoworkApiClient() !== api || veraRuntimeActorIdentity(api) !== actor) throw Error('PROVIDER_REGISTRY_ACTOR_CHANGED'); };
+    const rows = await discoverRegisteredLettaAgents(api, { query: queryText.trim(), connectionId, favoritesOnly, assertCurrent });
+    return rows.map(mapLettaAgent).filter((agent): agent is LettaAgent => agent !== null);
+  }
   if (favoritesOnly) {
     try {
       const rows = await loadFavoriteAgents(createLettaClient(connectionId), queryText);
@@ -259,6 +269,12 @@ export async function listLettaAgents(queryText = "", connectionId?: string, fav
 }
 
 export async function getLettaAgent(agentId: string, connectionId?: string): Promise<LettaAgent | null> {
+  const config = getLettaApiConfig(connectionId);
+  if (config.source === 'vera') {
+    const api = getVeraCoworkApiClient(), actor = veraRuntimeActorIdentity(api);
+    await requireLettaRegistryTarget(api, { agentId, connectionId, expectedRuntimeBaseUrl: config.baseURL,
+      assertCurrent: () => { if (getVeraCoworkApiClient() !== api || veraRuntimeActorIdentity(api) !== actor) throw Error('PROVIDER_REGISTRY_ACTOR_CHANGED'); } });
+  }
   console.log("[lettaAgents] getLettaAgent called with agentId:", agentId);
   const client = createLettaClient(connectionId);
   
@@ -330,6 +346,12 @@ export async function listLettaModels(connectionId?: string): Promise<LettaModel
 }
 
 export async function listLettaConversations(agentId: string, connectionId?: string): Promise<LettaConversation[]> {
+  const config = getLettaApiConfig(connectionId);
+  if (config.source === 'vera') {
+    const api = getVeraCoworkApiClient(), actor = veraRuntimeActorIdentity(api);
+    await requireLettaRegistryTarget(api, { agentId, connectionId, expectedRuntimeBaseUrl: config.baseURL,
+      assertCurrent: () => { if (getVeraCoworkApiClient() !== api || veraRuntimeActorIdentity(api) !== actor) throw Error('PROVIDER_REGISTRY_ACTOR_CHANGED'); } });
+  }
   const client = createLettaClient(connectionId);
 
   try {
