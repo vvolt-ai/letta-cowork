@@ -185,6 +185,9 @@ interface Window {
 
     // Cowork Settings
     getCoworkSettings: () => Promise<any>;
+    getCodexWorker: () => Promise<import('../shared/codex-worker.js').CodexWorkerConfiguration>;
+    saveCodexWorker: (scope: string, settings: import('../shared/codex-worker.js').CodexWorkerSettings) => Promise<import('../shared/codex-worker.js').CodexWorkerConfiguration>;
+    probeCodexWorker: (scope: string, settings: import('../shared/codex-worker.js').CodexWorkerSettings) => Promise<import('../shared/codex-worker.js').CodexWorkerDiagnostic>;
     updateCoworkSettings: (updates: any) => Promise<any>;
     resetCoworkSettings: () => Promise<any>;
     getAutoSyncUnreadConfig: () => Promise<any>;

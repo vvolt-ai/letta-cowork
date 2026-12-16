@@ -156,6 +156,11 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.invoke("delete-skill", folder),
 
   // Cowork settings
+  getCodexWorker: () => electron.ipcRenderer.invoke('codex-worker:get'),
+  saveCodexWorker: (scope: string, settings: import('../shared/codex-worker.js').CodexWorkerSettings) =>
+    electron.ipcRenderer.invoke('codex-worker:save', scope, settings),
+  probeCodexWorker: (scope: string, settings: import('../shared/codex-worker.js').CodexWorkerSettings) =>
+    electron.ipcRenderer.invoke('codex-worker:probe', scope, settings),
   getCoworkSettings: () =>
     electron.ipcRenderer.invoke("get-cowork-settings"),
   updateCoworkSettings: (updates: any) =>

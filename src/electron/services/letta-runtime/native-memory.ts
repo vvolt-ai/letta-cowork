@@ -5,20 +5,19 @@ import { abortableSetupRead } from '../../libs/runner/sdk/startup-timing.js';
 import type { AgentMemorySnapshot, SessionMemoryAccess, MemoryRevisionEvidence } from '../memfs/scoped-memory.js';
 // Exact 0.34.101 runtime payload. Upstream Node/Bun installs change only the
 // separate dist/letta.js wrapper. No prologue normalization or hash bypass.
-const STOCK = new Set([
-  '1b4aa1d82b018fea77580521106d4ae6f272a0553e0a879809564b5784bf5c2a',
+const PREPARED = new Set([
+  // Exact pinned payload with MemFS preservation AND the scoped Codex hook.
+  '983e71acd20d636a8b5db1c46b22b875f14688c59597f7cd7a6e1eb60a4458e5',
 ]);
 const START = '/* COWORK_MEMFS_PRESERVE_V1_START */';
 const END = '/* COWORK_MEMFS_PRESERVE_V1_END */';
-const NEEDLE = 'await removeRefusedCheckout(agentId, err);';
 const VALUE = 'if (process.env.VERA_MANAGED_MEMFS_PRESERVE !== "1") await removeRefusedCheckout(agentId, err);';
 /** Verify the prepared, pinned local CLI, never patch dependencies on a user turn. */
 export async function assertNativeMemoryPrepared(cli: string): Promise<void> {
   const source = await fs.readFile(cli,'utf8'), version = JSON.parse(await fs.readFile(join(dirname(cli),'package.json'),'utf8')).version;
   const start=source.indexOf(START), end=source.indexOf(END);
   if(version!=='0.34.101'||start<0||end<start||source.indexOf(START,start+START.length)>=0||source.indexOf(END,end+END.length)>=0||source.slice(start+START.length,end)!=='\n'+VALUE+'\n')throw Error('SDK_MEMFS_PRESERVATION_NOT_PREPARED');
-  const original=source.slice(0,start)+NEEDLE+source.slice(end+END.length);
-  if(!STOCK.has(createHash('sha256').update(original).digest('hex')))throw Error('SDK_MEMFS_BUNDLE_FINGERPRINT_MISMATCH');
+  if(!PREPARED.has(createHash('sha256').update(source).digest('hex')))throw Error('SDK_MEMFS_BUNDLE_FINGERPRINT_MISMATCH');
 }
 export async function verifyNativeMemoryDirectory(expected: string, reported: string | null, enabled: boolean | undefined): Promise<string> {
   if(enabled!==true||!reported||resolve(expected)!==resolve(reported))throw Error('SDK_MEMFS_NOT_LOADED');

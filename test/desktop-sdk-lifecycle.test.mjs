@@ -176,6 +176,12 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
           return;
         }
         startActive();
+        if (options.workerHandoff) {
+          reply({ type: 'stream_delta', runtime, delta: { message_type: 'tool_call_message', run_id: R,
+            tool_calls: [{ id: 'call-worker-fixture', function: { name: 'functions.Handoff', arguments: '{"harness":"codex"}' } }] } });
+          reply({ type: 'stream_delta', runtime, delta: { message_type: 'tool_return_message', run_id: R,
+            tool_returns: [{ tool_call_id: 'call-worker-fixture', tool_return: 'Synthetic worker receipt; no worker launched.', status: 'success' }] } });
+        }
         if (options.sdkEndBeforeNative) {
           reply({type:'stream_delta',runtime,delta:{message_type:'assistant_message',run_id:R,content:'Fixture early answer'}});
           reply({type:'stream_delta',runtime,delta:{message_type:'loop_error',run_id:R,is_terminal:true,stop_reason:'llm_api_error',message:'Fixture terminal error before native correlation'}});
@@ -238,6 +244,7 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
     launch: async () => ({
       url: 'ws://127.0.0.1:' + server.address().port,
       authToken: 'fixture-only-token',
+      observeWorkerCall: options.observeWorkerCall,
       close: async () => { bindingCloses++; },
     }),
   };
@@ -275,6 +282,20 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
     },
   };
 }
+test('actual SDK Handoff tool-call stream admits worker observation under the owned client input', async () => {
+  const observed = [];
+  const f = await fixture(false, false, 'end_turn', { workerHandoff: true,
+    observeWorkerCall: (tool, run) => observed.push({ tool, run }) });
+  const session = f.make();
+  try {
+    await session.send('Synthetic worker progress correlation only; no model or worker execution.');
+    await collect(session);
+    assert.equal(observed.length, 1);
+    assert.equal(observed[0].tool, 'call-worker-fixture');
+    const sent = f.frames.find(frame => frame.type === 'input');
+    assert.equal(observed[0].run, sent.payload.messages[0].client_message_id);
+  } finally { session.close(); await f.close(); }
+});
 test('actual SDK input keeps the original user text and compact scoped memory without sync or repository dumps',async()=>{
  const f=await fixture();let syncs=0;const snapshot={agentId:A,state:'cached',sharedDiscovery:'verified',memoryDir:'/private-fixture/primary',sampledAt:'2026-11-28T00:00:00Z',repositories:[{name:'private-fixture-repo',path:'/private-fixture/repo',state:'cached',isPrimary:true,readOnly:false,revision:'a'.repeat(40)}]};
  const memory={notice:()=>formatMemoryNotice(snapshot),snapshot:async()=>snapshot,sync:async()=>{syncs++;throw Error('No automatic sync permitted');},withRead:async()=>{throw Error('No reads needed');}};

@@ -38,9 +38,10 @@ const protectedNames = new Set([
   'HTTPS_PROXY',
   'ALL_PROXY',
   'NO_PROXY',
+  'VOLTA_HOME',
 ]);
 const protectedPrefix =
-  /^(?:LETTA_|VERA_|NODE_|ELECTRON_|XDG_|GIT_|LD_|DYLD_|BASH_FUNC_|COWORK_RUNTIME_)/;
+  /^(?:LETTA_|VERA_|CODEX_|NODE_|ELECTRON_|XDG_|GIT_|LD_|DYLD_|BASH_FUNC_|COWORK_RUNTIME_)/;
 const boundaryKey = randomBytes(32);
 
 /** Immutable application-only snapshot. Never mutate ambient process.env. */

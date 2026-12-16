@@ -1,6 +1,8 @@
 import { memo, useEffect, useMemo, useState } from "react";
 
 import { ChatTimeline } from "./ChatTimeline";
+import { WorkerActivityPanel } from './WorkerActivityPanel';
+import { visibleWorkerActivities } from '../worker-activity';
 import { ConversationHeader } from "./ConversationHeader";
 import { PlanModePanel } from "./PlanModePanel";
 import { PromptInput } from "./PromptInput";
@@ -292,6 +294,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
                 verifyingCompletion={activeSession?.ephemeral.verifyingCompletion}
                 stopState={activeSession?.ephemeral.stopState}
               />
+              <WorkerActivityPanel workers={activeSession ? visibleWorkerActivities(activeSession.workerActivities ?? [], activeSession) : []} />
           {recoveryMessage && showRecoveryNotice && agentStatus !== "error" ? (
                 <div className="mt-3 flex items-start gap-3 rounded-2xl border border-amber-300/70 bg-amber-50/80 px-4 py-3 text-sm text-amber-900">
                   <svg className="mt-0.5 h-4 w-4 shrink-0 animate-spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">

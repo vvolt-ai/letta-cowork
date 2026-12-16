@@ -44,6 +44,7 @@ export function createOrResumeSession(
   const scope = captureDesktopSdkScope(options.lettaConnectionId);
   const settings = {
     timing:options.timing,
+    onWorkerActivity: options.onWorkerActivity,
     ...createSessionOptions(
       options.session,
       options.model,

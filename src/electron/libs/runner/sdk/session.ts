@@ -44,6 +44,16 @@ import {desktopAppServers, type DesktopPoolRequest} from '../../../services/lett
 import {veraRuntimeActorIdentity} from '../../../services/letta-runtime/index.js';
 import {logRuntimeSecretEvent} from '../../../api/client/runtime-secret-cache.js';
 import {requireLettaRegistryTarget, type LettaRegistryTarget} from '../../../services/agents/provider-registry.js';
+async function actorCodexWorker(expectedActor: string) {
+  // Standalone SDK/test runtimes have no Electron settings store. Fail closed.
+  try {
+    if (actor() !== expectedActor) return undefined;
+    const settings = await import('../../../services/letta-runtime/codex-configuration.js');
+    if (actor() !== expectedActor) return undefined;
+    return settings.currentCodexWorker();
+  }
+  catch { return undefined; }
+}
 
 export interface DesktopSdkScope {
   config: LettaRuntimeConfig;
@@ -52,6 +62,7 @@ export interface DesktopSdkScope {
   assertCurrent(): void;
 }
 export interface DesktopSdkSessionOptions {
+  onWorkerActivity?: (event: import('../../../../shared/worker-activity.js').OwnedWorkerActivity) => void;
   agentId?: string;
   conversationId?: string;
   cwd?: string;
@@ -443,6 +454,7 @@ export class DesktopSdkSession {
     }
   }
   private async initializeOnce(): Promise<SDKInitMessage> {
+    const codexOwner = actor();
     this.checkOpen();
     this.scope = this.options.scope ?? captureDesktopSdkScope(this.options.lettaConnectionId);
     this.scheduler = schedulers.get(this.scope) ?? new SdkToolScheduler();
@@ -510,6 +522,7 @@ export class DesktopSdkSession {
       this.options.maxTurns,
       stage => this.timing.markOnce(stage),
     );
+    const codexWorker = await actorCodexWorker(codexOwner);
     this.binding = await this.timing.measure('native_launch',()=>(this.dependencies.launch ?? this.dependencies.acquire ?? (request => desktopAppServers.acquire(request)))({
       scopeKey: this.scope!.key,
       controls: this.controls!,
@@ -519,6 +532,11 @@ export class DesktopSdkSession {
       memoryEnabled: this.options.memoryDisabled !== true,
       provider: this.scope!.config,
       runtimeEnv: this.runtimeEnv,
+      codexWorker,
+      workerConnectionId: this.registryPinnedConnection ?? this.options.lettaConnectionId,
+      onWorkerActivity: event => {
+        try { this.scope!.assertCurrent(); this.options.onWorkerActivity?.(event); } catch { /* No stale-account display. */ }
+      },
       assertCurrent: () => this.scope!.assertCurrent(),
       authorizeCancellation: (agentId, ids) => {
         this.scope!.assertCurrent();
@@ -999,6 +1017,9 @@ export class DesktopSdkSession {
       if (value.type === 'queue_update') this.controls!.observeQueue(value.queue);
       if (value.type === 'assistant' && value.content?.trim()) this.timing.markOnce('first_assistant_text');
       if (value.type === 'tool_call') { this.timing.markOnce('first_tool_call'); const alias=value.toolName;value.toolName=this.aliases.get(alias) ?? alias;try{if(value.toolName===DESKTOP_INVOKE){const operation=this.resolveTool(alias,(value as unknown as {toolInput?:unknown;input?:unknown}).toolInput??(value as unknown as {input?:unknown}).input);value.toolName=operation.name;if('toolInput' in value)(value as unknown as {toolInput:unknown}).toolInput=operation.args;else if('input' in value)(value as unknown as {input:unknown}).input=operation.args;}}catch{/* Invalid targets stay visible as rejected gateway calls. */} }
+      if (value.type === 'tool_call' && /(?:^|[.:])(?:Handoff|Task)$/.test(value.toolName) && typeof value.toolCallId === 'string'
+        && typeof value.runId === 'string' && this.controls!.ownedRuns.has(value.runId))
+        this.binding?.observeWorkerCall?.(value.toolCallId, this.controls!.messageId);
       for (const key of ['content','result','error','errorDetail','message'] as const) if (key in value && typeof (value as unknown as Record<string,unknown>)[key] === 'string') (value as unknown as Record<string,unknown>)[key]=this.safe((value as unknown as Record<string,string>)[key]);
       if (value.type === 'result') {
         this.controls!.validateSdkResult(value);

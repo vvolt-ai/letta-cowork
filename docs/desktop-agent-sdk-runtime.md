@@ -1,5 +1,10 @@
 # Desktop Agent SDK execution
 
+Local Codex delegation now has a disabled-by-default, account-scoped executable/
+profile setup. See [Codex worker setup](codex-worker.md) for Volta resolution,
+isolated-home authentication, activation and the upstream full-access warning.
+This is separate from the Letta model-provider login; no Codex token is imported.
+
 ## Previous-owner recovery action — 2026-12-15
 
 `SDK_PREVIOUS_TURN_ACTIVE_OR_UNVERIFIED` / `SDK_CONVERSATION_ACTIVE` reject a new

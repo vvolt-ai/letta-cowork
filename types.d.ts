@@ -381,6 +381,9 @@ interface Window {
         stopSlackBridge: () => Promise<SlackBridgeStatus>;
         downloadSkill: (handles: string | string[], skillName?: string, branch?: string) => Promise<{ success: boolean; skillDirs: string[] }>;
         getCoworkSettings: () => Promise<CoworkSettings>;
+        getCodexWorker: () => Promise<import('./src/shared/codex-worker.js').CodexWorkerConfiguration>;
+        saveCodexWorker: (scope: string, settings: import('./src/shared/codex-worker.js').CodexWorkerSettings) => Promise<import('./src/shared/codex-worker.js').CodexWorkerConfiguration>;
+        probeCodexWorker: (scope: string, settings: import('./src/shared/codex-worker.js').CodexWorkerSettings) => Promise<import('./src/shared/codex-worker.js').CodexWorkerDiagnostic>;
         updateCoworkSettings: (updates: Partial<CoworkSettings>) => Promise<CoworkSettings>;
         resetCoworkSettings: () => Promise<CoworkSettings>;
         getAutoSyncUnreadConfig: () => Promise<AutoSyncUnreadConfig>;

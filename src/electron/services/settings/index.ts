@@ -1,4 +1,5 @@
 import Store from 'electron-store';
+import type { CodexWorkerSettings } from '../../../shared/codex-worker.js';
 
 // Define the settings schema
 interface CoworkSettings {
@@ -103,6 +104,7 @@ function deobfuscate(value: string): string {
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface SettingsStoreSchema {
+  codexWorkers?: Record<string, CodexWorkerSettings>;
   coworkSettings: CoworkSettings;
   autoSyncUnreadConfig: AutoSyncUnreadConfig;
   remoteAccessSettings: RemoteAccessSettings;
@@ -296,6 +298,14 @@ const store = new Store<SettingsStoreSchema>({
 
 export function getCoworkSettings(): CoworkSettings {
   return store.get('coworkSettings', defaultSettings);
+}
+
+/** Account-scoped paths/preferences only; credentials stay in Codex's store. */
+export function getScopedCodexWorker(scope: string): CodexWorkerSettings | undefined {
+  return store.get('codexWorkers', {})[scope];
+}
+export function setScopedCodexWorker(scope: string, value: CodexWorkerSettings): void {
+  store.set('codexWorkers', { ...store.get('codexWorkers', {}), [scope]: value });
 }
 
 export function updateCoworkSettings(updates: Partial<CoworkSettings>): CoworkSettings {

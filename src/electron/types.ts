@@ -57,6 +57,7 @@ export type SessionInfo = {
 
 // Server -> Client events
 export type ServerEvent =
+  | { type: 'worker.activity'; payload: { sessionId: string; activity: import('../shared/worker-activity.js').OwnedWorkerActivity } }
   | { type: "stream.message"; payload: { sessionId: string; message: StreamMessage } }
   | { type: "stream.user_prompt"; payload: { clientRequestId?: string; sessionId: string; prompt: string; attachments?: ChatAttachment[]; content?: MessageContentItem[]; afterStop?:boolean } }
   | { type: "session.messageAdmission"; payload: {clientRequestId?:string;sessionId:string;requestId:string;state:'queued'|'dispatched'|'cancelled'} }

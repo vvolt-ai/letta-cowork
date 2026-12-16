@@ -39,6 +39,7 @@ import { useAuth } from "./hooks/useAuth";
 import { SessionNotifications } from "./features/system/components/SessionNotifications";
 import {AppUpdateNotice,AppUpdatesPanel} from './features/updates/DesktopUpdates';
 import { SettingsWorkspace, type SettingsSection } from "./features/settings/components/SettingsWorkspace";
+import { CodexWorkerPanel } from './features/settings/components/CodexWorkerPanel';
 
 import { IS_REMOTE_APP_ONLY } from './app-mode';
 import { RemoteOnlyApp } from './features/remote-only/RemoteOnlyApp';
@@ -744,6 +745,10 @@ function FullApp() {
           {settingsSection === 'app-updates' ? (
             <InnerPageLayout title="App updates" description="Check for approved Vera Cowork releases." onClose={() => setShowSettings(false)} contentWidthClassName="max-w-4xl">
               <AppUpdatesPanel key={`${user?.id??''}:${user?.organizationId??''}`} />
+            </InnerPageLayout>
+          ) : settingsSection === 'codex-worker' ? (
+            <InnerPageLayout title="Codex worker" description="Configure a local Codex executable and authorized profile without changing Cowork's home." onClose={() => setShowSettings(false)} contentWidthClassName="max-w-4xl">
+              <CodexWorkerPanel key={`${user?.id ?? ''}:${user?.organizationId ?? ''}`} />
             </InnerPageLayout>
           ) : settingsSection === "skills" ? (
             <SkillsPanel onClose={() => setShowSettings(false)} />

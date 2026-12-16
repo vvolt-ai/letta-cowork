@@ -1,4 +1,5 @@
 import { getAssistantDraft, setAssistantDraft, clearAssistantDraft } from './assistantDraftStore';
+import { reduceWorkerActivity } from '../features/chat/worker-activity';
 import { sameAssistantMessage, finalAssistantText } from '../utils/assistant-messages';
 import { toolDescription } from '../utils/tool-description';
 import { create } from 'zustand';
@@ -603,6 +604,7 @@ function withMessageTimestamp<T extends StreamMessage>(message: T, fallback: num
 }
 
 export type SessionView = {
+  workerActivities?: import('../../shared/worker-activity').WorkerActivityView[];
   id: string;
   title: string;
   /** Embedded views must not consume unrelated main-chat startup/navigation. */
@@ -1463,6 +1465,20 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         break;
       }
 
+      case 'worker.activity': {
+        const { sessionId, activity } = event.payload;
+        set(state => {
+          const existing = state.sessions[sessionId];
+          if (!existing || !activity || activity.conversationId !== sessionId ||
+            (existing.lettaConnectionId ?? '') !== (activity.lettaConnectionId ?? '') ||
+            (existing.agentId && existing.agentId !== activity.agentId)) return state;
+          const previous = existing.workerActivities ?? [];
+          const next = reduceWorkerActivity(previous, activity);
+          if (next === previous) return state;
+          return { sessions: { ...state.sessions, [sessionId]: { ...existing, workerActivities: next } } };
+        });
+        break;
+      }
       case "stream.message": {
         const { sessionId, message } = event.payload;
         if (message.type === "tool_call" || message.type === "tool_result") {

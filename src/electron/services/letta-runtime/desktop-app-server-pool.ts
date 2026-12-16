@@ -2,12 +2,17 @@ import { createHash } from 'node:crypto';
 
 import { startDesktopAppServer, type DesktopNativeOptions, type DesktopNativeBinding } from './native-host.js';
 import { snapshotNativeRuntimeEnv, nativeRuntimeEnvBoundary } from './native-runtime-env.js';
+import { snapshotCodexWorker } from './native-codex-worker.cjs';
+import { WorkerProgressRouter } from './worker-progress-router.js';
+import type { OwnedWorkerActivity } from '../../../shared/worker-activity.js';
 
 import type { DesktopNativeControls } from '../../libs/runner/sdk/native-controls.js';
 
 export interface DesktopPoolRequest extends DesktopNativeOptions {
   scopeKey: string;
   controls: DesktopNativeControls;
+  onWorkerActivity?: (event: OwnedWorkerActivity) => void;
+  workerConnectionId?: string;
 }
 interface RuntimeOwner { request: DesktopPoolRequest; released: boolean; }
 interface Host {
@@ -18,6 +23,7 @@ interface Host {
   owners: Map<string, RuntimeOwner>;
   fences: Set<string>;
   retired: boolean;
+  progress: WorkerProgressRouter;
 }
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function providerBase(value: string) {
@@ -35,7 +41,7 @@ function desktopActorBoundary(request: DesktopPoolRequest): string {
     request.agentId, request.memoryEnabled ? 'desktop-native-memfs-preserve-v1' : 'desktop-stateless-memfs-off-v1', '0.34.101']);
 }
 export function desktopPoolBoundary(request: DesktopPoolRequest): string {
-  return digest([desktopActorBoundary(request), nativeRuntimeEnvBoundary(request.runtimeEnv)]);
+  return digest([desktopActorBoundary(request), nativeRuntimeEnvBoundary(request.runtimeEnv), request.codexWorker ?? null]);
 }
 function runtimeKey(request: DesktopPoolRequest) {
   return digest([providerBase(request.provider.baseURL), request.agentId, request.conversationId]);
@@ -121,6 +127,7 @@ export class DesktopAppServerPool {
     if (previous) return previous;
     host.retired = true;
     const work = Promise.resolve().then(() => host.binding.close()).then(() => {
+      host.progress.close();
       if (this.hosts.get(host.key) === host) this.hosts.delete(host.key);
       this.terminating.delete(host.key);
     });
@@ -132,6 +139,7 @@ export class DesktopAppServerPool {
     if (this.closed || !this.admission) throw Error('SDK_POOL_CLOSED');
     request.signal.throwIfAborted(); request.assertCurrent();
     request = {...request, runtimeEnv: snapshotNativeRuntimeEnv(request.runtimeEnv)};
+    if (request.codexWorker) request = { ...request, codexWorker: snapshotCodexWorker(request.codexWorker) };
     const key = desktopPoolBoundary(request), runtime = runtimeKey(request);
     if (this.runtimeOwners.has(runtime)) throw Error('SDK_RUNTIME_ALREADY_OWNED');
     const owner: RuntimeOwner = {request, released: false};
@@ -160,10 +168,13 @@ export class DesktopAppServerPool {
           const controller = new AbortController();
           this.startupControllers.set(key, controller);
           const owners = new Map<string, RuntimeOwner>();
+          const progress = new WorkerProgressRouter();
           startup = Promise.resolve().then(() => this.launch({...request, signal: controller.signal,
+            onWorkerPacket: packet => progress.receive(packet),
+            onWorkerProgressClosed: () => progress.close(),
             authorizeRelayRequest: (method, path, bytes) => authorizeDesktopPoolRelay(owners.values(), method, path, bytes),
           })).then(async binding => {
-            const started: Host = {key, binding, request, owners, fences: new Set(), retired: false, assertCurrent: request.assertCurrent};
+            const started: Host = {key, binding, request, owners, progress, fences: new Set(), retired: false, assertCurrent: request.assertCurrent};
             this.hosts.set(key, started);
             if (this.closed) { await this.retire(started); throw Error('SDK_POOL_CLOSED'); }
             return started;
@@ -187,6 +198,12 @@ export class DesktopAppServerPool {
       return {url: host.binding.url, authToken: host.binding.authToken, secretValues: host.binding.secretValues,
         poolReused: reused, memoryDirectory: host.binding.memoryDirectory,
         isAlive: () => !shared.retired && shared.binding.isAlive?.() !== false,
+        observeWorkerCall: (parentToolCallId, clientRunId) => {
+          if (released || !request.onWorkerActivity) return;
+          shared.progress.authorize({ agentId: request.agentId, conversationId: request.conversationId,
+            lettaConnectionId: request.workerConnectionId ?? new Headers(request.provider.defaultHeaders).get('x-letta-connection-id') ?? undefined,
+            parentToolCallId, clientRunId, assertCurrent: request.assertCurrent, emit: request.onWorkerActivity });
+        },
         release, close: () => release(false)};
     } catch (error) {
       if (this.runtimeOwners.get(runtime) === owner) this.runtimeOwners.delete(runtime);

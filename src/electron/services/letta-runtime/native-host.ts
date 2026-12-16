@@ -5,6 +5,11 @@ import { createServer, type ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { snapshotCodexWorker } from './native-codex-worker.cjs';
+import { workerProgressDecoder } from './worker-progress-router.js';
+import type { WorkerActivityPacket } from '../../../shared/worker-activity.js';
+import type { CodexWorkerSettings } from '../../../shared/codex-worker.js';
 
 import { nativeRelayAuthorization } from './native-git-auth.js';
 import { assertNativeMemoryPrepared } from './native-memory.js';
@@ -34,6 +39,9 @@ export interface DesktopNativeOptions {
   profileRoot?: string;
   memoryEnabled?: boolean;
   runtimeEnv?: Readonly<Record<string, string>>;
+  codexWorker?: Readonly<CodexWorkerSettings>;
+  onWorkerPacket?: (packet: WorkerActivityPacket) => void;
+  onWorkerProgressClosed?: () => void;
 }
 export interface DesktopNativeBinding {
   url: string;
@@ -44,6 +52,7 @@ export interface DesktopNativeBinding {
   isAlive?(): boolean;
   poolReused?: boolean;
   release?(verified: boolean, clientClosed?: boolean): Promise<void>;
+  observeWorkerCall?(toolCallId: string, clientRunId: string): void;
 }
 function listen(server: ReturnType<typeof createServer>): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -193,7 +202,9 @@ export async function startDesktopAppServer(
     throw Error('SDK_PROVIDER_SCOPE_INVALID');
   base.pathname = base.pathname.replace(/\/$/, '').replace(/\/v1$/, '') + '/v1/';
   const memoryEnabled = options.memoryEnabled === true;
-  if (memoryEnabled) await assertNativeMemoryPrepared(resolveNativeCli(options.cliPath));
+  // All production hosts need the verified worker hook, even with memory off.
+  // Explicit fixture CLIs remain a trusted test-only port.
+  if (memoryEnabled || !options.cliPath) await assertNativeMemoryPrepared(resolveNativeCli(options.cliPath));
   const root = options.profileRoot ?? (memoryEnabled ? join(homedir(), '.letta', 'cowork-native') : tmpdir());
   await fs.mkdir(root, { recursive: true, mode: 0o700 });
   const home = await fs.mkdtemp(join(root, 'cowork-sdk-'));
@@ -380,13 +391,30 @@ export async function startDesktopAppServer(
       ],
       {
         cwd: home,
-        env: desktopNativeEnvironment(home, `http://127.0.0.1:${port}`, relayToken, memoryEnabled, runtimeEnv),
+        env: {
+          ...desktopNativeEnvironment(home, `http://127.0.0.1:${port}`, relayToken, memoryEnabled, runtimeEnv),
+          COWORK_RUNTIME_CODEX_MODULE: fileURLToPath(new URL('./native-codex-worker.cjs', import.meta.url))
+            .replace(/app\.asar([/\\])/, 'app.asar.unpacked$1'),
+          COWORK_RUNTIME_CODEX_CONFIG: JSON.stringify(snapshotCodexWorker(options.codexWorker ?? {
+            enabled: false, executablePath: '', codexHome: '', voltaHome: '', acknowledgeFullAccess: false,
+          })),
+          COWORK_RUNTIME_WORKER_PROGRESS_FD: '3',
+        },
         detached: process.platform !== 'win32',
         windowsHide: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
+        stdio: ['ignore', 'pipe', 'pipe', 'pipe'],
       },
     );
     const ownedChild = child;
+    const activityPipe = ownedChild.stdio[3] as import('node:stream').Readable | null;
+    if (activityPipe) {
+      activityPipe.setEncoding('utf8');
+      activityPipe.on('data', workerProgressDecoder(value => {
+        try { options.onWorkerPacket?.(value as WorkerActivityPacket); } catch { /* Display-only. */ }
+      }));
+      activityPipe.once('close', () => options.onWorkerProgressClosed?.());
+      activityPipe.once('error', () => options.onWorkerProgressClosed?.());
+    }
     exited = new Promise<void>((resolve) => {
       ownedChild.once('exit', () => resolve());
       ownedChild.once('error', () => resolve());

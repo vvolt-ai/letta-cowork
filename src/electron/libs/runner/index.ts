@@ -101,7 +101,9 @@ export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
       const canUseTool = createCanUseToolHandler(session, sendPermissionRequest, options.permissionMode,(toolUseId)=>onEvent({type:'permission.cancelled',payload:{sessionId:currentSessionId,toolUseId}}));
 
       // Create or resume session
-      const lettaSession = createOrResumeSession({...options,timing}, canUseTool);
+      const lettaSession = createOrResumeSession({...options,timing,
+        onWorkerActivity: activity => onEvent({ type: 'worker.activity', payload: { sessionId: currentSessionId, activity } }),
+      }, canUseTool);
       lettaSessionRef = lettaSession;
       timing.mark('session_object_created');
       debug("SDK session object created; initializing",{traceId:timing.traceId});

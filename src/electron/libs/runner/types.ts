@@ -45,6 +45,7 @@ export type RunnerAgentSession = RunnerLettaSession;
  * Options for running a Letta session.
  */
 export type RunnerOptions = {
+  onWorkerActivity?: (event: import('../../../shared/worker-activity.js').OwnedWorkerActivity) => void;
   prompt: string;
   timing?:import('./sdk/startup-timing.js').StartupTiming;
   content?: MessageContentItem[];
