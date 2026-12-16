@@ -42,6 +42,8 @@ export type TimelineEntry =
       id: string;
       name: string;
       description?: string;
+      startedAt?: number;
+      finishedAt?: number;
       input?: string | null;
       output?: string | null;
       logs?: string[];
@@ -86,6 +88,7 @@ export type ChatTimelineProps = {
   errorMessage?: string;
   turnStartedAt?: number;
   turnUpdatedAt?: number;
+  turnActivityAt?: number;
   verifyingCompletion?: boolean;
   stopState?: 'stopping' | 'unverified';
 };

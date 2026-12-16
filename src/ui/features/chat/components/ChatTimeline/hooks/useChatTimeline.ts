@@ -64,6 +64,8 @@ export function useChatTimeline({
             ...entry,
             name: isGenericToolName(entry.name) ? existing.name : entry.name,
             description: entry.description ?? existing.description,
+            startedAt: existing.startedAt ?? entry.startedAt,
+            finishedAt: entry.finishedAt ?? existing.finishedAt,
             input: entry.input ?? existing.input,
             output: mergedOutput,
             logs: mergedLogs,
@@ -129,6 +131,7 @@ export function useChatTimeline({
             name,
             input: displayInput,
             description: toolDescription(rawInput),
+            startedAt: typeof rawMessage.createdAt === 'number' ? rawMessage.createdAt : undefined,
             status: "running",
           };
           upsertToolEntry(entry);
@@ -155,6 +158,7 @@ export function useChatTimeline({
             name,
             input: displayInput,
             description: toolDescription(rawToolInput),
+            finishedAt: typeof rawMessage.createdAt === 'number' ? rawMessage.createdAt : undefined,
             output,
             logs,
             status: rawMessage.isError ? "failed" : "succeeded",
@@ -220,6 +224,8 @@ export function useChatTimeline({
             ...ephemeralToolEntry,
             name: isGenericToolName(ephemeralToolEntry.name) ? existing.name : ephemeralToolEntry.name,
             description: ephemeralToolEntry.description ?? existing.description,
+            startedAt: existing.startedAt ?? ephemeralToolEntry.startedAt,
+            finishedAt: ephemeralToolEntry.finishedAt ?? existing.finishedAt,
             input: ephemeralToolEntry.input ?? existing.input,
             output: mergeToolEntryOutput(existing.output, ephemeralToolEntry.output),
             logs: mergeToolEntryLogs(existing.logs, ephemeralToolEntry.logs),

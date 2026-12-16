@@ -1,26 +1,24 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdir } from 'node:fs/promises';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer } from 'vite';
+import react from '@vitejs/plugin-react';
+import tailwind from '@tailwindcss/vite';
 import { chromium } from 'playwright';
-const origin = 'http://127.0.0.1:5197';
-const server = spawn(
-  'bun',
-  ['run', 'dev:react', '--host', '127.0.0.1', '--port', '5197', '--strictPort'],
-  { detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
-);
-let output = '',
-  browser;
-server.stdout.on('data', (x) => (output += x));
-server.stderr.on('data', (x) => (output += x));
+const artifacts = await mkdtemp(join(tmpdir(), 'cowork-send-progress-'));
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+const server = await createServer({
+  root, configFile: false, envDir: false, cacheDir: join(artifacts, 'cache'),
+  plugins: [react(), tailwind()], resolve: { alias: { '@': join(root, 'src') } },
+  server: { host: '127.0.0.1', port: 0 },
+});
+let browser;
 try {
-  for (let attempt = 0; ; attempt++) {
-    if (server.exitCode !== null || attempt === 100) throw Error(output.slice(-2000));
-    try {
-      if ((await fetch(origin + '/test/prompt-controls.fixture.html')).ok) break;
-    } catch {}
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  browser = await chromium.launch({ headless: true, channel: 'chrome' });
+  await server.listen();
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
+  browser = await chromium.launch({ headless: false, channel: 'chrome' });
   const page = await browser.newPage({ viewport: { width: 1100, height: 900 } }),
     errors = [],
     outside = [];
@@ -51,8 +49,7 @@ try {
   await page.getByRole('button', { name: 'Send prompt', exact: true }).click();
   await page.getByRole('status').filter({ hasText: 'Sending your message…' }).waitFor();
   assert.equal(await input.inputValue(), 'First original draft');
-  await mkdir('test-results/send-progress', { recursive: true });
-  await page.screenshot({ path: 'test-results/send-progress/sending.png', fullPage: true });
+  await page.screenshot({ path: join(artifacts, 'sending.png'), fullPage: true });
   await input.press('Control+Enter');
   await input.press('Control+Enter');
   assert.equal((await page.evaluate(() => window.promptFixture.snapshot().calls)).length, 1);
@@ -114,8 +111,7 @@ try {
   assert.equal(await page.getByRole('status').count(), 0);
   await page.evaluate(() => window.promptFixture.select('conv-ui-a'));
   await page.getByRole('status').filter({ hasText: 'Message accepted and queued…' }).waitFor();
-  await mkdir('test-results/send-progress', { recursive: true });
-  await page.screenshot({ path: 'test-results/send-progress/queued.png', fullPage: true });
+  await page.screenshot({ path: join(artifacts, 'queued.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -127,12 +123,12 @@ try {
   await page.clock.install();
   await page.getByRole('button',{name:'cold-start fixture',exact:true}).click();
   const progress=page.getByTestId('turn-progress');
-  await progress.getByText('Preparing a response',{exact:true}).waitFor();
+  await progress.getByText('Starting your request',{exact:true}).waitFor();
   assert.equal(await page.getByText('Ready',{exact:true}).count(),0);
   await page.clock.fastForward(21000);
-  await progress.getByText('Preparing a response',{exact:true}).waitFor();
+  await progress.getByText('No new activity reported',{exact:true}).waitFor();
   assert.equal(await page.getByText('Ready',{exact:true}).count(),0);
-  await page.screenshot({path:'test-results/send-progress/cold-start.png',fullPage:true});
+  await page.screenshot({path:join(artifacts,'cold-start.png'),fullPage:true});
   await page.getByRole('button',{name:'completed fixture',exact:true}).click();
   await progress.getByText('Completed',{exact:true}).waitFor();
   assert.match(await progress.innerText(), /Response finished/);
@@ -143,9 +139,5 @@ try {
   );
 } finally {
   await browser?.close();
-  try {
-    process.kill(-server.pid, 'SIGTERM');
-  } catch {
-    server.kill('SIGTERM');
-  }
+  await server.close();
 }

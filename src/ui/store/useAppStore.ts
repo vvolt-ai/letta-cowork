@@ -63,6 +63,8 @@ export type ToolExecution = {
 export type EphemeralState = {
   /** Accepted input time for this UI turn; never reconstructed from history. */
   turnStartedAt?: number;
+  /** Actual content/tool/init/approval receipt, not hydration, queues or heartbeats. */
+  activityAt?: number;
   assistantDraft?: SDKAssistantMessage;
   reasoning: ReasoningStep[];
   tools: ToolExecution[];
@@ -401,10 +403,10 @@ function upsertToolExecution(ephemeral: EphemeralState, message: StreamMessage):
       name: resolvedName,
       description: toolDescription(rawInput) ?? toolDescription(mergedInput) ?? existingTool?.description,
       input: formattedInput ?? existingTool?.input,
-      status: "running",
+      status: existingTool?.status ?? "running",
       startedAt: existingTool?.startedAt ?? now,
-      finishedAt: undefined,
-      error: undefined,
+      finishedAt: existingTool?.finishedAt,
+      error: existingTool?.error,
       output: existingTool?.output,
       updates: existingTool?.updates ?? [],
     };
@@ -502,6 +504,7 @@ function clearEphemeral(_ephemeral: EphemeralState, status: AgentDisplayStatus =
   return {
     stopWarning:_ephemeral.stopWarning,
     turnStartedAt:_ephemeral.turnStartedAt,
+    activityAt:_ephemeral.activityAt,
     queuedMessageRequests:_ephemeral.queuedMessageRequests,
     reasoning: [],
     tools: [],
@@ -1532,7 +1535,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
             }
             case "reasoning": {
               ephemeral = updateReasoning(currentEphemeral, message);
-              status = "thinking";
+              status = currentEphemeral.tools.some(tool => tool.status === 'running') ? 'running_tool' : 'thinking';
               break;
             }
             case "tool_call": {
@@ -1554,7 +1557,8 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
               }
 
               ephemeral = upsertToolExecution(currentEphemeral, message);
-              status = "running_tool";
+              status = ephemeral.tools.some(tool => tool.status === 'running')
+                ? 'running_tool' : currentEphemeral.status;
               break;
             }
             case "tool_result": {
@@ -1731,6 +1735,9 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
                 ephemeral: {
                   ...ephemeral,
                   status,
+                  activityAt: ['init', 'assistant', 'tool_call', 'tool_result'].includes(message.type) ||
+                    (message.type === 'reasoning' && ephemeral.reasoning !== currentEphemeral.reasoning)
+                    ? eventTimestamp : ephemeral.activityAt,
                   lastUpdated: Date.now(),
                 },
               },
@@ -1773,6 +1780,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           ];
           const nextEphemeral = clearEphemeral(existing.ephemeral ?? initialEphemeralState(), "thinking");
           nextEphemeral.turnStartedAt = Date.now();
+          nextEphemeral.activityAt = undefined;
           nextEphemeral.stopWarning=existing.ephemeral.stopWarning??(existing.ephemeral.stopState==='unverified'||existing.ephemeral.errorMessage===sessionErrorMessage('SDK_STOP_NOT_VERIFIED')?existing.ephemeral.errorMessage:undefined);
           return {
             ...(state.activeSessionId===sessionId&&state.globalError===sessionErrorMessage('SDK_STOP_NOT_VERIFIED')?{globalError:null}:{}),
@@ -1812,6 +1820,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
                 ephemeral: {
                   ...existing.ephemeral,
                   status: "waiting_approval",
+                  activityAt: Date.now(),
                   lastUpdated: Date.now(),
                 },
               },

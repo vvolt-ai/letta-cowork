@@ -6,6 +6,7 @@ import { AttachmentPreview } from '../../src/ui/features/chat/components/PromptI
 import { useMessageWindow } from '../../src/ui/hooks/useMessageWindow';
 import { useAppStore } from '../../src/ui/store/useAppStore';
 import { clearAssistantDraft } from '../../src/ui/store/assistantDraftStore';
+import { sendProgress } from '../../src/ui/utils/send-progress';
 import '../../src/ui/index.css';
 
 const id = 'chat-ux-fixture';
@@ -31,6 +32,7 @@ const emit = (message: any) =>
     .getState()
     .handleServerEvent({ type: 'stream.message', payload: { sessionId: id, message } });
 function stage(name: string) {
+  sendProgress.reset();
   clearAssistantDraft(id);
   useAppStore.setState({ sessions: {}, activeSessionId: id, prompt: '', pendingStart: false });
   useAppStore.getState().handleServerEvent({
@@ -67,6 +69,12 @@ function stage(name: string) {
     clientRunId: 'input-fixture',
   });
   if (name === 'tools') return;
+  if (name === 'parallel') {
+    emit({ type: 'tool_call', toolCallId: 'second-fixture', toolName: 'Read',
+      toolInput: { description: 'Reading regression fixtures', path: 'fixture.ts' } });
+    emit({ type: 'reasoning', id: 'parallel-summary', content: 'Public summary update' });
+    return;
+  }
   emit({
     type: 'tool_result',
     toolCallId: 'tool-fixture',
@@ -74,6 +82,25 @@ function stage(name: string) {
     content: 'Read two fixture components.',
     clientRunId: 'input-fixture',
   });
+  if (name === 'between-tools') return;
+  if (name === 'headings') {
+    useAppStore.setState({ showReasoningInChat: true });
+    emit({ type: 'reasoning', id: 'headings-fixture',
+      content: '**Reviewing tracked changes****Running focused tests****Checking asset references**' });
+    return;
+  }
+  if (name === 'quiet') {
+    clearAssistantDraft(id);
+    const at = Date.now() - 30000;
+    useAppStore.setState(state => ({ sessions: { ...state.sessions, [id]: {
+      ...state.sessions[id],
+      messages: state.sessions[id].messages.map(message => ({ ...message, createdAt: at })),
+      ephemeral: { ...state.sessions[id].ephemeral, turnStartedAt: at - 10000,
+        activityAt: at, tools: state.sessions[id].ephemeral.tools.map(tool => ({ ...tool,
+          startedAt: at - 5000, finishedAt: at })) },
+    } } }));
+    return;
+  }
   if (name === 'approval') {
     useAppStore.getState().handleServerEvent({
       type: 'permission.request',

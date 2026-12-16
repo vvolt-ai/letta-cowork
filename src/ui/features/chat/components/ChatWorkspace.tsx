@@ -288,6 +288,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
                 showReasoning={showReasoningInChat}
                 turnStartedAt={activeSession?.ephemeral.turnStartedAt}
                 turnUpdatedAt={activeSession?.ephemeral.lastUpdated}
+                turnActivityAt={activeSession?.ephemeral.activityAt}
                 verifyingCompletion={activeSession?.ephemeral.verifyingCompletion}
                 stopState={activeSession?.ephemeral.stopState}
               />

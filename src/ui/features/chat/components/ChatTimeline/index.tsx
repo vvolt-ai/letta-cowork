@@ -232,6 +232,7 @@ export function ChatTimeline({
   errorMessage,
   turnStartedAt,
   turnUpdatedAt,
+  turnActivityAt,
   verifyingCompletion,
   stopState,
 }: ChatTimelineProps) {
@@ -281,6 +282,9 @@ export function ChatTimeline({
               ? [
                   {
                     name: child.name,
+                    id: child.id,
+                    startedAt: child.startedAt,
+                    finishedAt: child.finishedAt,
                     description: child.description,
                     input: child.input,
                     status: child.status === 'succeeded' ? ('completed' as const) : child.status,
@@ -364,10 +368,12 @@ export function ChatTimeline({
       )}
 
       <TurnProgress
+        sessionId={activeSessionId}
         status={agentStatus}
         tools={progressTools}
         startedAt={turnStartedAt}
         updatedAt={turnUpdatedAt}
+        activityAt={turnActivityAt}
         verifyingCompletion={verifyingCompletion}
         stopState={stopState}
       />

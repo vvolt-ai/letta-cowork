@@ -1,6 +1,7 @@
 import { memo, useState } from 'react';
 
 import { ToolExecutionBlock } from './ToolBlocks';
+import { actionLabel } from '../progress';
 
 import type { ActivityTimelineEntry } from '../types';
 
@@ -16,6 +17,7 @@ const cleanReasoning = (value: string) =>
     .replace(/(^|\s)\*\*([^*\n]+)\*\*(?=\s|$)/g, '$1$2')
     .replace(/(^|\s)__([^_\n]+)__(?=\s|$)/g, '$1$2')
     .replace(/`([^`]+)`/g, '$1')
+    .replace(/\*\*/g, '')
     .trim();
 
 export const ActivityStreamBlock = memo(function ActivityStreamBlock({
@@ -38,8 +40,9 @@ export const ActivityStreamBlock = memo(function ActivityStreamBlock({
     0,
   );
   const summary = [
-    reasoningCount > 0 ? `${reasoningCount} update${reasoningCount === 1 ? '' : 's'}` : null,
     toolCount > 0 ? `${toolCount} action${toolCount === 1 ? '' : 's'}` : null,
+    isLive && runningCount > 0 ? `${runningCount} running` : null,
+    reasoningCount > 0 ? `${reasoningCount} agent note${reasoningCount === 1 ? '' : 's'}` : null,
     failedCount > 0 ? `${failedCount} failed` : null,
     !isLive && runningCount > 0 ? `${runningCount} unconfirmed` : null,
   ]
@@ -86,7 +89,7 @@ export const ActivityStreamBlock = memo(function ActivityStreamBlock({
                   return (
                     <div key={`${entry.id}:${index}`} className='relative flex gap-3 py-1.5 pl-0.5'>
                       <span
-                        className={`relative z-10 mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border-2 border-[var(--color-surface)] ${isLast ? 'motion-safe:animate-pulse bg-[var(--color-accent)]' : 'bg-[var(--color-muted)]'}`}
+                        className='relative z-10 mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full border-2 border-[var(--color-surface)] bg-[var(--color-muted)]'
                       />
                       <p
                         className={`min-w-0 whitespace-pre-wrap text-[13px] leading-5 ${isLast ? 'text-ink-800' : 'text-ink-600'}`}
@@ -105,6 +108,7 @@ export const ActivityStreamBlock = memo(function ActivityStreamBlock({
                   />
                   <ToolExecutionBlock
                     name={entry.name}
+                    description={entry.description ?? actionLabel(entry.name, entry.input)}
                     status={entry.status}
                     input={entry.input}
                     output={entry.output}

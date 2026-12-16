@@ -78,6 +78,9 @@ export function normalizeReasoning(content: unknown): string[] {
   if (!content) return [];
   const asString = typeof content === "string" ? content : String(content ?? "");
   return asString
+    // Some streamed summaries omit a newline between adjacent bold headings.
+    // Presentation only: keep canonical message/delta content untouched.
+    .replace(/(\*\*[^*\n]+\*\*)(?=\*\*[^*\n]+(?:\*\*|$))/g, '$1\n')
     .split(/\r?\n+/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0);
@@ -185,6 +188,8 @@ export function toolExecutionToTimelineEntry(tool: {
   output?: string;
   status: "running" | "completed" | "failed";
   updates: string[];
+  startedAt?: number;
+  finishedAt?: number;
 }): ToolTimelineEntry {
   const resolvedName = resolveToolName(tool.name, "Tool");
   const derivedOutput = formatToolText(tool.output) ?? (tool.updates.length > 0 ? tool.updates.join("\n") : undefined);
@@ -193,6 +198,8 @@ export function toolExecutionToTimelineEntry(tool: {
     id: tool.id,
     name: resolvedName,
     description: tool.description,
+    startedAt: tool.startedAt,
+    finishedAt: tool.finishedAt,
     input: formatToolText(tool.input) ?? (typeof tool.input === "string" ? tool.input : undefined),
     output: derivedOutput,
     logs: tool.updates.length > 0 ? tool.updates : undefined,

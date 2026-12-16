@@ -1,6 +1,95 @@
 import { toolDescription } from '../../utils/tool-description';
 
-import type { AgentDisplayStatus } from '../../store/useAppStore';
+import type { AgentDisplayStatus, ToolExecution } from '../../store/useAppStore';
+
+export type ProgressTool = Pick<ToolExecution, 'name' | 'description' | 'input' | 'status'> &
+  Partial<Pick<ToolExecution, 'id' | 'startedAt' | 'finishedAt'>>;
+
+/** Observed events only. Tool returns do not confirm background-job completion. */
+export function progressSnapshot({
+  status,
+  tools,
+  startedAt,
+  activityAt,
+  now,
+  verifyingCompletion,
+  stopState,
+}: {
+  status: AgentDisplayStatus;
+  tools: ProgressTool[];
+  startedAt?: number;
+  activityAt?: number;
+  now: number;
+  verifyingCompletion?: boolean;
+  stopState?: 'stopping' | 'unverified';
+}) {
+  const running = tools.filter((tool) => tool.status === 'running');
+  const results = tools.filter((tool) => tool.status !== 'running');
+  const recent = [...results]
+    .reverse()
+    .sort((a, b) => (b.finishedAt ?? b.startedAt ?? 0) - (a.finishedAt ?? a.startedAt ?? 0))
+    .slice(0, 2);
+  const timestamps = [
+    activityAt,
+    ...tools.flatMap((tool) => [tool.startedAt, tool.finishedAt]),
+  ].filter(
+    (at): at is number =>
+      typeof at === 'number' && Number.isFinite(at) && at >= (startedAt ?? 0) && at <= now,
+  );
+  const lastAt = timestamps.length ? Math.max(...timestamps) : undefined;
+  const quietSeconds = Math.max(0, Math.floor((now - (lastAt ?? startedAt ?? now)) / 1000));
+  const quiet = quietSeconds >= 20;
+  let title: string, detail: string;
+  if (stopState === 'stopping') {
+    title = 'Stopping — awaiting confirmation';
+    detail = 'The request is not confirmed stopped yet.';
+  } else if (status === 'waiting_approval') {
+    title = 'Your approval is needed';
+    detail = 'Review the request below to continue.';
+  } else if (verifyingCompletion) {
+    title = 'Verifying completion';
+    detail = 'Checking that the run has actually finished.';
+  } else if (status === 'completed') {
+    title = 'Completed';
+    detail = 'Response finished';
+  } else if (running.length) {
+    title =
+      running.length === 1
+        ? (running[0].description ?? actionLabel(running[0].name, running[0].input))
+        : `${running.length} actions running`;
+    detail =
+      running.length === 1
+        ? actionLabel(running[0].name)
+        : 'Tool executions reported by the runtime';
+    if (running.length === 1 && running[0].startedAt)
+      detail += ` · active for ${formatElapsed(now - running[0].startedAt)}`;
+  } else if (status === 'generating') {
+    title = quiet ? 'Waiting for more response text' : 'Responding';
+    detail = quiet
+      ? 'No new response text reported. Completion is not confirmed.'
+      : 'Writing the response below';
+  } else if (quiet) {
+    title = 'No new activity reported';
+    detail = 'Waiting for the next runtime update — completion is not confirmed.';
+  } else if (!lastAt && !tools.length) {
+    title = 'Starting your request';
+    detail = 'Request accepted. Waiting for the first agent activity.';
+  } else {
+    title = 'Waiting for the next agent update';
+    detail = 'The last reported activity is below. More work may still be in progress.';
+  }
+  return {
+    title,
+    detail,
+    running,
+    recent,
+    lastAt,
+    quiet,
+    quietSeconds,
+    returned: results.filter((tool) => tool.status === 'completed').length,
+    failed: results.filter((tool) => tool.status === 'failed').length,
+  };
+}
 
 export const STATUS_LABELS: Record<AgentDisplayStatus, string> = {
   idle: 'Ready',
@@ -31,6 +120,15 @@ export function actionLabel(name: string, input?: unknown): string {
     fetch_webpage: 'Reading a webpage',
     UpdatePlan: 'Updating the plan',
     TaskStop: 'Stopping a background task',
+    Agent: 'Delegating to an agent',
+    Handoff: 'Delegating a task',
+    Monitor: 'Watching for an update',
+    Skill: 'Loading task instructions',
+    CodeMode: 'Running a tool sequence',
+    CodeModeWait: 'Checking a running tool sequence',
+    SendAgentMessage: 'Following up with an agent',
+    ListAgents: 'Checking delegated tasks',
+    write_stdin: 'Interacting with a running process',
   };
   return labels[name] ?? name.replace(/[_-]+/g, ' ');
 }

@@ -1,33 +1,50 @@
 import { useEffect, useState } from 'react';
-
-import { actionLabel, formatElapsed, isActiveStatus, STATUS_LABELS } from '../progress';
-
-import type { AgentDisplayStatus, ToolExecution } from '../../../store/useAppStore';
+import { getAssistantDraftUpdatedAt } from '../../../store/assistantDraftStore';
+import {
+  actionLabel,
+  formatElapsed,
+  isActiveStatus,
+  progressSnapshot,
+  type ProgressTool,
+} from '../progress';
+import type { AgentDisplayStatus } from '../../../store/useAppStore';
 
 export interface TurnProgressProps {
+  sessionId?: string | null;
   status: AgentDisplayStatus;
-  tools?: Pick<ToolExecution, 'name' | 'description' | 'input' | 'status'>[];
+  tools?: ProgressTool[];
   startedAt?: number;
   updatedAt?: number;
+  activityAt?: number;
   verifyingCompletion?: boolean;
   stopState?: 'stopping' | 'unverified';
 }
 
 export function TurnProgress({
+  sessionId,
   status,
   tools = [],
   startedAt,
   updatedAt,
+  activityAt,
   verifyingCompletion,
   stopState,
 }: TurnProgressProps) {
   const active = isActiveStatus(status) || stopState === 'stopping';
-  const [now, setNow] = useState(() => Date.now());
+  const [clock, setClock] = useState(() => Date.now());
   useEffect(() => {
-    if (!active || !startedAt) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [active, startedAt]);
+    if (!active) return;
+    const tick = () => setClock(Date.now());
+    const timer = window.setInterval(tick, 1000);
+    window.addEventListener('focus', tick);
+    const visible = () => { if (document.visibilityState === 'visible') tick(); };
+    document.addEventListener('visibilitychange', visible);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', visible);
+    };
+  }, [active, sessionId]);
   if (
     status === 'idle' ||
     (!active && (status !== 'completed' || !startedAt)) ||
@@ -35,92 +52,126 @@ export function TurnProgress({
   )
     return null;
 
-  const running = tools.filter((tool) => tool.status === 'running');
-  const failed = tools.filter((tool) => tool.status === 'failed').length;
-  const completed = tools.filter((tool) => tool.status === 'completed').length;
-  const milestones = tools.filter((tool) => tool.status === 'completed').slice(-2);
-  const quietSeconds = updatedAt ? Math.max(0, Math.floor((now - updatedAt) / 1000)) : 0;
-  const title =
-    stopState === 'stopping'
-      ? 'Stopping — awaiting confirmation'
-      : status === 'waiting_approval'
-        ? 'Your approval is needed'
-        : verifyingCompletion
-          ? 'Verifying completion'
-          : status === 'thinking'
-            ? 'Preparing a response'
-            : status === 'running_tool'
-              ? (running[0]?.description ??
-                actionLabel(running[0]?.name ?? 'Running tools', running[0]?.input))
-              : STATUS_LABELS[status];
+  const draftAt = getAssistantDraftUpdatedAt(sessionId);
+  // Receipts can arrive between clock ticks; do not sample an impure clock in render.
+  const observedAt = Math.max(activityAt ?? 0, draftAt ?? 0);
+  const now = observedAt <= clock + 1000 ? Math.max(clock, observedAt) : clock;
+  const view = progressSnapshot({
+    status,
+    tools,
+    startedAt,
+    now,
+    verifyingCompletion,
+    stopState,
+    activityAt: Math.max(activityAt ?? 0, draftAt ?? 0) || undefined,
+  });
   const elapsed = startedAt
     ? formatElapsed((active ? now : (updatedAt ?? startedAt)) - startedAt)
     : null;
-  const detail =
-    status === 'waiting_approval'
-      ? 'Review the request below to continue.'
-      : verifyingCompletion
-        ? 'Checking that the run has actually finished.'
-        : stopState === 'stopping'
-          ? 'The request is not confirmed stopped yet.'
-          : running.length
-            ? `${running.length} ${running.length === 1 ? 'action' : 'actions'} running`
-            : status === 'completed'
-              ? 'Response finished'
-              : status === 'generating'
-                ? 'Writing the response below'
-                : 'Waiting for the next update';
+  const paused = status === 'waiting_approval' || Boolean(stopState) || verifyingCompletion;
+  const quiet = active && view.quiet && !paused;
 
   return (
     <section
       data-testid='turn-progress'
-      className='my-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]/50 px-3.5 py-3'
+      aria-label='Live turn activity'
+      className='my-3 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]/50'
     >
-      <div className='flex items-center gap-2.5'>
-        <span
-          aria-hidden='true'
-          className={`h-2 w-2 shrink-0 rounded-full ${active ? 'motion-safe:animate-pulse bg-[var(--color-accent)]' : 'bg-[var(--color-status-completed)]'}`}
-        />
-        <span
-          role='status'
-          className='min-w-0 flex-1 break-words text-[13px] font-medium text-ink-800'
-        >
-          {title}
-        </span>
-        {elapsed ? (
+      <div className='px-4 py-3.5'>
+        <div className='flex items-center gap-2.5'>
           <span
-            aria-label='Elapsed time'
-            className='shrink-0 font-mono text-[11px] tabular-nums text-muted'
+            aria-hidden='true'
+            className={
+              'h-2 w-2 shrink-0 rounded-full ' +
+              (quiet
+                ? 'bg-[var(--color-muted)]'
+                : active
+                  ? 'motion-safe:animate-pulse bg-[var(--color-accent)]'
+                  : 'bg-[var(--color-status-completed)]')
+            }
+          />
+          <span
+            role='status'
+            className='min-w-0 flex-1 break-words text-[13px] font-medium text-ink-800'
           >
-            {elapsed}
+            {view.title}
           </span>
+          {elapsed ? (
+            <span
+              aria-label='Elapsed time'
+              title='Time since this request was accepted'
+              className='shrink-0 font-mono text-[11px] tabular-nums text-muted'
+            >
+              {elapsed}
+            </span>
+          ) : null}
+        </div>
+        <p className='ml-[18px] mt-1 text-xs leading-5 text-muted'>{view.detail}</p>
+        {active && !paused && view.running.length > 1 ? (
+          <ul className='ml-[18px] mt-2 space-y-1.5' aria-label='Running actions'>
+            {view.running.slice(0, 3).map((tool, index) => (
+              <li key={tool.id ?? index} className='flex min-w-0 items-start gap-2 text-xs'>
+                <span aria-hidden='true' className='text-[var(--color-accent)]'>
+                  ↳
+                </span>
+                <span className='min-w-0 flex-1 break-words text-ink-700'>
+                  {tool.description ?? actionLabel(tool.name, tool.input)}
+                </span>
+                {tool.startedAt ? (
+                  <span className='shrink-0 font-mono text-[10px] text-muted'>
+                    {formatElapsed(now - tool.startedAt)}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+            {view.running.length > 3 ? (
+              <li className='text-[11px] text-muted'>
+                +{view.running.length - 3} more in Activity details
+              </li>
+            ) : null}
+          </ul>
+        ) : null}
+        {active && !paused && view.recent.length ? (
+          <ul
+            className='ml-[18px] mt-2.5 space-y-1.5 text-xs text-muted'
+            aria-label='Recent action results'
+          >
+            {view.recent.map((tool, index) => (
+              <li key={tool.id ?? index} className='flex min-w-0 items-start gap-2'>
+                <span aria-hidden='true'>{tool.status === 'failed' ? '!' : '↳'}</span>
+                <span className='min-w-0 break-words'>
+                  <span className={tool.status === 'failed' ? 'text-[var(--color-error)]' : ''}>
+                    {tool.status === 'failed' ? 'Failed attempt' : 'Result received'}
+                  </span>
+                  {': '}
+                  {tool.description ?? actionLabel(tool.name, tool.input)}
+                </span>
+              </li>
+            ))}
+          </ul>
         ) : null}
       </div>
-      <p className='ml-[18px] mt-1 text-xs leading-5 text-muted'>
-        {detail}
-        {completed ? ` · ${completed} done` : ''}
-        {failed ? ` · ${failed} failed attempts` : ''}
-      </p>
-      {active && !stopState && status !== 'waiting_approval' && milestones.length ? (
-        <ul
-          className='ml-[18px] mt-2 space-y-1 text-xs text-muted'
-          aria-label='Recent completed actions'
-        >
-          {milestones.map((tool, index) => (
-            <li key={index} className='flex min-w-0 items-start gap-2'>
-              <span aria-hidden='true'>✓</span>
-              <span className='min-w-0 break-words'>
-                {tool.description ?? actionLabel(tool.name, tool.input)}
-              </span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      {active && (status === 'thinking' || status === 'running_tool') && quietSeconds >= 20 ? (
-        <p className='ml-[18px] mt-2 text-[11px] text-muted'>
-          No new activity update for {formatElapsed(quietSeconds * 1000)}.
-        </p>
-      ) : null}
+      <div className='flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--color-border)]/60 px-4 py-2 text-[11px] text-muted'>
+        {active ? (
+          <span data-testid='activity-freshness'>
+            {view.lastAt
+              ? 'Last runtime update ' + formatElapsed(view.quietSeconds * 1000) + ' ago'
+              : 'No agent activity received yet'}
+          </span>
+        ) : null}
+        {view.running.length > 0 && active ? <span>{view.running.length} running</span> : null}
+        {view.returned > 0 ? (
+          <span>
+            {view.returned} {view.returned === 1 ? 'result' : 'results'} received
+          </span>
+        ) : null}
+        {view.failed > 0 ? (
+          <span className='text-[var(--color-error)]'>{view.failed} failed attempts</span>
+        ) : null}
+        {quiet && view.running.length > 0 ? (
+          <span>No new runtime update; action remains unconfirmed.</span>
+        ) : null}
+      </div>
     </section>
   );
 }

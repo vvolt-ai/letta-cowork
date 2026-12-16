@@ -40,7 +40,7 @@ try {
   const stage = async (name) => {
     await page.getByRole('button', { name: name + ' fixture', exact: true }).click();
   };
-  await progress.getByText('Preparing a response', { exact: true }).waitFor();
+  await progress.getByText('Starting your request', { exact: true }).waitFor();
   await page.locator('[data-message-type="user"]').getByText('You', { exact: true }).waitFor();
   const userBackground = await page
     .locator('[data-message-type="user"] p')
@@ -234,6 +234,38 @@ try {
     true,
     'Narrow mobile has no horizontal overflow',
   );
+  // Actual reducer/tool events, not a progress-only mock or live agent request.
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.evaluate(() => window.chatFixture.stage('parallel'));
+  await progress.getByText('2 actions running', { exact: true }).waitFor();
+  await progress.getByRole('list', { name: 'Running actions' }).getByText('Reading regression fixtures').waitFor();
+  await page.screenshot({ path: join(artifacts, 'live-parallel-desktop.png') });
+  await page.evaluate(() => window.chatFixture.emit({ type: 'tool_result',
+    toolCallId: 'tool-fixture', toolName: 'exec_command', content: 'Synthetic return' }));
+  await progress.getByRole('status').filter({ hasText: 'Reading regression fixtures' }).waitFor();
+  assert.match(await progress.innerText(), /1 running/);
+  await page.evaluate(() => window.chatFixture.stage('between-tools'));
+  await progress.getByText('Waiting for the next agent update', { exact: true }).waitFor();
+  assert.match(await progress.innerText(), /Result received: Inspecting/);
+  assert.doesNotMatch(await progress.innerText(), /Preparing a response|Response finished/);
+  await page.evaluate(() => window.chatFixture.stage('quiet'));
+  await progress.getByText('No new activity reported', { exact: true }).waitFor();
+  // Background browser timers can be throttled under concurrent test/build load.
+  const quietAge = /Last runtime update (\d+)s ago/.exec(await progress.innerText());
+  assert(quietAge && Number(quietAge[1]) >= 20 && Number(quietAge[1]) <= 45,
+    'Quiet label must reflect the old receipt, not a newly invented update');
+  await page.screenshot({ path: join(artifacts, 'live-quiet-desktop.png') });
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  await page.screenshot({ path: join(artifacts, 'live-quiet-mobile.png') });
+  await page.evaluate(() => window.chatFixture.stage('headings'));
+  const liveActivity = page.getByRole('button', { name: /Activity details/ });
+  if (await liveActivity.getAttribute('aria-expanded') !== 'true') await liveActivity.click();
+  await page.getByText('Reviewing tracked changes', { exact: true }).waitFor();
+  await page.getByText('Running focused tests', { exact: true }).waitFor();
+  await page.getByText('Checking asset references', { exact: true }).waitFor();
+  assert.doesNotMatch(await liveActivity.locator('..').innerText(), /\*\*/);
+  await page.screenshot({ path: join(artifacts, 'live-headings-mobile.png') });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(
     await progress

@@ -2,6 +2,7 @@ import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from "reac
 
 interface ToolExecutionBlockProps {
   name: string;
+  description?: string;
   status: "running" | "succeeded" | "failed";
   input?: string | null;
   output?: string | null;
@@ -1112,7 +1113,7 @@ function ToolOutputView({ name, output, tone }: { name: string; output: string; 
   return <GenericOutputCard data={parsed} tone={tone} />;
 }
 
-export const ToolExecutionBlock = memo(function ToolExecutionBlock({ name, status, input, output, logs = [] }: ToolExecutionBlockProps) {
+export const ToolExecutionBlock = memo(function ToolExecutionBlock({ name, description, status, input, output, logs = [] }: ToolExecutionBlockProps) {
   const isRunning = status === "running";
   const isError = status === "failed";
   const isTodoWrite = name === "TodoWrite";
@@ -1134,8 +1135,8 @@ export const ToolExecutionBlock = memo(function ToolExecutionBlock({ name, statu
     return isRunning ? null : "No output captured.";
   }, [isRunning, logs, output]);
 
-  const label = toolDisplayLabel(name, summary);
-  const collapsedSummary = summary && !/^[{[]/.test(summary.trim()) ? summary : null;
+  const label = description ?? toolDisplayLabel(name, summary);
+  const collapsedSummary = !description && summary && !/^[{[]/.test(summary.trim()) ? summary : null;
   const rowToneClass = isError
     ? "text-red-600 hover:bg-red-50"
     : isRunning
@@ -1147,7 +1148,7 @@ export const ToolExecutionBlock = memo(function ToolExecutionBlock({ name, statu
         type="button"
         onClick={() => setExpanded((value) => !value)}
         className={`group inline-flex max-w-full items-center gap-1.5 rounded-lg px-2 py-1 text-left text-[12px] leading-5 transition ${rowToneClass}`}
-        title={summary ? `${name}: ${summary}` : name}
+        title={description ?? (summary ? `${name}: ${summary}` : name)}
       >
         <span className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center opacity-80">
           {toolStatusGlyph(isRunning, isError)}

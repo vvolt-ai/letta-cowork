@@ -49,7 +49,7 @@ Known generated leading runtime reminders (including Vera execution budgets/tool
 
 ## Progress and interaction
 
-- Preparing, running tools, responding, approval, verification and stopping are distinct. A successful tool return alone does not claim that answer text is streaming.
+- Accepted request, running tools, waiting for another event, responding, approval, verification and stopping are distinct. A successful tool return alone does not claim that answer text is streaming or a background job has completed.
 - The accepted-input timer is not reconstructed from old history. Historical completed sessions do not acquire a new completion receipt/duration merely by being opened.
 - Recent completed actions and tool-supplied descriptions survive display-input formatting. Descriptions are explicit metadata; commands, URLs and arbitrary outputs are not summarized into default progress labels.
 - Failed attempts remain visible in counts/details. Completion verification is nonterminal; approval and stop states retain their existing authority. An unverified stop is never shown as completed.
@@ -58,6 +58,47 @@ Known generated leading runtime reminders (including Vera execution budgets/tool
 - Assistant prose uses the app's sans-serif font; code remains monospace. The composer has bounded growth that remeasures on column/viewport width changes, compact removable attachment chips, an explicit Queue message action and an interruption explanation/confirmation before the existing stop-and-continue callback. Backend stop/queue/approval behavior is unchanged. Progress/cursor motion respects reduced-motion preferences.
 
 The new card does not implement finer native-initialization telemetry. Existing console timing traces are not proof those phases have reached the renderer. That bridge remains a separate follow-up if needed.
+
+### Live activity rather than generic preparation — 2026-12-16
+
+The primary card uses real tool descriptions and invocation start/return times.
+Concurrent calls remain individually visible (up to three, with the remainder in
+Activity details). A returned invocation is labeled **Result received**, not a
+claim that a submitted background process or the user's overall task is done.
+Late argument fragments do not resurrect a returned invocation as running.
+
+Before any native activity, the card says **Starting your request**. Between
+actions it says **Waiting for the next agent update**, preserving recent results.
+After twenty seconds without another observed event it reports **No new activity
+reported**, or retains the still-unconfirmed running action. It never invents
+percentages, failure, connection health, model thoughts or a completed answer.
+Approval, explicit Stop and native completion verification keep their authority.
+
+Freshness uses current-turn content, init, tool and approval receipts. Queue/loop
+messages and history hydration cannot refresh it. Assistant text uses the existing
+conversation-scoped throttled draft store; its timestamp does not introduce
+per-token global-store/persistence updates. Accepted input clears the previous
+turn's freshness, and switching chats reads only that conversation's draft clock.
+
+Optional agent-summary rows remain separate from execution evidence. Adjacent
+streamed Markdown headings are split for display without modifying source history
+or prompts. The disclosure counts **actions**, **running calls** and **agent notes**
+separately; notes do not pulse as if an operation is still executing. Tool headers use explicit descriptions/friendly tool labels, with raw
+inputs and outputs kept behind their existing disclosure. The reader still owns
+activity expansion and conversation scrolling. No private reasoning is added to
+the progress card. Sub-command milestones require actual structured runtime
+events; arbitrary stdout is not converted into invented progress.
+
+Checks: `test/live-activity-progress.test.ts`, the existing draft-churn/lifecycle
+suites and both real-workspace browser fixtures. Screenshots use disposable
+temporary directories, not the already-existing `test-results` artifacts.
+
+Local receipt: **203 UI/state tests**, **619 Node tests /2 skips**, type/build
+checks and both isolated Chrome fixtures pass. Desktop/mobile screenshots were
+reviewed; no live agent, business API or existing browser profile was used. Scoped
+lint has no errors (warnings remain); repository-wide lint still has its seven
+pre-existing errors. This is source/synthetic validation, not human acceptance,
+a production rollout, a commit or a push.
 
 ## Validation
 
