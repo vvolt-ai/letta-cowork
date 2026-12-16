@@ -18,26 +18,26 @@ test('manual launches stay visible; macOS login launches and explicit hidden fla
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const lock = parse(readFileSync(new URL('../bun.lock', import.meta.url), 'utf8'));
 test('Electron 45 is exactly pinned in package and Bun lock metadata', () => {
-  assert.equal(pkg.devDependencies.electron, '45.3.0');
-  assert.equal(lock.workspaces[''].devDependencies.electron, '45.3.0');
-  assert.equal(lock.packages.electron[0], 'electron@45.3.0');
+  assert.equal(pkg.devDependencies.electron, '45.7.0');
+  assert.equal(lock.workspaces[''].devDependencies.electron, '45.7.0');
+  assert.equal(lock.packages.electron[0], 'electron@45.7.0');
 });
 test('native ABI mapping recognizes Electron 45 and rebuild stays on the local Bun toolchain', () => {
-  assert.equal(pkg.overrides['node-abi'], '4.40.0');
-  assert.equal(String(getAbi('45.3.0', 'electron')), '150');
+  assert.equal(pkg.overrides['node-abi'], '4.43.0');
+  assert.equal(String(getAbi('45.7.0', 'electron')), '150');
   assert.equal(pkg.scripts.rebuild, 'bunx --no-install electron-rebuild -f');
 });
 test('SDK/CLI upgrade is explicitly pinned with matching peer and embedded Node requirements', () => {
-  assert.equal(pkg.dependencies['@letta-ai/letta-agent-sdk'], '0.8.93');
-  assert.equal(pkg.dependencies['@letta-ai/letta-code'], '0.34.98');
+  assert.equal(pkg.dependencies['@letta-ai/letta-agent-sdk'], '0.8.96');
+  assert.equal(pkg.dependencies['@letta-ai/letta-code'], '0.34.101');
   const installed = name => JSON.parse(readFileSync(new URL(`../node_modules/@letta-ai/${name}/package.json`, import.meta.url), 'utf8'));
   const sdk = installed('letta-agent-sdk'), cli = installed('letta-code');
-  assert.equal(sdk.version, '0.8.93');
-  assert.equal(cli.version, '0.34.98');
-  assert.equal(lock.workspaces[''].dependencies['@letta-ai/letta-agent-sdk'], '0.8.93');
-  assert.equal(lock.workspaces[''].dependencies['@letta-ai/letta-code'], '0.34.98');
+  assert.equal(sdk.version, '0.8.96');
+  assert.equal(cli.version, '0.34.101');
+  assert.equal(lock.workspaces[''].dependencies['@letta-ai/letta-agent-sdk'], '0.8.96');
+  assert.equal(lock.workspaces[''].dependencies['@letta-ai/letta-code'], '0.34.101');
   assert.equal(semver.satisfies(cli.version, sdk.peerDependencies['@letta-ai/letta-code']), true);
-  assert.equal(semver.satisfies('0.34.97', sdk.peerDependencies['@letta-ai/letta-code']), false, 'SDK0.8.93 requires the new Code0.34.98 protocol floor');
+  assert.equal(semver.satisfies('0.34.100', sdk.peerDependencies['@letta-ai/letta-code']), false, 'SDK0.8.96 requires the new Code0.34.101 protocol floor');
   assert.equal(semver.satisfies('24.22.1', cli.engines.node), true);
   assert.equal(semver.satisfies('24.22.0', cli.engines.node), false);
   const source = readFileSync(new URL('../src/electron/libs/runner/sdk/session.ts', import.meta.url), 'utf8');

@@ -1,5 +1,118 @@
 # Dependency maintenance
 
+## Compatible/security dependency refresh — 2026-12-16
+
+Fresh registry metadata was checked for every direct package and override, not
+only Bun's cached outdated table (which missed Electron45.7.0). Bun remains the
+only lock owner; no npm lock was created. Code0.34.101 / SDK0.8.96, Letta
+client1.12.1, compiler/typescript-lsp6.0.3 and installer26.18.0 peers are unchanged.
+
+### Applied locally
+
+| Group | Updates |
+|---|---|
+| Desktop/native | Electron45.3.0 → **45.7.0**, actual embedded Node24.23.0 / ABI150 on darwin-arm64; node-abi4.40.0 →4.43.0; Sharp0.35.5 →0.35.6 |
+| Runtime/UI | Radix dialog1.3.4/dropdown2.2.4; Slack Bolt5.2.0; highlight.js11.13.0; ws8.23.2 |
+| Build/types | Vite8.4.4/plugin-react6.3.1; concurrently10.1.0; Node types26.6.12/React types19.3.4 |
+| Supported lint/format | typescript-eslint8.76.0; Prettier3.10.3; eslint-config-prettier10.2.0; TS resolver4.4.6; globals17.15.0; ESLint stays9.39.5 |
+| Compatible overrides | baseline-browser-mapping2.11.44, browserslist4.29.6, Hono4.13.27, form-data4.0.7, ip-address10.7.7, qs6.17.2 |
+| Security overrides | cross-spawn7.1.2 (all inspected consumers already use7.x); tar7.5.24, not8.x; ws8.23.2 |
+
+Lifecycle scripts were disabled. Only the reviewed Electron binary installer and
+strict existing Letta MemFS preparation were explicitly run; no native rebuild,
+browser download, app restart or installer release was performed. The new graph
+hoists Undici7, which no longer exports `File`: attachment construction now uses
+Node's built-in File/FormData together with ArrayBuffer-backed copied bytes.
+Synthetic multipart metadata/content tests exercise this without any email send.
+
+### Security findings and rejected unsafe fixes
+
+Fresh advisory records changed from **1 critical /24 high /5 moderate /1 low** to
+**0 critical /21 high /5 moderate /1 low**. These are advisory records, not proven
+exploits or distinct vulnerable-package counts. **This is not a clean audit or
+production security approval.** Remaining packages are tar, glob, minimatch and
+semver, including the packager's restricted semver7.7.x branch.
+
+Audit coverage is the installed package graph, not all embedded code. The pinned
+native CLI also contains bundled cross-spawn code; a package override does not
+rewrite that fingerprint-protected payload. Its Windows security behavior was
+not established here. Do not equate zero critical package-graph records with a
+verified fix for every bundled dependency or an all-platform clean bill of health.
+
+Tar8.1.9 was inspected and trialed because it clears the reported archive
+advisories. It is **not compatible with the current node-gyp consumer**:
+`tar.extract(options)` no longer returns its required streaming writable and
+throws `extract needs input or file`. The trial was reverted to the newest
+compatible7.5.24 patch before final validation. Do not force tar8 globally just
+to produce a green audit. An upstream rebuild/packager migration or separately
+reviewed adapter is required; the remaining archive advisories are an explicit
+release risk, not silently waived.
+
+TS7 stays held because typescript-eslint supports `<6.1.0`; ESLint10/@eslint/js10
+stay held because eslint-plugin-import declares support through9. Baileys7.2.3
+needs a prerelease-to-stable auth/session migration review. Playwright1.66 needs
+browser-binary/protocol validation; it stays1.65.1 without downloading browsers.
+The node-cron types stub and unrelated override major families are not forced
+across consumers. Newest does not automatically mean compatible or necessary.
+
+### Validation and delivery boundary
+
+Electron/renderer types and production builds pass; renderer output was directed
+to a fresh temporary build directory, preserving the already-dirty generated
+index. **619 Node tests pass /2 skip**, **190 UI/state tests pass**, **3 installed
+native SDK integrations pass**, and **15 real Electron45.7 checks pass**. These cover
+legacy JSON retention, PTY execution, Sharp processing,
+multipart bytes, app-builder archive creation and node-gyp file/stream header
+extraction. These use synthetic files, private profiles and local APIs, not live
+customer settings, memory/model access or business writes.
+
+Frozen Bun installation passes without changes. Repository lint remains at its
+prior **7 errors /1216 warnings** and formatting still reports **429 files**;
+there was no bulk rewrite. The separate pending environment/Stop work and dirty
+renderer were fingerprinted and preserved. No commit, push, app activation,
+other-platform physical validation or release is included in this work.
+
+## Paired runtime upgrade — 2026-12-16
+
+Desktop-only: exact Code **0.34.101** / SDK **0.8.96** replace 0.34.98 / 0.8.93.
+Registry `latest` was checked for both packages. Code's stable tag and npm gitHead
+agree on `13eea2da134dc0ec546989c4b601031071ca5e17`; SDK gitHead is
+`7eb0aee911760ab71e15c62fbea1564249e20ef8`. Both downloaded tarballs passed
+SHA-512 SRI verification. SDK's peer floor is `>=0.34.101 <0.35.0`; its source
+delta changes package/version metadata only. Node/Electron requirements and all
+other dependency resolutions are unchanged.
+
+The stock native payload SHA-256 is
+`1b4aa1d82b018fea77580521106d4ae6f272a0553e0a879809564b5784bf5c2a`.
+The install hook and Node/Bun launcher fingerprints are unchanged. The single
+access-refusal cleanup site was reviewed before updating the strict preservation
+fingerprint, handshake, pooled-host boundary and regression pins. Refusal marking,
+scope/ownership checks, approvals and cancellation were not relaxed. Installed
+SDK entry bytes match the verified artifact. Install used `--ignore-scripts`,
+followed only by Cowork's reviewed strict preparation; frozen Bun installation
+reports no changes. No broad dependency/audit update or advisory-count claim.
+
+Validation: Electron compilation and renderer/types production build pass; the
+renderer was built to a temporary directory to preserve the existing dirty
+`dist-react/index.html`. **613 Node tests pass / 2 skipped**, **190 UI/state
+tests** and **3 installed-runtime integrations** pass, including synthetic MemFS and explicit/Auto native tool
+registration. The initial full Node run exposed three pre-existing stale fixture
+checks in unchanged source: the conversation wrapper VM lacked registry/config
+dependencies, and the gateway fixture allowed 2000 bytes despite its current
+2028-byte payload. Tests now include registry admission/denial and retain the exact
+gateway schema fingerprint, safety wording and a 2-KiB payload budget.
+
+Repository-wide static checks are not clean: lint reports **7 errors / 1216
+warnings**, with all seven errors in files unchanged since HEAD; formatting
+reports **429 files**. No bulk lint/format rewrite was applied. `git diff --check`
+passes. Pre-existing session/pool edits and the dirty renderer/architecture files
+were verified preserved, not reset.
+
+Scope: current desktop checkout only. No backend/global CLI upgrade, app restart,
+installer, real-provider/customer-memory operation, GUI/nut.js installation,
+commit, push or deployment. Already-running sessions are not activated by changing
+the installed files; reload/restart and live acceptance remain separate actions.
+
 ## Paired runtime upgrade — 2026-12-09
 
 Desktop app version is **2.0.2**, per Bhavesh's release-version request. This changes packaged app/update-check identity, not the embedded Code/SDK version numbers. It does not create an installer, tag or published release-feed entry.

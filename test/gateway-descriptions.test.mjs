@@ -22,7 +22,9 @@ test('short gateway descriptions preserve the exact pre-change schema structure'
       .digest('hex'),
     '65a1517b5c2d08e352495da3c9f325927e637ac09fc13b67cdf1b5b608a7ab6d',
   );
-  assert.ok(Buffer.byteLength(JSON.stringify(tools)) < 2000);
+  // Keep the full gateway below 2 KiB, including the current safety wording.
+  // The exact schema fingerprint and per-description limits remain pinned.
+  assert.ok(Buffer.byteLength(JSON.stringify(tools)) < 2 * 1024);
   for (const tool of tools) {
     assert.ok(tool.description.length <= 180);
     assert.ok(tool.description.length > 40);

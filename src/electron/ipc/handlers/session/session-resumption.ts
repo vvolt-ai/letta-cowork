@@ -157,6 +157,7 @@ export async function handleContinueSession(
                     permissionGrants: runtimeSession.permissionGrants,
                 },
                 resumeConversationId: conversationId,
+                agentScopeHint: storedSession?.agentId || agentId,
                 lettaConnectionId: resolvedConnectionId,
                 onEvent: (e) => {
                     if (
@@ -169,6 +170,7 @@ export async function handleContinueSession(
                     emit(e);
                 },
                 onSessionUpdate: (updates) => {
+                    if(updates.agentId)updateStoredSession(conversationId,{agentId:updates.agentId,...(updates.lettaConnectionId?{lettaConnectionId:updates.lettaConnectionId}:{})});
                     if (
                         updates.lettaConversationId &&
                         updates.lettaConversationId !== conversationId
