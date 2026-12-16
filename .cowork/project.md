@@ -11,7 +11,7 @@ Electron desktop app wrapping the Letta Code agent runtime with Verivolt/Cowork 
 
 ## Stack
 
-- Electron 45.3.0 (Node24.22.2, ABI150; macOS13+); SDK0.8.96/Code0.34.101 exact pins (local desktop-only paired upgrade2026-12-16; reload/deployment not implied; retained MemFS rollout limits in docs/desktop-agent-sdk-runtime.md)
+- Electron 45.7.0 (verified Node24.23.0, ABI150 on macOS arm64; macOS13+); SDK0.8.96/Code0.34.101 exact pins (local dependency upgrade2026-12-16; reload/deployment not implied; retained MemFS rollout limits in docs/desktop-agent-sdk-runtime.md)
 - React 19.3
 - Vite 8
 - TypeScript 6.0.3 (compiler and typescript-lsp alias stay paired)
@@ -19,7 +19,7 @@ Electron desktop app wrapping the Letta Code agent runtime with Verivolt/Cowork 
 - Zustand 5
 - Bun package manager
 
-Dependency maintenance and held major migrations: `docs/dependency-maintenance.md` (runtime review2026-12-16). Desktop Code0.34.101 / SDK0.8.96 are installed together; earlier candidate/audit counts are historical, not fresh findings. Check current metadata rather than accepting a cached latest tag. No backend/global CLI change, app restart, release or deployment is implied.
+Dependency maintenance and held major migrations: `docs/dependency-maintenance.md` (dependency review2026-12-16). Desktop Code0.34.101 / SDK0.8.96 remain paired. Current audit still has 21 high/5 moderate/1 low records, with zero critical; tar8 failed node-gyp streaming compatibility, so do not globally force that major. Earlier counts are historical. Check fresh metadata rather than a cached latest tag. No backend/global CLI change, app restart, release or deployment is implied.
 
 ## Local commands
 

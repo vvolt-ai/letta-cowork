@@ -4,7 +4,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 
 import { app, shell } from "electron";
-import { FormData, File } from 'undici';
+// Use Node's built-in File/FormData together, not a hoisted Undici export.
 
 import { BASE_URL, clearEmailCredentials, getAccessToken, getAccountId, getInboxFolderId, getRefreshToken, saveAccountId, saveInboxFolderId } from "./helper.js";
 import { serverApiRequest, zohoApiRequest } from "./zohoApi.js";
@@ -402,7 +402,7 @@ async function uploadAttachmentToZoho(accountId: string, attachment: EmailAttach
     throw new Error(`Attachment ${attachment.name} exceeds 20MB limit`);
   }
 
-  const file = new File([buffer], attachment.name, { type: attachment.mimeType ?? 'application/octet-stream' });
+  const file = new File([Uint8Array.from(buffer)], attachment.name, { type: attachment.mimeType ?? 'application/octet-stream' });
   const formData = new FormData();
   formData.append('attach', file);
 

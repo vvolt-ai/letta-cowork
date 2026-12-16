@@ -20,7 +20,7 @@ test('electron-store 12 retains legacy JSON values and path without touching rea
 });
 const require=createRequire(import.meta.url);
 test('updated Electron keeps the installed PTY native binding executable',{skip:!process.versions.electron},async()=>{
- assert.equal(process.versions.electron,'45.3.0');assert.equal(process.versions.modules,'150');
+ assert.equal(process.versions.electron,'45.7.0');assert.equal(process.versions.modules,'150');
  const pty=require('node-pty');await new Promise((resolve,reject)=>{let output='';const windows=process.platform==='win32';const child=pty.spawn(windows?'cmd.exe':'/bin/sh',windows?['/c','echo PTY_DEPENDENCY_OK']:['-c','printf PTY_DEPENDENCY_OK'],{cwd:tmpdir(),env:{PATH:process.env.PATH??'/usr/bin:/bin'}});const timer=setTimeout(()=>{child.kill();reject(Error('Synthetic PTY did not exit'));},5000);child.onData(chunk=>output+=chunk);child.onExit(({exitCode})=>{clearTimeout(timer);try{assert.equal(exitCode,0);assert.match(output,/PTY_DEPENDENCY_OK/);resolve();}catch(error){reject(error);}});});
 });
 test('updated Electron can execute Sharp image processing',{skip:!process.versions.electron},async()=>{

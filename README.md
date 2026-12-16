@@ -4,9 +4,9 @@
 
 [![Platform](https://img.shields.io/badge/platform-%20macOS%20%7C%20Linux-lightgrey.svg)](https://github.com/letta-ai/letta-cowork/releases)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Electron](https://img.shields.io/badge/Electron-39.2.7-blue.svg)](https://www.electronjs.org/)
-[![React](https://img.shields.io/badge/React-19.2.3-blue.svg)](https://react.dev/)
-[![Vite](https://img.shields.io/badge/Vite-7.3.1-blue.svg)](https://vitejs.dev/)
+[![Electron](https://img.shields.io/badge/Electron-45.7.0-blue.svg)](https://www.electronjs.org/)
+[![React](https://img.shields.io/badge/React-19.3.1-blue.svg)](https://react.dev/)
+[![Vite](https://img.shields.io/badge/Vite-8.4.4-blue.svg)](https://vitejs.dev/)
 
 A desktop application for running Letta Code agents with a visual interface.
 
