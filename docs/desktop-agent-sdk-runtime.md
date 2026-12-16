@@ -1,6 +1,33 @@
 # Desktop Agent SDK execution
 
-## Current pair — 2026-12-09 (local, activation separate)
+## Current pair — 2026-12-16 (local, activation separate)
+
+Exact Code **0.34.101** / SDK **0.8.96** are installed and locked together.
+The SDK requires Code `>=0.34.101 <0.35.0`. Registry artifact SRI, stable Code tag,
+the exact runtime-preservation fingerprint, native handshake and pooled-host
+identity were verified together. SDK0.8.96 still omits the typed bootstrap
+`memfsEnabled` field at runtime; fresh device-status/directory verification remains
+required. See [dependency validation and activation limits](dependency-maintenance.md).
+
+The [Code delta](https://github.com/letta-ai/letta-code/compare/v0.34.98...v0.34.101)
+includes safer stream/approval continuation recovery, external-controller
+reconnection, bounded subagent launches/partial results, reusable Workflow workers,
+MCP discovery/context fixes, and native critical-deletion guardrails. These are
+embedded native behaviors where the existing toolset and permissions admit them,
+not new Cowork UI/API grants or proof of a security sandbox. The new optional
+external-tool parallel-safety capability is not automatically enabled for Cowork
+tools; current scheduling/ownership behavior is retained. SDK's corresponding
+[source delta](https://github.com/letta-ai/letta-agent-sdk/compare/0c97b25cd698cb5bca90884ab9c7c944b4028dd0...7eb0aee911760ab71e15c62fbea1564249e20ef8)
+contains version/peer metadata updates, not a new runtime API.
+
+Validation uses synthetic local services and private temporary profiles. No live
+provider, production memory, GUI automation, backend/global CLI, running-app
+reload, release or deployment was performed. Existing dialogs, pending turns and
+unrelated dirty files were preserved. New native behavior needs a separately
+authorized app restart/new session and live acceptance; dependency installation
+alone does not hot-replace the already-loaded app runtime.
+
+## Previous pair — 2026-12-09 (historical receipt)
 
 Exact Code **0.34.98** (stable tag/npm gitHead `17026e2fb2f4b04127477230577a0d5ad11e155d`) / SDK **0.8.93** (gitHead `0c97b25cd698cb5bca90884ab9c7c944b4028dd0`). Both tarballs passed SHA-512 SRI checks. The SDK now requires Code `>=0.34.98 <0.35.0`; pins, Bun lock, handshake, memory verifier and pooled-host identity move together. Node/Electron floors are unchanged. SDK0.8.93 still omits the typed bootstrap memory-enabled field at runtime, so the existing fresh-status compatibility check remains necessary.
 

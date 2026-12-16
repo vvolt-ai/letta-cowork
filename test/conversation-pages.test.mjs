@@ -124,11 +124,15 @@ test('rejects a response arriving after the total time budget', async () => {
 // importing the Electron/API service graph. Keep mapping and signature regressions visible.
 const agentsSource = readFileSync(new URL('../src/electron/services/agents/index.ts', import.meta.url), 'utf8');
 const wrapperSource = agentsSource.slice(agentsSource.indexOf('export async function listLettaConversations('), agentsSource.indexOf('\nfunction normalizeApprovalCandidatesFromRun'));
-function wrapperWith(createLettaClient) {
+function wrapperWith(createLettaClient, overrides = {}) {
   const js = ts.transpileModule(wrapperSource, {
     compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS },
   }).outputText;
-  const context = { exports: {}, createLettaClient, loadConversationPages, console: { error() {} } };
+  const context = {
+    exports: {}, createLettaClient, loadConversationPages, console: { error() {} },
+    getLettaApiConfig: () => ({ source: 'local' }),
+    ...overrides,
+  };
   vm.runInNewContext(js, context);
   return context.exports.listLettaConversations;
 }
@@ -148,4 +152,40 @@ test('public wrapper creates exactly one connection-scoped client and preserves 
 test('public wrapper rejects failed pagination rather than returning partial navigation', async () => {
   const { client } = mockPages([[row('a')], new Error('mock failure')]);
   await assert.rejects(wrapperWith(() => client)('agent-a'), /Failed to fetch conversations from Letta/);
+});
+
+test('Vera wrapper verifies registry admission before constructing the scoped pagination client', async () => {
+  const { client } = mockPages([[row('a')], []]);
+  const events = [], api = {};
+  const list = wrapperWith(connectionId => {
+    events.push('client');
+    assert.equal(connectionId, 'connection-a');
+    return client;
+  }, {
+    getLettaApiConfig: () => ({ source: 'vera', baseURL: 'https://fixture.invalid/letta/runtime' }),
+    getVeraCoworkApiClient: () => api,
+    veraRuntimeActorIdentity: () => 'fixture-actor',
+    requireLettaRegistryTarget: async (selectedApi, input) => {
+      events.push('admission');
+      assert.equal(selectedApi, api);
+      assert.equal(input.agentId, 'agent-a');
+      assert.equal(input.connectionId, 'connection-a');
+      assert.equal(input.expectedRuntimeBaseUrl, 'https://fixture.invalid/letta/runtime');
+      input.assertCurrent();
+    },
+  });
+  assert.equal((await list('agent-a', 'connection-a')).length, 1);
+  assert.deepEqual(events, ['admission', 'client']);
+});
+
+test('Vera wrapper does not create a client or read pages after registry admission is denied', async () => {
+  let created = 0;
+  const list = wrapperWith(() => { created++; throw Error('Unexpected client creation'); }, {
+    getLettaApiConfig: () => ({ source: 'vera' }),
+    getVeraCoworkApiClient: () => ({}),
+    veraRuntimeActorIdentity: () => 'fixture-actor',
+    requireLettaRegistryTarget: async () => { throw Error('REGISTRY_ADMISSION_DENIED'); },
+  });
+  await assert.rejects(list('agent-a'), /REGISTRY_ADMISSION_DENIED/);
+  assert.equal(created, 0);
 });

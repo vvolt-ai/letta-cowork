@@ -1,5 +1,46 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-16
+
+Desktop-only: exact Code **0.34.101** / SDK **0.8.96** replace 0.34.98 / 0.8.93.
+Registry `latest` was checked for both packages. Code's stable tag and npm gitHead
+agree on `13eea2da134dc0ec546989c4b601031071ca5e17`; SDK gitHead is
+`7eb0aee911760ab71e15c62fbea1564249e20ef8`. Both downloaded tarballs passed
+SHA-512 SRI verification. SDK's peer floor is `>=0.34.101 <0.35.0`; its source
+delta changes package/version metadata only. Node/Electron requirements and all
+other dependency resolutions are unchanged.
+
+The stock native payload SHA-256 is
+`1b4aa1d82b018fea77580521106d4ae6f272a0553e0a879809564b5784bf5c2a`.
+The install hook and Node/Bun launcher fingerprints are unchanged. The single
+access-refusal cleanup site was reviewed before updating the strict preservation
+fingerprint, handshake, pooled-host boundary and regression pins. Refusal marking,
+scope/ownership checks, approvals and cancellation were not relaxed. Installed
+SDK entry bytes match the verified artifact. Install used `--ignore-scripts`,
+followed only by Cowork's reviewed strict preparation; frozen Bun installation
+reports no changes. No broad dependency/audit update or advisory-count claim.
+
+Validation: Electron compilation and renderer/types production build pass; the
+renderer was built to a temporary directory to preserve the existing dirty
+`dist-react/index.html`. **613 Node tests pass / 2 skipped**, **190 UI/state
+tests** and **3 installed-runtime integrations** pass, including synthetic MemFS and explicit/Auto native tool
+registration. The initial full Node run exposed three pre-existing stale fixture
+checks in unchanged source: the conversation wrapper VM lacked registry/config
+dependencies, and the gateway fixture allowed 2000 bytes despite its current
+2028-byte payload. Tests now include registry admission/denial and retain the exact
+gateway schema fingerprint, safety wording and a 2-KiB payload budget.
+
+Repository-wide static checks are not clean: lint reports **7 errors / 1216
+warnings**, with all seven errors in files unchanged since HEAD; formatting
+reports **429 files**. No bulk lint/format rewrite was applied. `git diff --check`
+passes. Pre-existing session/pool edits and the dirty renderer/architecture files
+were verified preserved, not reset.
+
+Scope: current desktop checkout only. No backend/global CLI upgrade, app restart,
+installer, real-provider/customer-memory operation, GUI/nut.js installation,
+commit, push or deployment. Already-running sessions are not activated by changing
+the installed files; reload/restart and live acceptance remain separate actions.
+
 ## Paired runtime upgrade — 2026-12-09
 
 Desktop app version is **2.0.2**, per Bhavesh's release-version request. This changes packaged app/update-check identity, not the embedded Code/SDK version numbers. It does not create an installer, tag or published release-feed entry.
