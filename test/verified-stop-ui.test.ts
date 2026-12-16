@@ -3,7 +3,8 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {useAppStore} from '../src/ui/store/useAppStore';
 import {clearAssistantDraft,getAssistantDraft} from '../src/ui/store/assistantDraftStore';
-import {requestConversationStop,markStopRequested,hasUnsettledStop,refuseInputDuringStop,isPromptTurnRunning} from '../src/ui/utils/request-stop';
+import {requestConversationStop,markStopRequested,hasUnsettledStop,refuseInputDuringStop,isPromptTurnRunning,hasBlockedConversationOwner,stopRecoveryLabel} from '../src/ui/utils/request-stop';
+import {ChatWorkspace} from '../src/ui/features/chat/components/ChatWorkspace';
 import {ConversationHeader} from '../src/ui/features/chat/components/ConversationHeader';
 import {PromptTextArea} from '../src/ui/features/chat/components/PromptInput/PromptTextArea';
 const id='verified-stop-ui',client='current-client';
@@ -11,6 +12,32 @@ const emit=(event:any)=>useAppStore.getState().handleServerEvent(event);
 const state=()=>useAppStore.getState().sessions[id];
 const phase=(stopState:string,stopRequestId='stop-one')=>emit({type:'session.status',payload:{sessionId:id,status:stopState==='verified'?'idle':stopState==='unverified'?'error':'running',stopState,stopRequestId,error:stopState==='unverified'?'SDK_STOP_NOT_VERIFIED':undefined}});
 beforeEach(()=>{clearAssistantDraft(id);useAppStore.setState({sessions:{},activeSessionId:id,prompt:'typed next instruction',pendingStart:false,globalError:null,notifications:[],fetchSessionHistory:()=>undefined,ipcSendEvent:undefined});emit({type:'session.status',payload:{sessionId:id,status:'running'}});emit({type:'stream.user_prompt',payload:{sessionId:id,prompt:'previous instruction'}});emit({type:'stream.message',payload:{sessionId:id,message:{type:'assistant',content:'Observed answer',uuid:'observed-answer',clientRunId:client}}});});
+for(const code of ['SDK_PREVIOUS_TURN_ACTIVE_OR_UNVERIFIED','SDK_CONVERSATION_ACTIVE'])test('ownership error offers an explicit scoped Stop without automatic cancellation or replay: '+code,()=>{
+ const sent:any[]=[];emit({type:'session.status',payload:{sessionId:'unrelated-conversation',status:'running'}});
+ emit({type:'session.status',payload:{sessionId:id,status:'error',error:code}});
+ expect(hasBlockedConversationOwner(state())).toBe(true);expect(hasUnsettledStop(state())).toBe(false);expect(stopRecoveryLabel(state())).toBe('Stop previous turn');expect(isPromptTurnRunning(state())).toBe(false);
+ expect(sent).toHaveLength(0);expect(useAppStore.getState().prompt).toBe('typed next instruction');
+ requestConversationStop(id,e=>sent.push(e));requestConversationStop(id,e=>sent.push(e));
+ expect(sent).toEqual([{type:'session.stop',payload:{sessionId:id}}]);expect(stopRecoveryLabel(state())).toBe('Stop verification pending');expect(useAppStore.getState().sessions['unrelated-conversation'].ephemeral.stopState).toBeUndefined();
+ phase('stopping');phase('unverified');expect(stopRecoveryLabel(state())).toBe('Retry Stop verification');
+ requestConversationStop(id,e=>sent.push(e));phase('stopping','stop-two');phase('verified','stop-two');
+ expect(stopRecoveryLabel(state())).toBeNull();expect(hasBlockedConversationOwner(state())).toBe(false);expect(sent.every(e=>e.type==='session.stop')).toBe(true);expect(useAppStore.getState().prompt).toBe('typed next instruction');
+});
+test('ownership recovery action is rendered in the actual chat error banner and does not dispatch on render',()=>{
+ emit({type:'session.status',payload:{sessionId:id,status:'error',error:'SDK_PREVIOUS_TURN_ACTIVE_OR_UNVERIFIED'}});
+ const sent:any[]=[],noop=()=>{};
+ // Zustand SSR reads its initial snapshot rather than the live store. Supply
+ // only synthetic session data there for this render, and restore it afterward.
+ const initial=useAppStore.getInitialState(),saved=initial.sessions;
+ try{
+  initial.sessions=useAppStore.getState().sessions;
+  const html=renderToStaticMarkup(createElement(ChatWorkspace,{activeSessionId:id,visibleMessages:[],hasNewMessages:false,shouldAutoScroll:false,agentStatus:'error',partialMessage:'',showPartialMessage:false,partialReasoning:'',isHistoryLoading:false,hasMoreHistory:false,reasoningSteps:[],toolExecutions:[],cliResults:[],onScroll:noop,onScrollToBottom:noop,onSendMessage:noop,onLoadMoreHistory:noop,sendEvent:e=>sent.push(e),scrollContainerRef:{current:null},messagesEndRef:{current:null},activityOpen:false,onToggleActivity:noop}));
+  expect(html).toMatch(/<button[^>]*>Stop previous turn<\/button>/);expect(sent).toHaveLength(0);
+ }finally{initial.sessions=saved;}
+});
+test('unrelated network/auth errors do not offer ownership Stop recovery',()=>{
+ for(const error of ['fetch failed','401 unauthorized'])expect(stopRecoveryLabel({ephemeral:{errorMessage:error}})).toBeNull();
+});
 test('Stop intent retains active state, pending cards and received text rather than optimistic Idle',()=>{
  emit({type:'permission.request',payload:{sessionId:id,toolUseId:'fixture-call',toolName:'Read',input:{}}});const sent:any[]=[];requestConversationStop(id,e=>sent.push(e));expect(sent).toEqual([{type:'session.stop',payload:{sessionId:id}}]);expect(state().status).toBe('running');expect(state().ephemeral.stopState).toBe('stopping');expect(state().permissionRequests).toHaveLength(1);expect(getAssistantDraft(id)?.content).toBe('Observed answer');expect(hasUnsettledStop(state())).toBe(true);requestConversationStop(id,e=>sent.push(e));expect(sent).toHaveLength(1);
 });

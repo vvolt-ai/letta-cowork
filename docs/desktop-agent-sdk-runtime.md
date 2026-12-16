@@ -1,5 +1,62 @@
 # Desktop Agent SDK execution
 
+## Previous-owner recovery action — 2026-12-15
+
+`SDK_PREVIOUS_TURN_ACTIVE_OR_UNVERIFIED` / `SDK_CONVERSATION_ACTIVE` reject a new
+request before submission when the earlier conversation owner cannot be released
+safely. UI `error` state is not proof that the previous model/tools stopped. The
+chat error banner now offers **Stop previous turn**, even though normal running
+controls are hidden. This calls only the existing conversation-scoped Stop path
+after an explicit click. Pending verification disables duplicate clicks; a failed
+stop offers **Retry Stop verification**. Verified stop permits a new explicit user
+instruction; nothing automatically replays the failed prompt or business action.
+
+Owner checks, terminal readback, pending tool/child checks and unknown-run fences
+are unchanged. Missing controllers remain unverified, not silently reset. Fixed
+`[sdk-owner-recovery]` reason codes distinguish active local consumers/streams,
+missing run identity, scope/terminal mismatches and read/cleanup failures without
+logging run IDs, prompts, payloads, credentials or raw exceptions. A trace ID is
+included only when it is a UUID. These diagnostics explain refusal; they do not
+grant cancellation authority or assert that work has stopped.
+
+## Scoped secrets for native commands — 2026-12-15
+
+Session initialization resolves the authenticated agent's Vera runtime environment
+after ownership validation. Both Cowork custom tools and the owned native SDK
+worker now receive that snapshot. This uses the process-scoped spawn environment
+(also the installed SDK's local-server mechanism), not global `process.env`,
+command arguments, settings files, model instructions or renderer state. The
+external-server SDK connection does not itself inject a session environment.
+
+Native launch freezes a bounded application-only snapshot. Harness controls and
+memory/identity, executable search paths, shell preload hooks, Node/Electron/Git
+controls and proxy/loader overrides cannot be replaced by secret entries. Invalid
+names, NUL values, ambiguous case aliases or snapshots above 64 KiB fail with a
+generic code, not key names or values. Existing ambient credential isolation stays
+intact. Do not fetch/copy credentials into chat to compensate for a load failure.
+
+Pool reuse now also requires identical effective environment contents. The
+signature is process-private/keyed and never logged. Secret rotation/removal on a
+new session/lease acquisition creates a different worker; idle older snapshots for
+the same actor/agent boundary retire without consuming pool capacity indefinitely.
+Active turns and uncertain-run fences are not silently stopped or cleared. This
+does not hot-reload an already active session's secrets: its existing snapshot is
+retained until that session ends. Existing secret-cache invalidation and account,
+agent, connection, provider and native-memory boundaries remain in effect.
+
+Values remain covered by output/error redaction, including native worker values.
+`runtime_env_applied` identifies a successful resolver step;
+`native_runtime_env_bound` identifies the native lease handoff. These logs expose
+no environment names/values. A bound empty snapshot does not prove a particular
+secret exists; check `runtime_env_unavailable` / `skipped_no_vera_session` and
+perform a presence-only command in a freshly activated session if needed.
+
+Local tests/build do not activate the running app or verify a real Tracker token.
+After a separately authorized app restart/new session, check only
+`SHIPMENT_TRACKER_TOKEN` presence, then use the approved `logistic-shipment` helper
+for an authorized read-only count. No real credentials, production reads, memory
+cleanup, restart, commit, push or deployment are part of the source tests.
+
 ## Current pair — 2026-12-16 (local, activation separate)
 
 Exact Code **0.34.101** / SDK **0.8.96** are installed and locked together.

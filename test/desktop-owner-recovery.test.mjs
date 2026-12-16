@@ -37,3 +37,16 @@ test('recovery cancellation cannot clear pending local tool effects', {timeout:1
 test('ownership failure is explained without a misleading wait-five-minutes instruction',()=>{
   for(const code of ['SDK_PREVIOUS_TURN_ACTIVE_OR_UNVERIFIED','SDK_CONVERSATION_ACTIVE']) { const message=sessionErrorMessage(Error(code)); assert.match(message,/did not send a message/); assert.match(message,/Other conversations/); assert.doesNotMatch(message,/5 minutes|sign in|Authentication failed/); }
 });
+test('refusal diagnostics name the local reason without prompts, run IDs or raw errors',async()=>{
+ const old=console.info,events=[];console.info=(...args)=>events.push(args.join(' '));
+ try{
+  const f=fixture();f.owner.controls.ownedRuns.clear();f.owner._conversationId='private-conversation-must-not-log';
+  assert.equal(await f.owner.releaseForContinuation(new AbortController().signal),false);
+  assert(events.some(e=>e.includes('owned_run_ids_unavailable')));
+  const broken=fixture();broken.owner.scope.client.runs.retrieve=async()=>{throw Error('synthetic-private-error-payload');};
+  assert.equal(await broken.owner.releaseForContinuation(new AbortController().signal),false);
+  assert(events.some(e=>e.includes('read_or_cleanup_failed')));
+  const text=events.join('\n');for(const secret of ['private-conversation-must-not-log','synthetic-private-error-payload','run-fixture'])assert(!text.includes(secret));
+  assert.equal(f.closes,0);assert.equal(broken.closes,0);
+ }finally{console.info=old;}
+});

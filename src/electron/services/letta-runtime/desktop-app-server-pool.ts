@@ -1,5 +1,8 @@
 import { createHash } from 'node:crypto';
+
 import { startDesktopAppServer, type DesktopNativeOptions, type DesktopNativeBinding } from './native-host.js';
+import { snapshotNativeRuntimeEnv, nativeRuntimeEnvBoundary } from './native-runtime-env.js';
+
 import type { DesktopNativeControls } from '../../libs/runner/sdk/native-controls.js';
 
 export interface DesktopPoolRequest extends DesktopNativeOptions {
@@ -10,6 +13,7 @@ interface RuntimeOwner { request: DesktopPoolRequest; released: boolean; }
 interface Host {
   key: string;
   binding: DesktopNativeBinding;
+  request: DesktopPoolRequest;
   assertCurrent(): void;
   owners: Map<string, RuntimeOwner>;
   fences: Set<string>;
@@ -21,7 +25,7 @@ function providerBase(value: string) {
   if (url.username || url.password || url.search || url.hash || !['http:', 'https:'].includes(url.protocol)) throw Error('SDK_POOL_PROVIDER_INVALID');
   return url.href.replace(/\/+$/, '').replace(/\/v1$/, '');
 }
-export function desktopPoolBoundary(request: DesktopPoolRequest): string {
+function desktopActorBoundary(request: DesktopPoolRequest): string {
   if (!request.scopeKey || !request.agentId || !request.conversationId || !request.provider.apiKey) throw Error('SDK_POOL_SCOPE_REQUIRED');
   // Native memory policy and agent identity remain isolated. Old memory-off
   // hosts cannot be reused as memory-enabled hosts; CWD/tools remain per lease.
@@ -29,6 +33,9 @@ export function desktopPoolBoundary(request: DesktopPoolRequest): string {
     request.provider.source === 'vera' ? null : digest(request.provider.apiKey),
     new Headers(request.provider.defaultHeaders).get('x-letta-connection-id'),
     request.agentId, request.memoryEnabled ? 'desktop-native-memfs-preserve-v1' : 'desktop-stateless-memfs-off-v1', '0.34.101']);
+}
+export function desktopPoolBoundary(request: DesktopPoolRequest): string {
+  return digest([desktopActorBoundary(request), nativeRuntimeEnvBoundary(request.runtimeEnv)]);
 }
 function runtimeKey(request: DesktopPoolRequest) {
   return digest([providerBase(request.provider.baseURL), request.agentId, request.conversationId]);
@@ -124,6 +131,7 @@ export class DesktopAppServerPool {
   async acquire(request: DesktopPoolRequest): Promise<DesktopNativeBinding> {
     if (this.closed || !this.admission) throw Error('SDK_POOL_CLOSED');
     request.signal.throwIfAborted(); request.assertCurrent();
+    request = {...request, runtimeEnv: snapshotNativeRuntimeEnv(request.runtimeEnv)};
     const key = desktopPoolBoundary(request), runtime = runtimeKey(request);
     if (this.runtimeOwners.has(runtime)) throw Error('SDK_RUNTIME_ALREADY_OWNED');
     const owner: RuntimeOwner = {request, released: false};
@@ -132,6 +140,13 @@ export class DesktopAppServerPool {
       // A failed retirement retains its host/capacity fence, not a global
       // outage for unrelated healthy boundaries.
       await this.pruneIdleInvalid().catch(() => undefined);
+      // Retire only idle older snapshots for this exact actor/agent boundary.
+      // Active turns retain their snapshot and all existing cancellation fences.
+      for (const host of this.hosts.values()) {
+        if (host.key !== key && !host.owners.size && !host.fences.size &&
+            desktopActorBoundary(host.request) === desktopActorBoundary(request))
+          await waitForCaller(this.retire(host), request.signal);
+      }
       if (this.terminating.has(key)) await waitForCaller(this.terminating.get(key)!, request.signal);
       request.signal.throwIfAborted(); request.assertCurrent();
       if (this.closed || !this.admission) throw Error('SDK_POOL_CLOSED');
@@ -148,7 +163,7 @@ export class DesktopAppServerPool {
           startup = Promise.resolve().then(() => this.launch({...request, signal: controller.signal,
             authorizeRelayRequest: (method, path, bytes) => authorizeDesktopPoolRelay(owners.values(), method, path, bytes),
           })).then(async binding => {
-            const started: Host = {key, binding, owners, fences: new Set(), retired: false, assertCurrent: request.assertCurrent};
+            const started: Host = {key, binding, request, owners, fences: new Set(), retired: false, assertCurrent: request.assertCurrent};
             this.hosts.set(key, started);
             if (this.closed) { await this.retire(started); throw Error('SDK_POOL_CLOSED'); }
             return started;

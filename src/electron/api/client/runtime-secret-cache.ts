@@ -3,7 +3,7 @@ import { waitForRead } from '../../services/letta-runtime/read-deadline.js';
 
 export type RuntimeSecretCacheOutcome = 'hit' | 'miss' | 'joined';
 export type RuntimeSecretClearReason = 'manual_refresh' | 'actor_context_changed' | 'auth_context_changed' | 'settings_refresh' | 'secret_write' | 'secret_delete' | 'missing_verified_context';
-const diagnosticEvents = ['cache_created', 'cache_hit', 'cache_miss', 'cache_joined', 'fetch_started', 'fetch_succeeded', 'fetch_failed', 'cache_cleared', 'cache_evicted', 'inherited_env', 'skipped_no_vera_session', 'cache_bypassed', 'runtime_env_applied', 'runtime_env_unavailable'] as const;
+const diagnosticEvents = ['cache_created', 'cache_hit', 'cache_miss', 'cache_joined', 'fetch_started', 'fetch_succeeded', 'fetch_failed', 'cache_cleared', 'cache_evicted', 'inherited_env', 'skipped_no_vera_session', 'cache_bypassed', 'runtime_env_applied', 'runtime_env_unavailable', 'native_runtime_env_bound'] as const;
 type DiagnosticEvent = typeof diagnosticEvents[number];
 const diagnosticReasons = new Set(['manual_refresh', 'actor_context_changed', 'auth_context_changed', 'settings_refresh', 'secret_write', 'secret_delete', 'missing_verified_context', 'timeout', 'invalidated', 'read_failed']);
 /** Deliberately no error bodies, environment names/values, user/agent IDs or URLs. */

@@ -5,7 +5,7 @@ import { ConversationHeader } from "./ConversationHeader";
 import { PlanModePanel } from "./PlanModePanel";
 import { PromptInput } from "./PromptInput";
 import { useAppStore } from "../../../store/useAppStore";
-import {hasUnsettledStop,requestConversationStop} from '../../../utils/request-stop';
+import {hasUnsettledStop,requestConversationStop,stopRecoveryLabel} from '../../../utils/request-stop';
 import { DecisionPanel } from "../../system/components/DecisionPanel";
 
 import type { IndexedMessage } from "../../../hooks/useMessageWindow";
@@ -84,6 +84,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
   const activeSession = useAppStore((state) => (activeSessionId ? state.sessions[activeSessionId] : undefined));
   const showReasoningInChat = useAppStore((state) => state.showReasoningInChat);
   const errorMessage = activeSession?.ephemeral?.errorMessage;
+  const recoveryStopLabel=stopRecoveryLabel(activeSession);
   const stopWarning=activeSession?.ephemeral?.stopWarning;
   const queuedMessages=activeSession?.ephemeral?.queuedMessageRequests?.length??0;
   const recoveryMessage = activeSession?.ephemeral?.recoveryMessage;
@@ -231,7 +232,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
                 <div>
                   <div className="font-medium">Couldn’t complete this request</div>
                   <div className="mt-0.5 text-xs leading-5 opacity-90">{errorMessage}</div>
-                  {activeSessionId&&hasUnsettledStop(activeSession)?<button type="button" className="mt-2 rounded border px-2 py-1 text-xs" disabled={activeSession?.ephemeral.stopState==='stopping'} onClick={()=>requestConversationStop(activeSessionId,sendEvent)}>{activeSession?.ephemeral.stopState==='stopping'?'Stop verification pending':'Retry Stop verification'}</button>:null}
+                  {activeSessionId&&recoveryStopLabel?<button type="button" className="mt-2 rounded border px-2 py-1 text-xs" disabled={activeSession?.ephemeral.stopState==='stopping'} onClick={()=>requestConversationStop(activeSessionId,sendEvent)}>{recoveryStopLabel}</button>:null}
                 </div>
               </div>
             </div>

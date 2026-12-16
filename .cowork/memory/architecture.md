@@ -28,6 +28,37 @@ cancellation, commit, push or deployment is implied. Plan execution separately.
 
 ## Runtime shape
 
+Owner-recovery UI fix (2026-12-15, approved): ownership errors must expose the
+existing exact-conversation Stop action even when error state hides normal Stop.
+Keep ownership/refusal checks; no automatic cancellation, fence reset, success
+fabrication or prompt replay. Fixed-code owner diagnostics exclude payloads,
+credentials and run IDs. Pending explicit Stop disables duplicate clicks; failed
+verification remains retryable through the same scoped path. Build/tests are not
+proof the reported live owner has stopped or the running UI has reloaded.
+Validated: Node 24 full build (renderer output isolated in a temporary directory
+to preserve existing artifacts), 212 Node/native tests and 32 Bun UI tests with
+the synthetic browser-storage preload. Actual error-banner SSR includes the Stop
+action; rendering itself emits no request. Scoped recovery lint has no errors
+(warnings remain). No live Stop, automatic replay, restart, commit or push ran.
+
+Native command secrets handoff (2026-12-15, approved): forward resolved agent-scoped
+runtimeEnv into the owned native process, not global process.env or command args.
+Filter harness/environment-control variables, snapshot before startup and partition
+worker reuse by an in-memory keyed environment signature. Rotate/remove by new
+worker acquisition; retire idle older snapshots, never kill active owned turns or
+bypass uncertain-run fences. Preserve redaction, account/agent/provider scopes and
+native-memory ownership. Validate session/child-process presence with synthetic
+fixtures plus rotation/removal/isolation/cancellation tests. No secret values in
+logs or docs. No live count, app restart, commit or push is included. See
+docs/desktop-agent-sdk-runtime.md for the native runtime contract.
+Validated locally: full desktop build and 181 targeted Node/installed-SDK tests
+pass, including an actual native exec_command with synthetic token presence and
+no value in output/model requests. Scoped runtime lint has 0 errors (warnings
+remain); whole-repo lint has 7 errors in unchanged files and format-check reports
+existing repository-wide issues. Pre-existing generated index bytes were preserved.
+Live secret resolution, app activation and real Shipment Tracker count remain
+pending a separately authorized restart/new session; never infer those from tests.
+
 Electron app with React UI, Electron main process services, preload bridge, IPC handlers, and local client tools. It talks to `vera-cowork-server` for auth/channel/email/scheduler/backend runtime features.
 
 ## Key areas

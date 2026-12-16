@@ -12,6 +12,30 @@ function request(n=1,extra={}){const ctrl=new AbortController(),conversationId=c
 function submitted(r,run='run-fixture-'+r.conversationId){r.controls.outgoing(JSON.stringify({type:'input',runtime:r.controls.scope,request_id:'reused-local-request',payload:{kind:'create_message',messages:[{client_message_id:r.controls.messageId}]}}));r.controls.incoming(JSON.stringify({type:'update_loop_status',runtime:r.controls.scope,loop_status:{client_message_ids_by_run_id:{[run]:[r.controls.messageId]}}}));return run;}
 function hostFixture(){const calls=[],hosts=[];const launch=async options=>{calls.push(options);const state={closed:0,alive:true};hosts.push(state);return{url:'ws://127.0.0.1:'+hosts.length,authToken:'fixture-capability',isAlive:()=>state.alive,close:async()=>{state.closed++;state.alive=false;}};};return{calls,hosts,launch};}
 
+test('secret rotation and removal launch new isolated workers and retire idle older snapshots',async()=>{
+ const f=hostFixture(),pool=new DesktopAppServerPool(f.launch,2),env={SHIPMENT_TRACKER_TOKEN:'synthetic-first'};
+ const first=await pool.acquire(request(1,{runtimeEnv:env}));env.SHIPMENT_TRACKER_TOKEN='synthetic-mutated';
+ assert.equal(f.calls[0].runtimeEnv.SHIPMENT_TRACKER_TOKEN,'synthetic-first');assert(Object.isFrozen(f.calls[0].runtimeEnv));await first.release(true);
+ const next=await pool.acquire(request(2,{runtimeEnv:{SHIPMENT_TRACKER_TOKEN:'synthetic-rotated'}}));
+ assert.equal(f.hosts[0].closed,1);assert.equal(f.calls.length,2);await next.release(true);
+ const removed=await pool.acquire(request(3,{runtimeEnv:{}}));assert.equal(f.hosts[1].closed,1);assert.equal(f.calls[2].runtimeEnv.SHIPMENT_TRACKER_TOKEN,undefined);await removed.release(true);await pool.shutdown();
+});
+test('active older snapshots stay owned and cannot share secrets with a rotated worker',async()=>{
+ const f=hostFixture(),pool=new DesktopAppServerPool(f.launch),first=await pool.acquire(request(1,{runtimeEnv:{KEY:'synthetic-old'}}));
+ const next=await pool.acquire(request(2,{runtimeEnv:{KEY:'synthetic-new'}}));assert.notEqual(first.url,next.url);assert.equal(f.hosts[0].closed,0);
+ await first.release(true);await next.release(true);await pool.shutdown();
+});
+test('secret snapshot cannot change during asynchronous native startup',async()=>{
+ const gate=deferred(),f=hostFixture(),pool=new DesktopAppServerPool(async options=>{await gate.promise;return f.launch(options);});
+ const env={KEY:'synthetic-before'},work=pool.acquire(request(1,{runtimeEnv:env}));env.KEY='synthetic-after';
+ await tick();gate.resolve();const lease=await work;assert.equal(f.calls[0].runtimeEnv.KEY,'synthetic-before');await lease.release(true);await pool.shutdown();
+});
+test('capacity cannot force reuse or termination of an active different-secret worker',async()=>{
+ const f=hostFixture(),pool=new DesktopAppServerPool(f.launch,1),first=await pool.acquire(request(1,{runtimeEnv:{KEY:'synthetic-old'}}));
+ await assert.rejects(pool.acquire(request(2,{runtimeEnv:{KEY:'synthetic-new'}})),/SDK_POOL_CAPACITY/);
+ assert.equal(f.hosts[0].closed,0);assert.equal(f.calls.length,1);await first.release(true);await pool.shutdown();
+});
+
 test('many concurrent leases share one startup and later turns reuse the idle process',async()=>{
  const f=hostFixture(),pool=new DesktopAppServerPool(f.launch);const leases=await Promise.all(Array.from({length:12},(_,i)=>pool.acquire(request(i+1))));assert.equal(f.calls.length,1);assert.equal(new Set(leases.map(l=>l.url)).size,1);await Promise.all(leases.map(l=>l.release(true)));assert.equal(f.hosts[0].closed,0);const next=await pool.acquire(request(1));assert.equal(f.calls.length,1);await next.release(true);await pool.shutdown();assert.equal(f.hosts[0].closed,1);
 });

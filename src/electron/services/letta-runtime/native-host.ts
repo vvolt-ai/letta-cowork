@@ -1,12 +1,15 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
+import { promises as fs, existsSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
-import { promises as fs, existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+
 import { nativeRelayAuthorization } from './native-git-auth.js';
 import { assertNativeMemoryPrepared } from './native-memory.js';
-import { join } from 'node:path';
+import { snapshotNativeRuntimeEnv } from './native-runtime-env.js';
+
 import type { Socket } from 'node:net';
 
 const require = createRequire(import.meta.url);
@@ -30,6 +33,7 @@ export interface DesktopNativeOptions {
   cliPath?: string;
   profileRoot?: string;
   memoryEnabled?: boolean;
+  runtimeEnv?: Readonly<Record<string, string>>;
 }
 export interface DesktopNativeBinding {
   url: string;
@@ -56,6 +60,7 @@ export function desktopNativeEnvironment(
   providerURL: string,
   token: string,
   memoryEnabled = false,
+  runtimeEnv: Readonly<Record<string, string>> = {},
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const key of [
@@ -76,6 +81,7 @@ export function desktopNativeEnvironment(
   }
   return {
     ...env,
+    ...snapshotNativeRuntimeEnv(runtimeEnv),
     HOME: home,
     USERPROFILE: home,
     ELECTRON_RUN_AS_NODE: '1',
@@ -175,6 +181,7 @@ export async function startDesktopAppServer(
 ): Promise<DesktopNativeBinding> {
   options.assertCurrent();
   options.signal.throwIfAborted();
+  const runtimeEnv = snapshotNativeRuntimeEnv(options.runtimeEnv);
   const base = new URL(options.provider.baseURL);
   if (
     base.username ||
@@ -373,7 +380,7 @@ export async function startDesktopAppServer(
       ],
       {
         cwd: home,
-        env: desktopNativeEnvironment(home, `http://127.0.0.1:${port}`, relayToken, memoryEnabled),
+        env: desktopNativeEnvironment(home, `http://127.0.0.1:${port}`, relayToken, memoryEnabled, runtimeEnv),
         detached: process.platform !== 'win32',
         windowsHide: true,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -404,7 +411,7 @@ export async function startDesktopAppServer(
     options.signal.throwIfAborted();
     options.assertCurrent();
     options.signal.removeEventListener('abort', abortStartup);
-    return { url, authToken, secretValues: [relayToken, authToken], memoryDirectory: memoryEnabled ? join(home, '.letta', 'agents', options.agentId, 'memory') : null, close,
+    return { url, authToken, secretValues: [relayToken, authToken, ...Object.values(runtimeEnv)], memoryDirectory: memoryEnabled ? join(home, '.letta', 'agents', options.agentId, 'memory') : null, close,
       isAlive: () => !closed && Boolean(child?.pid) && child?.exitCode === null && child?.signalCode === null };
   } catch (error) {
     await close();

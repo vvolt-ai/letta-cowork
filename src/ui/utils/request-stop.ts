@@ -2,6 +2,17 @@ import {useAppStore} from '../store/useAppStore';
 import {sessionErrorMessage} from '../../electron/libs/runner/session-error-display.js';
 import type {ClientEvent} from '../types';
 
+type RecoverySession = {ephemeral?: {stopState?:string;errorMessage?:string}} | undefined;
+export function hasBlockedConversationOwner(session:RecoverySession):boolean {
+  const error=session?.ephemeral?.errorMessage;
+  return Boolean(error)&&sessionErrorMessage(error)===sessionErrorMessage('SDK_PREVIOUS_TURN_ACTIVE_OR_UNVERIFIED');
+}
+/** Presentation only: a recovery affordance is not proof of running/stopped work. */
+export function stopRecoveryLabel(session:RecoverySession):string|null {
+  if(session?.ephemeral?.stopState==='stopping')return 'Stop verification pending';
+  if(hasUnsettledStop(session))return 'Retry Stop verification';
+  return hasBlockedConversationOwner(session)?'Stop previous turn':null;
+}
 export function hasUnsettledStop(session: {ephemeral?: {stopState?: string;errorMessage?: string}} | undefined): boolean {
   return session?.ephemeral?.stopState === 'stopping' || session?.ephemeral?.stopState === 'unverified'
     || session?.ephemeral?.errorMessage === sessionErrorMessage('SDK_STOP_NOT_VERIFIED');

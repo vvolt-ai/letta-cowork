@@ -20,6 +20,11 @@ function fixture(options={},dependencies={}){
 test('unchanged model retains canonical lookup but makes no PATCH or redundant confirmation request',async()=>{
  const f=fixture({model:'fixture-model'});try{await f.session.initialize();assert.deepEqual(f.calls.filter(c=>c==='lookup'||c==='update'),['lookup']);assert(f.events.some(e=>e.stage==='model_unchanged'));}finally{await f.session.abort();}
 });
+test('resolved session secrets reach native launch without entering ambient env',async()=>{
+ let launchInput;const before=process.env.SHIPMENT_TRACKER_TOKEN;
+ const f=fixture({inheritedContext:undefined},{runtimeActor:()=> 'fixture-actor',loadRuntimeEnv:async()=>({SHIPMENT_TRACKER_TOKEN:'synthetic-launch-fixture'}),launch:async input=>{launchInput=input;return{url:'ws://127.0.0.1:1',authToken:'fixture',close:async()=>{}};}});
+ try{await f.session.initialize();assert.equal(launchInput.runtimeEnv.SHIPMENT_TRACKER_TOKEN,'synthetic-launch-fixture');assert(Object.isFrozen(launchInput.runtimeEnv));assert.equal(process.env.SHIPMENT_TRACKER_TOKEN,before);}finally{await f.session.abort();}
+});
 test('changed model is updated once then re-read and confirmed',async()=>{
  const f=fixture({model:'new-fixture-model'});try{await f.session.initialize();assert.deepEqual(f.calls.filter(c=>c==='lookup'||c==='update'),['lookup','update','lookup']);}finally{await f.session.abort();}
 });

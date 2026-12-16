@@ -42,7 +42,7 @@ const conversation = {
 function sse(res, body) {
   res.write('data: ' + JSON.stringify(body) + '\n\n');
 }
-async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, registryProvider = 'letta') {
+async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, nativeCommand, registryProvider = 'letta') {
   const requests = [],
     paths = [];
   let calls = 0;
@@ -62,7 +62,7 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, re
       if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
       if (useTool && calls === 1) {
-        const tool = (body.client_tools ?? []).find((tool) => tool.name?.startsWith('cowork_'));
+        const tool = (body.client_tools ?? []).find((tool) => nativeCommand ? tool.name?.split('.').at(-1)==='exec_command' : tool.name?.startsWith('cowork_'));
         sse(res, {
           id: 'message-tool',
           message_type: 'approval_request_message',
@@ -70,7 +70,7 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, re
           tool_call: {
             tool_call_id: 'fixture-tool-call',
             name: tool?.name ?? 'missing-alias',
-            arguments: '{"target":"fixture"}',
+            arguments: nativeCommand ? JSON.stringify({cmd:nativeCommand,login:false,yield_time_ms:10000,max_output_tokens:200}) : '{"target":"fixture"}',
           },
         });
         sse(res, { message_type: 'stop_reason', run_id: R, stop_reason: 'requires_approval' });
@@ -110,7 +110,7 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, re
   };
 }
 async function run(useTool, options = {}) {
-  const api = await fixture(useTool, options.stopReason, options.delayMs, options.rejectRegistry ? 'openai' : 'letta'),
+  const api = await fixture(useTool, options.stopReason, options.delayMs, options.nativeCommand, options.rejectRegistry ? 'openai' : 'letta'),
     root = await fs.mkdtemp(join(tmpdir(), 'cowork-native-test-'));
   let executions = 0,
     approvals = 0,
@@ -152,13 +152,13 @@ async function run(useTool, options = {}) {
       cwd: root,
       scope,
       memoryDisabled: true,
-      inheritedContext: { signal: new AbortController().signal, runtimeEnv: {} },
-      tools: useTool ? ['DesktopSdkFixture'] : [],
+      inheritedContext: { signal: new AbortController().signal, runtimeEnv: options.nativeCommand ? {SHIPMENT_TRACKER_TOKEN:'synthetic-native-exec-fixture'} : {} },
+      tools: options.nativeCommand ? undefined : useTool ? ['DesktopSdkFixture'] : [],
       maxTurns: options.maxTurns,
-      permissionMode: 'strict',
+      permissionMode: options.nativeCommand ? 'unrestricted' : 'strict',
       canUseTool: async (name, input) => {
         approvals++;
-        assert.equal(name, 'DesktopSdkFixture');
+        assert.equal(name, options.nativeCommand ? 'exec_command' : 'DesktopSdkFixture');
         return options.deny
           ? { behavior: 'deny', message: 'Fixture denial' }
           : {
@@ -231,13 +231,18 @@ async function run(useTool, options = {}) {
           event.type === 'assistant' && event.content.includes('Native SDK fixture answer'),
       ),
     );
-    assert.equal(executions, useTool && !options.deny && !options.plan ? 1 : 0);
-    assert.equal(approvals, useTool && !options.plan ? 1 : 0);
+    assert.equal(executions, useTool && !options.nativeCommand && !options.deny && !options.plan ? 1 : 0);
+    if(!options.nativeCommand)assert.equal(approvals, useTool && !options.plan ? 1 : 0);
     assert.ok(scopeChecks > 3);
     if (options.stopReason) assert.ok(api.requests.length >= 1 && api.requests.length <= 4);
     else assert.equal(api.requests.length, useTool ? 2 : 1);
     if (options.registry) { assert(registryAdmissions >= 2); assert.equal(session.agentId, A); assert.equal(session.conversationId, C); assert.equal(createdConversations, options.newConversation ? 1 : 0); }
-    if (useTool)
+    if(options.nativeCommand){
+      assert.match(JSON.stringify(api.requests[1]),/present[^a-zA-Z]{1,10}true/);
+      assert(!JSON.stringify(events).includes('synthetic-native-exec-fixture'));
+      assert(!JSON.stringify(api.requests).includes('synthetic-native-exec-fixture'));
+    }
+    if (useTool && !options.nativeCommand)
       assert.ok(
         events.some(
           (event) => event.type === 'tool_call' && event.toolName === 'DesktopSdkFixture',
@@ -302,6 +307,9 @@ test(
   'native terminal error cannot become a successful desktop result or tail-resume',
   { timeout: 60000 },
   () => run(false, { stopReason: 'llm_api_error' }),
+);
+test('actual native exec_command sees scoped token presence without exposing its value', {timeout:30000},()=>
+  run(true,{nativeCommand:JSON.stringify(process.execPath)+" -e 'console.log(JSON.stringify({present:Boolean(process.env.SHIPMENT_TRACKER_TOKEN)}))'"}),
 );
 test('native child environment excludes ambient credentials and agent memory', () => {
   const before = process.env.COWORK_TOKEN;

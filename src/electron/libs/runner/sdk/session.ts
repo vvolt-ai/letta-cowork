@@ -322,6 +322,18 @@ export class DesktopSdkSession {
       return agent.name||undefined;
     });
   }
+  private noteOwnerRecovery(reason:
+    'local_consumer_active'|'local_stream_active'|'owned_run_ids_unavailable'|
+    'owned_run_set_changed'|'run_scope_mismatch'|'run_not_terminal_or_approval_pending'|
+    'child_unverified'|'local_work_pending'|'read_or_cleanup_failed'|
+    'released_verified'|'released_terminal'|'released_quiescent'):void {
+    // No prompts, tool payloads, run IDs, environment, raw errors or credentials.
+    try {
+      const trace=this.timing?.traceId;
+      console.info('[sdk-owner-recovery]',JSON.stringify({reason,
+        traceId:trace&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(trace)?trace:undefined}));
+    } catch { /* Diagnostics cannot grant ownership or change recovery. */ }
+  }
   private async claimConversationOwner(): Promise<void> {
     const key = this.ownerKey!;
     const previous = owners.get(key);
@@ -339,43 +351,47 @@ export class DesktopSdkSession {
   }
   private async releaseForContinuation(signal: AbortSignal): Promise<boolean> {
     signal.throwIfAborted(); this.scope!.assertCurrent();
+    const denied=(reason:Parameters<DesktopSdkSession['noteOwnerRecovery']>[0])=>{this.noteOwnerRecovery(reason);return false;};
     try {
-      if (this.isVerified || this.handoffVerified) { if (this.sdkAbortSent) await abortableSetupRead(this.waitBackendCancellation(), signal); await abortableSetupRead(this.dispose(), signal); return true; }
+      if (this.isVerified || this.handoffVerified) { if (this.sdkAbortSent) await abortableSetupRead(this.waitBackendCancellation(), signal); await abortableSetupRead(this.dispose(), signal); this.noteOwnerRecovery('released_verified'); return true; }
       // Do not steal an initializing/live owner. Cleanup intent or a finished
       // consumer is necessary; Stop is never sent merely to continue chatting.
-      if (!this.closeRequested && !this.pumpFinished) return false;
+      if (!this.closeRequested && !this.pumpFinished) return denied('local_consumer_active');
       if (this.init) await abortableSetupRead(this.init.catch(() => undefined), signal);
       if (this.sendSettled) await abortableSetupRead(this.sendSettled, signal);
       if (this.sdkTerminalSeen && this.controls?.hasTerminalProof()) {
         await abortableSetupRead(this.settle(), signal);
         if (this.sdkAbortSent) await abortableSetupRead(this.waitBackendCancellation(), signal);
-        await abortableSetupRead(this.dispose(), signal); return true;
+        await abortableSetupRead(this.dispose(), signal); this.noteOwnerRecovery('released_terminal'); return true;
       }
       let checkedIds: string[] | undefined;
       if (this.sent && this.controls?.hasSubmitted) {
-        if (!this.pumpFinished || this.streaming) return false;
+        if (!this.pumpFinished || this.streaming) return denied('local_stream_active');
         this.controls.assertExclusive();
         const ids = [...this.controls.ownedRuns].sort(); checkedIds = ids;
-        if (!ids.length) { if (!this.controls.snapshot().rejected) return false; }
+        if (!ids.length) { if (!this.controls.snapshot().rejected) return denied('owned_run_ids_unavailable'); }
         else {
           const records = await readWithDeadline(readSignal => Promise.all(ids.map(id => this.scope!.client.runs.retrieve(id, { signal: readSignal }))), signal, 2000, 'SDK_CONTINUATION_READ_TIMEOUT');
           this.scope!.assertCurrent(); this.controls.assertExclusive();
-          if ([...this.controls.ownedRuns].sort().join(',') !== ids.join(',')) return false;
-          if (!records.every((run, index) => run.id === ids[index] && run.agent_id === this._agentId && run.conversation_id === this._conversationId && ['completed','failed','cancelled','expired'].includes(run.status ?? '') && (run as { stop_reason?: string }).stop_reason !== 'requires_approval')) return false;
+          if ([...this.controls.ownedRuns].sort().join(',') !== ids.join(',')) return denied('owned_run_set_changed');
+          if (!records.every((run,index)=>run.id===ids[index]&&run.agent_id===this._agentId&&run.conversation_id===this._conversationId)) return denied('run_scope_mismatch');
+          if (!records.every(run=>['completed','failed','cancelled','expired'].includes(run.status??'')&&(run as {stop_reason?:string}).stop_reason!=='requires_approval')) return denied('run_not_terminal_or_approval_pending');
         }
       }
       await abortableSetupRead(Promise.allSettled([...this.work]), signal);
-      for (const child of this.children) if (!(await child.releaseForContinuation(signal))) return false;
+      for (const child of this.children) if (!(await child.releaseForContinuation(signal))) return denied('child_unverified');
       signal.throwIfAborted(); this.scope!.assertCurrent();
-      if (this.work.size) return false;
-      if (checkedIds) { this.controls!.assertExclusive(); if ([...this.controls!.ownedRuns].sort().join(',') !== checkedIds.join(',')) return false; }
+      if (this.work.size) return denied('local_work_pending');
+      if (checkedIds) { this.controls!.assertExclusive(); if ([...this.controls!.ownedRuns].sort().join(',') !== checkedIds.join(',')) return denied('owned_run_set_changed'); }
       // Quiescent execution is handoff proof only, not a successful SDK result
       // or a fabricated Stop receipt. Unverified workers are not reused.
       this.handoffVerified = true;
       this.ctrl.abort(); // Local callbacks only; no native/backend abort is issued.
       await abortableSetupRead(this.dispose(), signal);
+      this.noteOwnerRecovery('released_quiescent');
       return true;
     } catch {
+      this.noteOwnerRecovery('read_or_cleanup_failed');
       signal.throwIfAborted(); this.scope!.assertCurrent(); return false;
     }
   }
@@ -502,6 +518,7 @@ export class DesktopSdkSession {
       cwd: this.cwd,
       memoryEnabled: this.options.memoryDisabled !== true,
       provider: this.scope!.config,
+      runtimeEnv: this.runtimeEnv,
       assertCurrent: () => this.scope!.assertCurrent(),
       authorizeCancellation: (agentId, ids) => {
         this.scope!.assertCurrent();
@@ -516,6 +533,7 @@ export class DesktopSdkSession {
     }));
     this.checkOpen();
     if (this.binding.poolReused !== undefined) this.timing.mark(this.binding.poolReused ? 'pool_reused' : 'pool_cold_start');
+    logRuntimeSecretEvent('native_runtime_env_bound',{traceId:this.timing.traceId});
     this.sdk = await this.timing.measure('native_connect',()=>(this.dependencies.open ?? openSdk)(this.binding!, this.controls!));
     this.checkOpen();
     try { console.info('[native-toolset] ' + JSON.stringify({source:'cowork.sdk-options',traceId:this.timing.traceId,preset:this.nativeAuto?'auto':'none',permissionMode:this.nativeAuto?(this.options.permissionMode??'unrestricted'):(this.nativeNames.size?'strict':'standard'),availabilityFilter:this.nativeAuto?'omitted':'exact',skillSources:this.nativeAuto?'harness-defaults':'disabled'})); } catch { /* Diagnostics only. */ }
