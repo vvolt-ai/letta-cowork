@@ -11,13 +11,13 @@ delete process.env.COWORK_RUNTIME_CODEX_CONFIG;
 const SITES = [
   [
     'COWORK_CODEX_SPAWN',
-    'const { process: child, completion } = spawnManagedWorkloadProcess("codex", [...options.configArgs ?? [], "app-server", "--stdio"], {\n    ...options,\n    signal: controller.signal\n  });',
-    'const __coworkLaunch = __coworkCodexWorker ? __coworkCodexWorker(options.env) : {command:"codex",env:options.env};\n  const { process: child, completion } = spawnManagedWorkloadProcess(__coworkLaunch.command, [...options.configArgs ?? [], "app-server", "--stdio"], {\n    ...options,\n    env: __coworkLaunch.env,\n    signal: controller.signal\n  });',
+    'const { process: child, completion } = await spawnManagedWorkloadProcess("codex", [...options.configArgs ?? [], "app-server", "--stdio"], {\n    ...options,\n    signal: controller.signal\n  });',
+    'const __coworkLaunch = __coworkCodexWorker ? __coworkCodexWorker(options.env) : {command:"codex",env:options.env};\n  const { process: child, completion } = await spawnManagedWorkloadProcess(__coworkLaunch.command, [...options.configArgs ?? [], "app-server", "--stdio"], {\n    ...options,\n    env: __coworkLaunch.env,\n    signal: controller.signal\n  });',
   ],
   [
     'COWORK_CODEX_MCP',
-    'const config3 = deps.createTransport ? null : await discoverCloudToolsConfig(env4);',
-    'const config3 = deps.createTransport || __coworkCodexWorker ? null : await discoverCloudToolsConfig(env4);',
+    'const servers = await discoverMcpServers(env4);',
+    'const servers = deps.createTransport || __coworkCodexWorker ? {cloud:null,browser:null} : await discoverMcpServers(env4);',
   ],
   [
     'COWORK_CODEX_PREFLIGHT',
@@ -72,7 +72,7 @@ function restoreCodexPatch(source) {
 }
 function applyCodexPatch(source) {
   for (const [name, original, replacement] of SITES) {
-    if (source.split(original).length !== 2) throw Error('CODEX_WORKER_PATCH_SITE_MISMATCH');
+    if (source.split(original).length !== 2) throw Error('CODEX_WORKER_PATCH_SITE_MISMATCH: '+name);
     source = source.replace(original, `/* ${name}_START */${replacement}/* ${name}_END */`);
   }
   const at = source.startsWith('#!') ? source.indexOf('\n') + 1 : 0;

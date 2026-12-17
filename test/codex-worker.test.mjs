@@ -162,11 +162,11 @@ test('agent-managed secrets cannot configure Codex/Volta or replace bootstrap co
   });
   assert.deepEqual(Object.keys(filtered), ['APPLICATION_TOKEN']);
 });
-test('worker options preserve the managed child lifecycle, cwd, signals and parent immutability', () => {
+test('worker options preserve async managed child lifecycle, cwd, signals and parent immutability', async () => {
   let captured;
-  const managed = (...args) => {
+  const managed = async (...args) => {
     captured = args;
-    return { process: {}, completion: Promise.resolve() };
+    return { process: {fixture:true}, completion: Promise.resolve() };
   };
   const controller = new AbortController();
   const options = {
@@ -179,25 +179,26 @@ test('worker options preserve the managed child lifecycle, cwd, signals and pare
     'controller',
     '__coworkCodexWorker',
     'spawnManagedWorkloadProcess',
-    SITES[0][2],
+    `return (async()=>{${SITES[0][2]};return child;})();`,
   );
-  run(options, controller, bindCodexWorker(JSON.stringify(settings())), managed);
+  const child=await run(options, controller, bindCodexWorker(JSON.stringify(settings())), managed);
+  assert.equal(child.fixture,true);
   assert.equal(captured[0], settings().executablePath);
   assert.equal(captured[2].cwd, '/workspace');
   assert.equal(captured[2].signal, controller.signal);
   assert.equal(captured[2].env.LETTA_API_KEY, undefined);
   assert.equal(options.env.LETTA_API_KEY, 'PRIVATE');
 });
-test('Cowork Codex does not generate parent cloud-MCP credential arguments', async () => {
+test('Cowork Codex does not auto-import parent cloud or browser MCP grants', async () => {
   let calls = 0;
   const run = new Function(
     'deps',
     'env4',
     '__coworkCodexWorker',
-    'discoverCloudToolsConfig',
-    `return (async()=>{${SITES[1][2]};return config3;})();`,
+    'discoverMcpServers',
+    `return (async()=>{${SITES[1][2]};return servers;})();`,
   );
-  assert.equal(
+  assert.deepEqual(
     await run(
       {},
       {},
@@ -207,7 +208,7 @@ test('Cowork Codex does not generate parent cloud-MCP credential arguments', asy
         return 'fixture';
       },
     ),
-    null,
+    {cloud:null,browser:null},
   );
   assert.equal(calls, 0);
   assert.equal(
@@ -306,19 +307,19 @@ test('Codex activation and profile changes partition native host reuse', () => {
 });
 test('combined native patch is fingerprint-checked, idempotent and rejects worker-hook tampering', () => {
   const stock = cliVariants().node;
-  const prepared = safety.prepareSource(stock, '0.34.101');
-  assert.equal(safety.prepareSource(prepared, '0.34.101'), prepared);
+  const prepared = safety.prepareSource(stock, '0.34.103');
+  assert.equal(safety.prepareSource(prepared, '0.34.103'), prepared);
   assert(prepared.includes(HEADER_START));
   assert.equal(applyCodexPatch(restoreCodexPatch(prepared)), prepared);
   assert.throws(
     () =>
       safety.prepareSource(
         prepared.replace('bindCodexWorker(process.env.', 'bindCodexWorker(BAD.'),
-        '0.34.101',
+        '0.34.103',
       ),
     /PATCH_CONTENT_MISMATCH/,
   );
-  assert.throws(() => safety.prepareSource(stock + 'unexpected', '0.34.101'), /FINGERPRINT/);
+  assert.throws(() => safety.prepareSource(stock + 'unexpected', '0.34.103'), /FINGERPRINT/);
 });
 test(
   'diagnostics use the worker environment, consume stderr privately and never launch a model',

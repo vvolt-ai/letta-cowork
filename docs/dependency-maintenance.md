@@ -1,5 +1,31 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-17
+
+Exact Code0.34.103 / SDK0.8.98 replace0.34.101 /0.8.96. npm stable metadata,
+tarball SRI and Code's stable tag were checked; SDK's Code peer floor advances to
+`>=0.34.103 <0.35.0`. The Bun lock changes only these two package records/pins.
+Client1.12.1 and the Electron/Node engine floor are unchanged.
+
+Stock payload SHA-256: `4da17e15c26fdc47d16c18c76fade0130144d9a45f9efa205480a4f3d15c8cce`.
+Prepared MemFS/Codex payload SHA-256:
+`e3b33d563ff72f542561aa4be912f4e6a445e651a15647acd1f86044e1840b04`.
+Updated strict handshake/pool identity, exact Node/Bun launcher fingerprints and
+the two changed Codex patch sites. Keep upstream async managed spawning and reject
+automatic parent cloud/browser MCP imports for configured desktop workers. Do not
+bypass version/hash/site-count checks or re-enable checkout removal on refusals.
+
+Installed from the locked graph with scripts disabled, followed by reviewed native
+preparation. See [runtime contract](desktop-agent-sdk-runtime.md). Validation uses
+synthetic APIs/private profiles; installation does not update the running app.
+No global CLI update, production request, restart, deployment, commit or push.
+
+Validation: desktop/project TypeScript and isolated renderer builds pass;
+**655 Node tests** pass (**2 skipped**) with bounded native-worker concurrency,
+and **216 UI/state tests** pass. This includes actual native SDK approval, memory,
+worker progress/completion, async managed Codex launch and combined-patch integrity.
+Changed native integration lint has0 errors; existing warnings remain.
+
 ## Local desktop channel retirement — 2026-12-17
 
 Removed the unused local Slack bridge, auto-start, status events and IPC/preload

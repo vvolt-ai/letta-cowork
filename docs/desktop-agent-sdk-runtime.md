@@ -62,25 +62,29 @@ After a separately authorized app restart/new session, check only
 for an authorized read-only count. No real credentials, production reads, memory
 cleanup, restart, commit, push or deployment are part of the source tests.
 
-## Current pair — 2026-12-16 (local, activation separate)
+## Current pair — 2026-12-17 (local, activation separate)
 
-Exact Code **0.34.101** / SDK **0.8.96** are installed and locked together.
-The SDK requires Code `>=0.34.101 <0.35.0`. Registry artifact SRI, stable Code tag,
+Exact Code **0.34.103** / SDK **0.8.98** are installed and locked together.
+The SDK requires Code `>=0.34.103 <0.35.0`. Registry artifact SRI, stable Code tag,
 the exact runtime-preservation fingerprint, native handshake and pooled-host
-identity were verified together. SDK0.8.96 still omits the typed bootstrap
+identity were verified together. SDK0.8.98 still omits the typed bootstrap
 `memfsEnabled` field at runtime; fresh device-status/directory verification remains
 required. See [dependency validation and activation limits](dependency-maintenance.md).
 
-The [Code delta](https://github.com/letta-ai/letta-code/compare/v0.34.98...v0.34.101)
-includes safer stream/approval continuation recovery, external-controller
-reconnection, bounded subagent launches/partial results, reusable Workflow workers,
-MCP discovery/context fixes, and native critical-deletion guardrails. These are
-embedded native behaviors where the existing toolset and permissions admit them,
-not new Cowork UI/API grants or proof of a security sandbox. The new optional
-external-tool parallel-safety capability is not automatically enabled for Cowork
-tools; current scheduling/ownership behavior is retained. SDK's corresponding
-[source delta](https://github.com/letta-ai/letta-agent-sdk/compare/0c97b25cd698cb5bca90884ab9c7c944b4028dd0...7eb0aee911760ab71e15c62fbea1564249e20ef8)
-contains version/peer metadata updates, not a new runtime API.
+The [Code delta](https://github.com/letta-ai/letta-code/compare/v0.34.101...v0.34.103)
+changes managed Codex spawning to an awaited operation and consolidates external
+worker cloud/browser MCP discovery. Cowork's exact native adapter preserves that
+await while retaining the configured executable, private environment and progress
+hooks. Configured Cowork Codex workers still do not automatically import parent
+cloud/browser MCP grants. Stock/prepared payloads and Node/Bun launcher variants
+remain fingerprint-pinned; all patch sites remain unique.
+
+The SDK's root declaration file is unchanged; its published runtime includes
+denied-executable sandbox enforcement changes and updated native client identity.
+No sandbox setting, tool selection, parallel-safety grant or permission is widened.
+Verified upstream revisions: Code `86cedd7f68e9d6e2d7ec4cf448e38f08ac8afce1`
+(stable tag `v0.34.103`), SDK `5a0ff44f8a284179fa184a7557ce39b011300f99`.
+Client1.12.1 and Electron/Node requirements remain unchanged.
 
 Validation uses synthetic local services and private temporary profiles. No live
 provider, production memory, GUI automation, backend/global CLI, running-app

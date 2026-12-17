@@ -5,13 +5,13 @@ import {createHash} from 'node:crypto';
 const require=createRequire(import.meta.url);
 export const safety=require('../scripts/patch-native-memfs-safety.cjs');
 export const NODE_HEADER='#!/usr/bin/env node';
-// Exact upstream 0.34.101 scripts/postinstall-patches.js wrapper replacement. This
+// Exact upstream 0.34.103 scripts/postinstall-patches.js wrapper replacement. This
 // helper does not execute the package launcher or run an install hook.
 export const BUN_HEADER=`#!/bin/sh
 ":" //#; exec /usr/bin/env sh -c 'command -v bun >/dev/null && exec bun "$0" "$@" || exec node "$0" "$@"' "$0" "$@"`;
 export const sha=value=>createHash('sha256').update(value).digest('hex');
-const LAUNCHER_NODE_SHA256='3e41b889abea6719995b9706be6510daccc43c2dc1b51b4b43b1497ec1cac271';
-const LAUNCHER_BUN_SHA256='8018181529f5be448b145c6fbd27d50ca5dd368ec2f525d1c965f21878040a2b';
+const LAUNCHER_NODE_SHA256='94b9bcfde13adf2559586d758e8f342f42fb21cf4f38cab3579808b84822b7fe';
+const LAUNCHER_BUN_SHA256='de23ec6d643d9089790dda51e0d875763fe5784fa5a808fd55bb81ca4cddddaf';
 export function assertCliLauncher(source){
  if(![LAUNCHER_NODE_SHA256,LAUNCHER_BUN_SHA256].includes(sha(source)))throw Error('UNVERIFIED_CLI_LAUNCHER');
 }
