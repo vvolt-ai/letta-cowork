@@ -4,6 +4,7 @@
 
 import { memo } from 'react';
 
+import { ChatImagePreview } from '../ChatImagePreview';
 import { formatBytes } from './utils/formatPrompt';
 
 import type { AttachmentDraft } from './hooks/useAttachments';
@@ -36,13 +37,7 @@ export const AttachmentPreview = memo(function AttachmentPreview({
           }`}
         >
           {attachment.previewUrl ? (
-            <span className='flex h-7 w-7 shrink-0 overflow-hidden rounded-md border border-[var(--color-attachment-border)] bg-white'>
-              <img
-                src={attachment.previewUrl}
-                alt={attachment.file.name}
-                className='h-full w-full object-cover'
-              />
-            </span>
+            <ChatImagePreview src={attachment.previewUrl} name={attachment.file.name} thumbnailClass='h-7 w-7' />
           ) : null}
           <span className='sr-only'>{attachment.kind === 'image' ? 'Image' : 'File'}</span>
           <span title={attachment.file.name} className='max-w-40 truncate font-medium text-ink-800'>

@@ -1,6 +1,8 @@
 import { memo, useState } from 'react';
 
+import { chatAttachmentHttpUrl, chatImageDataUrl } from '../../../../electron/libs/chat-image-source';
 import { isTechnicalMessage } from '../presentation';
+import { ChatImagePreview } from './ChatImagePreview';
 
 import type { UserPromptMessage } from '../../../types';
 
@@ -99,47 +101,41 @@ export const UserMessage = memo(function UserMessage({ message }: { message: Use
       ) : null}
       {attachments.length > 0 ? (
         <div className='mt-3 flex flex-wrap gap-2 justify-end'>
-          {attachments.map((attachment) => (
-            <a
-              key={attachment.id}
-              href={attachment.url}
-              target='_blank'
-              rel='noreferrer'
-              className='group flex min-w-0 max-w-full items-center gap-3 rounded-xl border border-[var(--color-attachment-border)] bg-[var(--color-attachment-bg)] px-3 py-2 text-xs text-ink-700 transition hover:border-[var(--color-accent)]'
-            >
-              {(() => {
-                const mimeType = attachment.mimeType || '';
-                const isImage =
-                  attachment.kind === 'image' || mimeType.toLowerCase().startsWith('image/');
-                const remoteUrl =
-                  attachment.url && attachment.url.startsWith('http') ? attachment.url : undefined;
-                const previewUrl = attachment.previewUrl || remoteUrl;
-                if (isImage && previewUrl) {
-                  return (
-                    <span className='flex h-12 w-12 overflow-hidden rounded-lg border border-[var(--color-border)] bg-white shadow-sm'>
-                      <img
-                        src={previewUrl}
-                        alt={attachment.name}
-                        className='h-full w-full object-cover'
-                      />
-                    </span>
-                  );
-                }
-                return (
-                  <span className='flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--color-border)] bg-white text-ink-500'>
-                    📄
-                  </span>
-                );
-              })()}
+          {attachments.map((attachment) => {
+            const size = attachment.size > 0 ? formatBytes(attachment.size) : undefined;
+            if (attachment.kind === 'image' || attachment.mimeType?.toLowerCase().startsWith('image/')) {
+              const preview = chatImageDataUrl(attachment.previewUrl) ?? chatAttachmentHttpUrl(attachment.previewUrl)
+                ?? chatImageDataUrl(attachment.url) ?? chatAttachmentHttpUrl(attachment.url);
+              return (
+                <div key={attachment.id} className='max-w-full rounded-xl border border-[var(--color-attachment-border)] bg-[var(--color-attachment-bg)] p-2'>
+                  <ChatImagePreview src={preview} name={attachment.name} thumbnailClass='h-auto max-h-40 max-w-full [&>img]:max-h-40 [&>img]:w-auto' />
+                  <div className='mt-1 truncate text-xs text-muted'>{attachment.name}{size ? ` · ${size}` : ''}</div>
+                </div>
+              );
+            }
+            const href = chatAttachmentHttpUrl(attachment.url, true);
+            const fileDetails = <>
+              <span aria-hidden='true' className='flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--color-border)] bg-white text-ink-500'>📄</span>
               <span className='flex min-w-0 flex-col'>
                 <span className='truncate font-medium text-ink-800'>{attachment.name}</span>
-                <span className='text-muted'>{formatBytes(attachment.size || 0)}</span>
+                {size ? <span className='text-muted'>{size}</span> : null}
               </span>
-              <span className='ml-auto text-[var(--color-accent)] opacity-0 transition group-hover:opacity-100'>
-                ↗
-              </span>
-            </a>
-          ))}
+            </>;
+            return href ? (
+              <a
+                key={attachment.id}
+                href={href}
+                target='_blank'
+                rel='noreferrer'
+                className='group flex min-w-0 max-w-full items-center gap-3 rounded-xl border border-[var(--color-attachment-border)] bg-[var(--color-attachment-bg)] px-3 py-2 text-xs text-ink-700 transition hover:border-[var(--color-accent)]'
+              >
+                {fileDetails}
+                <span className='ml-auto text-[var(--color-accent)] opacity-0 transition group-hover:opacity-100'>
+                  ↗
+                </span>
+              </a>
+            ) : <span key={attachment.id} className='flex items-center gap-2 text-xs'>{fileDetails}</span>;
+          })}
         </div>
       ) : null}
     </article>

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { chatAttachmentHttpUrl, chatImageDataInfo, chatImageDataUrl } from './chat-image-source.js';
+
 import type { StreamMessage } from "../types.js";
 
 interface LettaMessageContentSource {
@@ -188,26 +190,31 @@ export function filterConversationMessages(rawMessages: LettaMessage[]): Convers
     if (type === "user_message") {
       const content = msg.content;
       let promptText = "";
-      const attachments: { id: string; name: string; mimeType: string; size: number; url: string; kind: "image" | "file" }[] = [];
+      const id = msg.id || msg.message_id || randomUUID();
+      const attachments: NonNullable<Extract<StreamMessage, { type: 'user_prompt' }>['attachments']> = [];
 
       if (Array.isArray(content)) {
         for (const block of content) {
           if (block?.type === "text" && typeof block.text === "string") {
             promptText = block.text;
           }
-          if (block?.type === "image") {
+          if (block?.type === 'image' || block?.type === 'image_url') {
             const source = block.source ?? block;
-            const url = (source?.url || source?.image_url || source?.data) as string | undefined;
-            if (url) {
-              attachments.push({
-                id: (source?.file_id as string | undefined) || msg.id || randomUUID(),
-                name: (source?.file_name as string | undefined) || "image",
-                mimeType: (source?.mime_type as string | undefined) || (source?.media_type as string | undefined) || "image/*",
-                size: Number(source?.size) || 0,
-                url,
-                kind: "image",
-              });
-            }
+            const mime = firstPresent(source.media_type, source.mime_type, block.media_type, block.mime_type);
+            const candidate = source.url ?? source.image_url ?? block.url ?? block.image_url;
+            const link = typeof candidate === 'object' && candidate ? candidate.url : candidate;
+            const data = source.data ?? block.data;
+            const preview = chatImageDataUrl(data) ?? (typeof mime === 'string' ? chatImageDataUrl(data, mime) : undefined) ?? chatImageDataUrl(link);
+            const info = preview ? chatImageDataInfo(preview) : undefined;
+            const size = firstPresent(source.size, block.size);
+            attachments.push({
+              id: `${id}:image:${attachments.length}`,
+              name: firstPresent(source.file_name, block.file_name) || 'Image',
+              mimeType: info?.mimeType || mime || 'image/*',
+              size: info?.size ?? (typeof size === 'number' && Number.isFinite(size) && size > 0 ? size : 0),
+              url: preview ?? chatAttachmentHttpUrl(link) ?? '',
+              kind: 'image',
+            });
           }
         }
       } else if (typeof content === "string") {
@@ -220,7 +227,6 @@ export function filterConversationMessages(rawMessages: LettaMessage[]): Convers
         }
       }
 
-      const id = msg.id || msg.message_id || randomUUID();
       const origin = msg.origin ?? metadata.origin;
       const userMessage: ConversationStreamMessage = {
         type: "user_prompt",

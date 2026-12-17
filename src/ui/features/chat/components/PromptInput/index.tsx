@@ -202,7 +202,8 @@ export const PromptInput = memo(function PromptInput({
       id: a.uploaded!.fileId, name: a.uploaded!.fileName || a.file.name,
       mimeType: a.uploaded!.mimeType || a.file.type || "application/octet-stream",
       size: a.uploaded!.size || a.file.size, url: a.uploaded!.url, kind: a.kind,
-      previewUrl: a.previewUrl ?? (a.kind === "image" || (a.uploaded!.mimeType || a.file.type || "").startsWith("image/") ? a.uploaded!.url : undefined),
+      // The composer owns and revokes its blob on send; sent messages use the durable URL.
+      previewUrl: a.kind === "image" ? a.uploaded!.url : undefined,
     }));
 
     const textToSend = buildTextWithLinks(currentPrompt, attachmentMetadata);

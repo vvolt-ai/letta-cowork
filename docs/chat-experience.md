@@ -36,6 +36,15 @@ Repeatable checks: `test/send-progress.test.ts`,
 `test/send-progress-native.test.mjs` (after Electron compilation), and
 `node test/send-progress.browser.mjs` using the isolated real-composer fixture.
 
+## Image attachments
+
+Draft images use a composer-owned blob thumbnail. Sent images use the saved
+URL or inline image bytes returned by history, not the revoked draft blob. Click
+an image to open its full preview in the chat; Escape closes it. Image clicks do
+not navigate to download links. If history has only a file ID, no usable image
+data, or an expired link, the UI shows **Preview unavailable** rather than a
+zero-byte download. Non-image attachment links keep their normal behavior.
+
 ## Message boundaries
 
 - API assistant message IDs identify individual messages. OTIDs identify lineage/turns and must not concatenate distinct API messages.

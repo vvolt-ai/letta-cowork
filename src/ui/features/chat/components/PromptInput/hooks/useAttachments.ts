@@ -293,10 +293,6 @@ export function useAttachments(options: UseAttachmentsOptions = {}): UseAttachme
             status: "uploaded",
             progress: 100,
             uploaded,
-            previewUrl:
-              uploaded.mimeType && uploaded.mimeType.toLowerCase().startsWith("image/")
-                ? uploaded.url
-                : current.previewUrl,
           }));
 
           console.debug("[useAttachments] attachment upload complete", {
