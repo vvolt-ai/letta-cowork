@@ -19,14 +19,13 @@ import { useEmailAsInput } from "./hooks/useEmailAsInput";
 import { useEmailSelection } from "./hooks/useEmailSelection";
 import { ConfigurationTab } from "./features/sidebar/components/ConfigurationTab";
 import { SkillsPanel } from "./features/skills/SkillsPanel";
-import { SchedulesPanel } from "./features/scheduler/SchedulesPanel";
+import { VeraWorkspace } from './features/vera-workspace/VeraWorkspace';
 import { DashboardWorkspace } from "./features/dashboard/DashboardWorkspace";
 import { RunsDebuggerPanel } from "./features/runs-debugger";
 import { SkillDownloadDialog } from "./features/settings/components/SkillDownloadDialog";
 import { useDownloadSkill } from "./hooks/useDownloadSkill";
 import { GlobalErrorToast } from "./features/system/components/GlobalErrorToast";
 import { EmailDetailsDialog } from "./features/email/components/EmailDetailsDialog";
-import { CoworkSettingsDialog } from "./features/settings/components/CoworkSettingsDialog";
 import { MemoryDialog } from "./features/settings/components/MemoryDialog";
 import { McpSettings } from "./features/settings/components/McpSettings";
 import { SecretManager } from "./features/settings/components/SecretManager/SecretManager";
@@ -64,7 +63,7 @@ function App() {
 
 function FullApp() {
   // Authentication
-  const { isAuthenticated, isLoading: isAuthLoading, checkAuth, user, switchOrganization, logout, handleAuthError } = useAuth();
+  const { isAuthenticated, isLoading: isAuthLoading, checkAuth, user, switchOrganization, logout } = useAuth();
 
   // Refs
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -119,7 +118,7 @@ function FullApp() {
     return Number.isFinite(stored) ? clampSidebarWidth(stored) : DEFAULT_SIDEBAR_WIDTH;
   });
   const handleServerEvent = useAppStore((s) => s.handleServerEvent);
-  const { coworkSettings, showCoworkSettings, setShowCoworkSettings, updateCoworkSettings } = useCoworkSettings();
+  const { coworkSettings, updateCoworkSettings } = useCoworkSettings();
 
   // Email APIs
   const {
@@ -644,7 +643,9 @@ function FullApp() {
           ) : showDashboard ? (
             <DashboardWorkspace key={navigationScope} identityScope={navigationScope} onClose={() => setShowDashboard(false)} />
           ) : showSchedules ? (
-            <SchedulesPanel onClose={() => setShowSchedules(false)} />
+            <InnerPageLayout title="Automations" description="Create and monitor recurring, one-time or inbound webhook agent tasks." onClose={() => setShowSchedules(false)} contentWidthClassName="max-w-none">
+              <VeraWorkspace mode="schedules" user={user} />
+            </InnerPageLayout>
           ) : showSkills ? (
             <SkillsPanel onClose={() => setShowSkills(false)} />
           ) : showConfiguration ? (
@@ -658,7 +659,7 @@ function FullApp() {
                 coworkSettings={coworkSettings}
                 lettaEnvOpen={lettaEnvOpen}
                 onLettaEnvOpenChange={setLettaEnvOpen}
-                onOpenChannels={() => setShowCoworkSettings(true)}
+                workspaceUser={user}
                 onOpenSkillDownload={() => setSkillDownloadOpen(true)}
                 onOpenLettaCli={() => { }}
                 onOpenMcpServers={() => { }}
@@ -753,7 +754,13 @@ function FullApp() {
           ) : settingsSection === "skills" ? (
             <SkillsPanel onClose={() => setShowSettings(false)} />
           ) : settingsSection === "schedules" ? (
-            <SchedulesPanel onClose={() => setShowSettings(false)} />
+            <InnerPageLayout title="Automations" description="Create and monitor recurring, one-time or inbound webhook agent tasks." onClose={() => setShowSettings(false)} contentWidthClassName="max-w-none">
+              <VeraWorkspace mode="schedules" user={user} />
+            </InnerPageLayout>
+          ) : settingsSection === "communication" ? (
+            <InnerPageLayout title="Messaging channels" description="Connect and manage the channels your agents use to receive and answer messages." onClose={() => setShowSettings(false)} contentWidthClassName="max-w-none">
+              <VeraWorkspace mode="channels" user={user} />
+            </InnerPageLayout>
           ) : settingsSection === "administration" ? (
             <SuperAdminPanel onClose={() => setShowSettings(false)} />
           ) : settingsSection === "mcp-servers" ? (
@@ -772,12 +779,10 @@ function FullApp() {
             <InnerPageLayout
               title={{
                 profile: "Profile",
-                communication: "Communication",
                 "remote-access": "Remote access",
               }[settingsSection] ?? "Settings"}
               description={{
                 profile: "Manage your Cowork identity and contact information.",
-                communication: "Connect channels and configure email automation.",
                 "remote-access": "Control the desktop tool runner used by remote agents.",
               }[settingsSection] ?? "Manage Cowork."}
               onClose={() => setShowSettings(false)}
@@ -788,7 +793,7 @@ function FullApp() {
                 coworkSettings={coworkSettings}
                 lettaEnvOpen={lettaEnvOpen}
                 onLettaEnvOpenChange={setLettaEnvOpen}
-                onOpenChannels={() => setShowCoworkSettings(true)}
+                workspaceUser={user}
                 onOpenSkillDownload={() => setSkillDownloadOpen(true)}
                 onOpenLettaCli={() => { }}
                 onOpenMcpServers={() => { }}
@@ -836,11 +841,6 @@ function FullApp() {
       <SessionNotifications />
       <AppUpdateNotice key={`${user?.id??''}:${user?.organizationId??''}`} />
       <ChangeEnv open={lettaEnvOpen} onOpenChange={setLettaEnvOpen} className="hidden" />
-      <CoworkSettingsDialog
-        open={showCoworkSettings}
-        onOpenChange={setShowCoworkSettings}
-        onAuthError={handleAuthError}
-      />
       <MemoryDialog key={`${user?.id ?? ''}:${user?.organizationId ?? ''}:${memoryTarget.agentId ?? ''}:${memoryTarget.connectionId ?? ''}`} open={isMemoryOpen && memoryTarget.scope===navigationScope} onOpenChange={setIsMemoryOpen} agentId={memoryTarget.agentId} lettaConnectionId={memoryTarget.connectionId} />
 
       {/* Skill Download Dialog */}

@@ -1,0 +1,192 @@
+:is(.channelDrawer, .wizardAccessForm) .agentAccessDrawerForm {
+  display: grid;
+  gap: 24px;
+}
+
+:is(.channelDrawer, .wizardAccessForm) .agentAccessField {
+  display: grid;
+  gap: 8px;
+}
+
+:is(.channelDrawer, .wizardAccessForm) .agentAccessField > strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+:is(.channelDrawer, .wizardAccessForm) .searchMultiSelect {
+  position: relative;
+  min-width: 0;
+}
+
+:is(.channelDrawer, .wizardAccessForm) .searchMultiSelectControl {
+  display: flex;
+  width: 100%;
+  min-height: 48px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  color: var(--cw-foreground);
+  text-align: left;
+  border: 1px solid var(--cw-border);
+  border-radius: 6px;
+  background: var(--cw-background);
+}
+
+:is(.channelDrawer, .wizardAccessForm) .searchMultiSelectControl:focus-visible {
+  outline: 2px solid var(--cw-ring);
+  outline-offset: 2px;
+}
+
+:is(.channelDrawer, .wizardAccessForm) .searchMultiSelectValue {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+:is(.channelDrawer, .wizardAccessForm) .searchMultiSelectPlaceholder {
+  color: var(--cw-muted-foreground);
+}
+
+:is(.channelDrawer, .wizardAccessForm) .searchMultiSelectChip,
+:is(.channelDrawer, .wizardAccessForm) .searchMultiSelectCount {
+  max-width: 220px;
+  padding: 4px 8px;
+  overflow: hidden;
+  border-radius: 5px;
+  background: var(--cw-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.channelDrawer, .wizardAccessForm) .searchMultiSelectCount {
+  color: var(--cw-muted-foreground);
+}
+
+:is(.channelDrawer, .wizardAccessForm) .searchMultiSelectCaret {
+  flex: 0 0 auto;
+  font-size: 18px;
+}
+
+.searchMultiSelectPortal .searchMultiSelectMenu {
+  display: flex;
+  width: 100%;
+  max-height: inherit;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--cw-border);
+  border-radius: 8px;
+  background: var(--cw-background);
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.16);
+}
+
+.searchMultiSelectPortal .searchMultiSelectSearchRow {
+  padding: 10px;
+  border-bottom: 1px solid var(--cw-border);
+}
+
+.searchMultiSelectPortal .searchMultiSelectSearchRow input {
+  width: 100%;
+  min-height: 40px;
+}
+
+.searchMultiSelectPortal .searchMultiSelectActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  color: var(--cw-muted-foreground);
+  font-size: 12px;
+  border-bottom: 1px solid var(--cw-border);
+}
+
+.searchMultiSelectPortal .searchMultiSelectActions > div {
+  display: flex;
+  gap: 8px;
+}
+
+.searchMultiSelectPortal .searchMultiSelectActions button {
+  padding: 2px;
+  color: var(--cw-foreground);
+  border: 0;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.searchMultiSelectPortal .searchMultiSelectOptions {
+  min-height: 0;
+  max-height: 260px;
+  padding: 5px;
+  overflow-y: auto;
+}
+
+.searchMultiSelectPortal .searchMultiSelectOption {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 9px;
+  color: var(--cw-foreground);
+  text-align: left;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+
+.searchMultiSelectPortal .searchMultiSelectOption:hover,
+.searchMultiSelectPortal .searchMultiSelectOption.selected {
+  background: var(--cw-muted);
+}
+
+.searchMultiSelectPortal .searchMultiSelectCheck {
+  display: grid;
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  place-items: center;
+  border: 1px solid var(--cw-border);
+  border-radius: 4px;
+  font-size: 12px;
+}
+
+.searchMultiSelectPortal .searchMultiSelectOption.selected .searchMultiSelectCheck {
+  color: var(--cw-primary-foreground);
+  border-color: var(--cw-primary);
+  background: var(--cw-primary);
+}
+
+.searchMultiSelectPortal .searchMultiSelectOptionText {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.searchMultiSelectPortal .searchMultiSelectOptionText strong,
+.searchMultiSelectPortal .searchMultiSelectOptionText small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.searchMultiSelectPortal .searchMultiSelectOptionText small,
+.searchMultiSelectPortal .searchMultiSelectEmpty {
+  color: var(--cw-muted-foreground);
+}
+
+.searchMultiSelectPortal .searchMultiSelectEmpty {
+  padding: 20px 12px;
+  text-align: center;
+}
+
+@media (max-width: 640px) {
+  .searchMultiSelectPortal .searchMultiSelectActions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

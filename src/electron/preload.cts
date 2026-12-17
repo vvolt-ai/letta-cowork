@@ -371,6 +371,11 @@ electron.contextBridge.exposeInMainWorld("electron", {
   personalDashboardRefresh: (scope: string) => electron.ipcRenderer.invoke("personal-dashboard:refresh", scope),
   schedulerList: () =>
     electron.ipcRenderer.invoke("scheduler:list"),
+  veraWorkspaceScope: (userId: string, organizationId: string) =>
+    electron.ipcRenderer.invoke('vera-workspace:scope', userId, organizationId),
+  veraWorkspaceRequest: (scope: string, method: string, path: string, body?: string) =>
+    electron.ipcRenderer.invoke('vera-workspace:request', scope, method, path, body),
+  veraWorkspaceConnectZoho: (scope: string) => electron.ipcRenderer.invoke('vera-workspace:connect-zoho', scope),
   schedulerCreate: (dto: Record<string, unknown>) =>
     electron.ipcRenderer.invoke("scheduler:create", dto),
   schedulerUpdate: (id: string, dto: Record<string, unknown>) =>

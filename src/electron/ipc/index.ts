@@ -28,6 +28,7 @@ import {  ipcMainHandle } from "../utils/index.js";
 import { registerEmailHandlers } from "./handlers/email-handlers.js";
 import { registerAttachmentHandlers } from "./handlers/attachment-handlers.js";
 import { registerSchedulerHandlers } from "./handlers/scheduler-handlers.js";
+import { registerVeraWorkspaceHandlers } from './handlers/vera-workspace-handlers.js';
 import { registerPersonalDashboardHandlers } from "./handlers/personal-dashboard-handlers.js";
 import { registerCodexWorkerHandlers } from './handlers/codex-worker-handlers.js';
 import { registerSkillSyncHandlers } from "./handlers/skill-sync-handlers.js";
@@ -566,6 +567,7 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
     registerEmailHandlers();
     registerAttachmentHandlers();
     registerSchedulerHandlers();
+    registerVeraWorkspaceHandlers();
     registerPersonalDashboardHandlers();
     registerCodexWorkerHandlers(mainWindow);
     registerSkillSyncHandlers();

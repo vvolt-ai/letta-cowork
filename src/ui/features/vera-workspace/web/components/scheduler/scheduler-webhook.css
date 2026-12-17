@@ -1,0 +1,133 @@
+.scheduleDrawer .segmentedControl.scheduleTypeSegments {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.scheduleDrawer .scheduleTypeSegments button {
+  min-width: 0;
+  white-space: normal;
+}
+.scheduleDrawer .webhookSecret {
+  font-family: monospace;
+  min-width: 0;
+}
+.scheduleDrawer .webhookExample {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.webhookDeliveryCard code,
+.runMetadataDisclosure code {
+  overflow-wrap: anywhere;
+}
+.runsDrawer { display: flex; flex-direction: column; height: 100dvh; max-height: 100dvh; overflow: hidden; }
+.runsDrawer > .modalHeader { position: sticky; top: 0; z-index: 3; flex-shrink: 0; }
+.runsDrawer > .modalBody { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.runHistoryPagination { padding: 16px 0; min-height: 54px; }
+.runsDrawer .latestRunLabel {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--cw-muted-foreground, #64748b);
+}
+.runsDrawer .runMetadataDisclosure {
+  margin-top: 10px;
+  font-size: 12px;
+}
+.runsDrawer .webhookDeliveryDisclosure {
+  border-top: 1px solid var(--cw-border, #e2e8f0);
+  padding-top: 12px;
+  margin-top: 16px;
+}
+.runsDrawer .runMetadataDisclosure > summary,
+.runsDrawer .webhookDeliveryDisclosure > summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.runsDrawer .runMetadataDisclosure > summary:focus-visible,
+.runsDrawer .webhookDeliveryDisclosure > summary:focus-visible {
+  outline: 2px solid var(--cw-ring, #64748b);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.runsDrawer .webhookDeliveryDisclosure > summary .fieldHint {
+  margin-left: 10px;
+}
+.runsDrawer .webhookDeliveryDisclosure > section {
+  margin-top: 12px;
+}
+
+.jevDecisionContext > label:not(.jevCheckbox) { display: flex; flex-direction: column; gap: 5px; margin: 10px 0; min-width: 0; }
+.jevDecisionContext input:not([type="checkbox"]), .jevDecisionContext textarea { width: 100%; min-width: 0; max-width: 100%; box-sizing: border-box; }
+.jevDecisionContext pre { max-height: 280px; max-width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; }
+.jevDecisionContext .fieldHint { overflow-wrap: anywhere; }
+.webhookEvaluation { margin-top: 12px; }
+.webhookEmailSubject { margin: 0 0 12px; font-size: 16px; font-weight: 650; line-height: 1.4; overflow-wrap: anywhere; white-space: normal; }
+.webhookEvaluation .statusPill.isReview { background: #fffaeb; color: #9a6700; }
+.webhookAgentState { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin: 10px 0; font-size: 13px; }
+.webhookAgentState > span { color: var(--cw-muted-foreground, #64748b); font-size: 11px; }
+.webhookEvaluationFacts { display: flex; flex-wrap: wrap; gap: 12px 24px; margin: 12px 0; }
+.webhookEvaluationFacts > div { min-width: 100px; }
+.webhookEvaluationFacts dt { font-size: 11px; color: var(--cw-muted-foreground, #64748b); }
+.webhookEvaluationFacts dd { margin: 3px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.webhookPolicyReason { margin: 8px 0; font-size: 13px; line-height: 1.55; }
+.webhookTimeline { display: grid; gap: 7px; padding-left: 20px; font-size: 12px; }
+.runResultDisclosure { margin-top: 20px; border-top: 1px solid var(--cw-border, #e2e8f0); padding-top: 12px; }
+.runResultDisclosure > summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.webhookEvaluation pre { max-height: 350px; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* Flat scheduler editor: a single drawer, not nested help boxes/fieldsets. */
+.scheduleDrawer .webhookDetails { display: grid; gap: 14px; min-width: 0; padding: 0; border: 0; background: transparent; }
+.jevBuilder { display: grid; gap: 16px; min-width: 0; }
+.jevHeader, .jevTitle, .jevStatus, .jevSectionHeading, .jevRouteHeading, .jevRouteHeading h5, .jevLabel { display: flex; align-items: center; gap: 8px; }
+.jevHeader { justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.jevBuilder h3, .jevBuilder h4, .jevBuilder h5 { margin: 0; color: var(--cw-foreground, #263244); font-weight: 600; }
+.jevBuilder h3 { font-size: 16px; }
+.jevBuilder h4 { font-size: 14px; }
+.jevBuilder h5 { font-size: 13px; }
+.jevStatus { font-size: 11px; color: var(--cw-muted-foreground, #64748b); white-space: nowrap; }
+.jevStatusDot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.scheduleDrawer .jevFields { display: grid; gap: 18px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.scheduleDrawer .jevFields > .jevModel { width: min(100%, 300px); }
+.jevSection { display: grid; gap: 10px; min-width: 0; }
+.jevMappingHead, .jevMappingRow { display: grid; grid-template-columns: minmax(0, 1fr) 16px minmax(0, 1fr) 32px; align-items: center; gap: 8px; }
+.jevMappingHead { color: var(--cw-muted-foreground, #64748b); font-size: 11px; }
+.jevMappingArrow { color: var(--cw-muted-foreground, #64748b); text-align: center; }
+.jevBuilder label, .jevMappingRow input { min-width: 0; }
+.jevModel { display: grid; gap: 6px; }
+.jevBuilder .jevDisclosureBody textarea[aria-label='JEV synthetic event JSON'] { min-height: 120px; }
+.scheduleDrawer .jevBuilder input:not([type='checkbox']), .scheduleDrawer .jevBuilder select, .scheduleDrawer .jevBuilder .searchableAgentSelectTrigger { min-height: 36px; padding: 7px 10px; border-radius: 8px; font-size: 13px; }
+.scheduleDrawer .jevBuilder textarea { min-height: 62px; padding: 8px 10px; font-size: 13px; border-radius: 8px; line-height: 1.5; resize: vertical; }
+.scheduleDrawer .jevBuilder textarea[aria-label='Route prompt'] { min-height: 82px; }
+.scheduleDrawer .jevRemove { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--cw-muted-foreground, #64748b); font: inherit; font-size: 21px; cursor: pointer; box-shadow: none; }
+.scheduleDrawer .jevRemove:hover:not(:disabled) { color: #b42318; background: #fef3f2; }
+.scheduleDrawer .jevRemove:disabled { opacity: .3; cursor: not-allowed; }
+.scheduleDrawer .jevAddButton { display: inline-flex; align-items: center; justify-content: center; gap: 5px; justify-self: start; width: auto; min-height: 32px; padding: 6px 10px; font-size: 12px; border: 1px solid var(--cw-border, #dbe1e8); background: var(--cw-card, #fff); color: var(--cw-foreground, #334155); border-radius: 7px; box-shadow: none; }
+.scheduleDrawer .jevAddButton:hover:not(:disabled) { background: var(--cw-muted, #f1f5f9); transform: none; }
+.jevRoute { display: grid; gap: 12px; padding: 14px 0; border-top: 1px solid var(--cw-border, #e2e8f0); min-width: 0; }
+.jevRouteHeading { justify-content: space-between; }
+.jevRouteNumber { font-size: 11px; color: var(--cw-muted-foreground, #64748b); font-variant-numeric: tabular-nums; }
+.jevBuilder .twoCols { gap: 12px; }
+.jevBuilder .agentConversationSelect { display: grid; gap: 5px; }
+.jevBuilder .agentConversationSelect .fieldHint { margin: 0; font-size: 11px; }
+.jevDisclosure { min-width: 0; border-top: 1px solid var(--cw-border, #e2e8f0); padding-top: 12px; font-size: 12px; }
+.jevDisclosure > summary { cursor: pointer; color: var(--cw-muted-foreground, #64748b); font-weight: 500; }
+.jevDisclosureBody { display: grid; gap: 12px; padding-top: 12px; }
+.jevDisclosureBody p { margin: 0; color: var(--cw-muted-foreground, #64748b); font-size: 12px; }
+.jevDisclosure > textarea { margin-top: 12px; width: 100%; }
+.jevPreview { max-height: 220px; overflow: auto; padding: 12px; border-radius: 8px; background: var(--cw-muted, #f1f5f9); font-size: 12px; }
+.jevReceivedFields { display: grid; gap: 5px; max-height: 180px; overflow: auto; padding: 8px 0; margin: 0; list-style: none; }
+.jevReceivedFields li { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; }
+.jevReceivedFields code { overflow-wrap: anywhere; min-width: 0; }
+.jevReceivedFields li > span { color: var(--cw-muted-foreground, #64748b); white-space: nowrap; }
+.jevSrOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
+.scheduleInfo { display: inline-grid; flex: 0 0 auto; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--cw-muted-foreground, #64748b); cursor: help; font: inherit; }
+.scheduleInfo > span { display: grid; place-items: center; width: 15px; height: 15px; border: 1px solid currentColor; border-radius: 50%; font-size: 10px; line-height: 1; font-weight: 600; }
+.scheduleInfo:hover, .scheduleInfo:focus-visible { color: var(--cw-foreground, #334155); background: var(--cw-muted, #f1f5f9); }
+.scheduleInfo:focus-visible, .jevRemove:focus-visible, .jevDisclosure > summary:focus-visible { outline: 2px solid var(--cw-ring, #64748b); outline-offset: 3px; }
+.scheduleTooltip { position: fixed; z-index: 100000; width: min(320px, calc(100vw - 32px)); box-sizing: border-box; padding: 11px 13px; border-radius: 8px; background: #172033; color: #fff; font: 400 12px/1.55 system-ui, sans-serif; box-shadow: 0 8px 24px #0002; overflow-wrap: anywhere; }
+.webhookEndpointHeading { display: flex; gap: 6px; align-items: center; margin: 4px 0 0; font-size: 14px; font-weight: 600; }
+.webhookDetails .webhookExamples { margin-top: 4px; }
+@media (max-width: 540px) {
+  .jevHeader { align-items: flex-start; }
+  .jevMappingHead, .jevMappingRow { grid-template-columns: minmax(0, 1fr) 10px minmax(0, 1fr) 30px; gap: 5px; }
+  .scheduleDrawer .jevRouteIdentity { grid-template-columns: 1fr; }
+  .jevMappingRow input { padding-inline: 6px; }
+}

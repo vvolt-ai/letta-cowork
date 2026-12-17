@@ -39,7 +39,8 @@ function extractAssistantText(message: any): string | null {
 export async function runScheduledPrompt(
   agentId: string,
   conversationId: string | null,
-  prompt: string
+  prompt: string,
+  lettaConnectionId?: string,
 ): Promise<{ output: string | null; conversationId: string | null; error: string | null }> {
   const sessionId = conversationId ?? `sched-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   let actualConversationId = sessionId;
@@ -122,6 +123,7 @@ export async function runScheduledPrompt(
       prompt,
       session,
       preferredAgentId: agentId,
+      lettaConnectionId,
       resumeConversationId: conversationId ?? undefined,
       onEvent: handleEvent,
       onSessionUpdate: (updates) => {

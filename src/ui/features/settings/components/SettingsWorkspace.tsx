@@ -34,13 +34,13 @@ const groups: Array<{
     label: "Workspace",
     items: [
       { id: "skills", label: "Skills", description: "Reusable agent capabilities", icon: <><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></> },
-      { id: "schedules", label: "Schedules", description: "Recurring and one-off tasks", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></> },
+      { id: "schedules", label: "Automations", description: "Schedules and inbound webhooks", icon: <><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></> },
     ],
   },
   {
     label: "Integrations",
     items: [
-      { id: "communication", label: "Communication", description: "Channels and email", icon: <><path d="M21 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/></> },
+      { id: "communication", label: "Messaging channels", description: "Connect and share channels", icon: <><path d="M21 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3Z"/></> },
       { id: "mcp-servers", label: "MCP servers", description: "External tool providers", icon: <><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/></> },
       { id: "codex-worker", label: "Codex worker", description: "Local CLI and authorized profile", icon: <path d="m8 7-5 5 5 5m8-10 5 5-5 5m-5 3 2-16" /> },
       { id: "runtime-secrets", label: "Runtime secrets", description: "Encrypted account secrets", icon: <><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"/></> },

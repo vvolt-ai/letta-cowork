@@ -14,7 +14,8 @@ export interface ScheduledTask {
   prompt: string;
   agentId: string;
   conversationId: string | null;
-  scheduleType: "recurring" | "one_off";
+  lettaConnectionId?: string | null;
+  scheduleType: "recurring" | "one_off" | "inbound_webhook";
   executionTarget: "cowork" | "server";
   cronExpression: string;
   timezone: string;
@@ -98,7 +99,7 @@ export class SchedulerEndpoints {
   }
 
   getTask(id: string): Promise<ScheduledTask> {
-    return this.client.request<ScheduledTask>(`/schedules/${id}`, { suppressAuthExpired: true });
+    return this.client.request<ScheduledTask>(`/schedules/${encodeURIComponent(id)}`, { suppressAuthExpired: true, rejectRedirects: true });
   }
 
   updateTask(id: string, dto: Partial<CreateScheduledTaskDto>): Promise<ScheduledTask> {
@@ -141,7 +142,7 @@ export class SchedulerEndpoints {
     return this.client.request<ScheduleRun>(`/schedules/${id}/runs`, {
       method: "POST",
       body: dto as unknown as Record<string, unknown>,
-      suppressAuthExpired: true,
+      suppressAuthExpired: true, rejectRedirects: true, retryAuthentication: false,
     });
   }
 
@@ -156,7 +157,7 @@ export class SchedulerEndpoints {
     return this.client.request<ScheduleRun>(`/schedules/${taskId}/runs/${runId}`, {
       method: "PATCH",
       body: dto as unknown as Record<string, unknown>,
-      suppressAuthExpired: true,
+      suppressAuthExpired: true, rejectRedirects: true, retryAuthentication: false,
     });
   }
 }

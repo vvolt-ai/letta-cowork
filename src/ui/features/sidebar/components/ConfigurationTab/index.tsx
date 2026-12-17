@@ -1,6 +1,6 @@
 import { memo, useEffect, useState } from "react";
 
-import { ChannelsManager } from "../../../channels/components/ChannelsManager";
+import { VeraWorkspace, type VeraWorkspaceIdentity } from '../../../vera-workspace/VeraWorkspace';
 import { BusinessRoleSettings } from './BusinessRoleSettings';
 import { IntegrationList } from "../IntegrationList";
 
@@ -9,7 +9,7 @@ interface ConfigurationTabProps {
   coworkSettings: CoworkSettings;
   lettaEnvOpen: boolean;
   onLettaEnvOpenChange: (open: boolean) => void;
-  onOpenChannels?: () => void;
+  workspaceUser?: VeraWorkspaceIdentity | null;
   onOpenSkillDownload: () => void;
   onOpenLettaCli: () => void;
   onOpenMcpServers: () => void;
@@ -119,6 +119,7 @@ export const ConfigurationTab = memo(function ConfigurationTab({
   onConnectEmail,
   onDisconnectEmail,
   onOpenEmailView,
+  workspaceUser,
   onRefreshEmails,
 }: ConfigurationTabProps) {
   const [profile, setProfile] = useState({
@@ -451,7 +452,7 @@ export const ConfigurationTab = memo(function ConfigurationTab({
       >
         <div className="grid gap-3">
           <Panel className="md:col-span-2">
-            <ChannelsManager embedded />
+            <VeraWorkspace mode="channels" user={workspaceUser ?? null} />
           </Panel>
           <Panel className="md:col-span-2">
             <IntegrationList

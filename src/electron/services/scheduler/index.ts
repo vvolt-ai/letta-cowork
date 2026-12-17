@@ -14,17 +14,18 @@ import type {
   CreateScheduleRunDto,
   UpdateScheduleRunDto,
 } from "../../api/endpoints/scheduler.js";
-import type { ScheduledTask as CronScheduledTask } from "node-cron";
 
-type OnRunSession = (agentId: string, conversationId: string | null, prompt: string) => Promise<{
+type OnRunSession = (agentId: string, conversationId: string | null, prompt: string, lettaConnectionId?: string) => Promise<{
   output: string | null;
   conversationId: string | null;
   error: string | null;
 }>;
 
 type ApiClient = {
+  readonly authContextRevision?: number;
   scheduler: {
     listTasks: () => Promise<ScheduledTask[]>;
+    getTask: (id: string) => Promise<ScheduledTask>;
     createRun: (id: string, dto: CreateScheduleRunDto) => Promise<ScheduleRun>;
     updateRun: (taskId: string, runId: string, dto: UpdateScheduleRunDto) => Promise<ScheduleRun>;
     runTaskNow: (id: string) => Promise<ScheduleRun>;
@@ -34,7 +35,7 @@ type ApiClient = {
 
 interface SchedulerJob {
   taskId: string;
-  task: CronScheduledTask;
+  task: { stop(): void };
 }
 
 export type SchedulerRunResult = {
@@ -52,6 +53,8 @@ class SchedulerService {
   private apiClient: ApiClient | null = null;
   private onRunSession: OnRunSession | null = null;
   private syncInterval: ReturnType<typeof setInterval> | null = null;
+  private syncRevision = 0;
+  private activeTasks = new Set<string>();
 
   /**
    * Initialize the scheduler.
@@ -75,17 +78,21 @@ class SchedulerService {
    * Fetch all enabled tasks from backend and (re)register cron jobs.
    */
   async syncTasks() {
-    if (!this.apiClient) return;
+    const client = this.apiClient;
+    if (!client) return;
+    const revision = ++this.syncRevision, authRevision = client.authContextRevision;
+    const current = () => this.apiClient === client && client.authContextRevision === authRevision;
 
     let tasks: ScheduledTask[] = [];
     try {
-      tasks = await this.apiClient.scheduler.listTasks();
+      tasks = await client.scheduler.listTasks();
     } catch (err) {
       console.warn("[Scheduler] Failed to fetch tasks:", err);
       return;
     }
+    if (!current() || revision !== this.syncRevision) return;
 
-    const activeTasks = tasks.filter((t) => t.enabled && (t.executionTarget ?? "cowork") === "cowork");
+    const activeTasks = tasks.filter((t) => t.enabled && t.scheduleType !== 'inbound_webhook' && (t.executionTarget ?? "cowork") === "cowork");
     const activeIds = new Set(activeTasks.map((t) => t.id));
 
     // Remove stale jobs (deleted or disabled tasks)
@@ -105,7 +112,7 @@ class SchedulerService {
         existing.task.stop();
         this.jobs.delete(task.id);
       }
-      this.registerJob(task);
+      this.registerJob(task, current);
     }
 
     console.log(`[Scheduler] Synced ${activeTasks.length} active task(s)`);
@@ -114,8 +121,38 @@ class SchedulerService {
   /**
    * Register a single cron job for a task.
    */
-  private registerJob(task: ScheduledTask) {
+  private registerJob(task: ScheduledTask, current: () => boolean) {
     const expression = task.cronExpression;
+    const client = this.apiClient;
+    const fire = async () => {
+      if (!client || !current()) return;
+      try {
+        // A schedule may have been paused, moved to Vera, or edited in web
+        // since the local timer was registered. Do not execute that stale slot.
+        const latest = await client.scheduler.getTask(task.id);
+        if (!current() || latest.id !== task.id || !latest.enabled || latest.executionTarget !== 'cowork' ||
+          latest.scheduleType !== task.scheduleType || latest.cronExpression !== expression || latest.timezone !== task.timezone) return;
+        if (latest.scheduleType === 'one_off' && latest.lastRunAt && Date.parse(latest.lastRunAt) >= Date.parse(expression)) return;
+        await this.executeTask(latest, current);
+      } catch { console.error('[Scheduler] Local execution was not confirmed.'); }
+    };
+    if (task.scheduleType === 'one_off') {
+      const due = Date.parse(expression);
+      if (!Number.isFinite(due) || due <= Date.now() || (task.lastRunAt && Date.parse(task.lastRunAt) >= due)) return;
+      let timer: ReturnType<typeof setTimeout>;
+      const entry: SchedulerJob = { taskId: task.id, task: { stop: () => clearTimeout(timer) } };
+      const arm = () => {
+        timer = setTimeout(() => {
+          if (this.jobs.get(task.id) !== entry || !current()) return;
+          if (Date.now() < due) { arm(); return; }
+          this.jobs.delete(task.id);
+          void fire();
+        }, Math.max(0, Math.min(due - Date.now(), 2_147_483_647)));
+      };
+      this.jobs.set(task.id, entry);
+      arm();
+      return;
+    }
     if (!cron.validate(expression)) {
       console.warn(`[Scheduler] Invalid cron expression for task "${task.name}": ${expression}`);
       return;
@@ -123,12 +160,7 @@ class SchedulerService {
 
     const job = cron.schedule(
       expression,
-      () => {
-        console.log(`[Scheduler] Firing task "${task.name}" (${task.id})`);
-        this.executeTask(task).catch((err) =>
-          console.error(`[Scheduler] Error executing task "${task.name}":`, err)
-        );
-      },
+      () => { void fire(); },
       {
         timezone: task.timezone,
       }
@@ -146,33 +178,25 @@ class SchedulerService {
    *   2. Invoke the agent
    *   3. PATCH the same runId with the final status + output + completedAt
    *
-   * The server fires the channel notification (WhatsApp etc.) on the
-   * PATCH that transitions the row into a terminal state.
-   *
-   * If step 1 fails (server unreachable etc.) we have no runId to patch
-   * later, so we fall back to POSTing a single completed row — the
-   * notification still fires from createRun's terminal-status branch.
+   * No run starts unless Vera confirms the original history entry. A lost
+   * response must not cause an automatic second admission or another run row.
    */
-  private async executeTask(task: ScheduledTask): Promise<SchedulerRunResult | null> {
-    if (!this.apiClient || !this.onRunSession) return null;
+  private async executeTask(task: ScheduledTask, isCurrent: () => boolean = () => true): Promise<SchedulerRunResult | null> {
+    const client = this.apiClient, run = this.onRunSession;
+    if (!client || !run || !isCurrent() || this.activeTasks.has(task.id)) return null;
+    const revision = client.authContextRevision;
+    const current = () => this.apiClient === client && client.authContextRevision === revision && isCurrent();
+    this.activeTasks.add(task.id);
+    try { return await this.executeOwnedTask(task, client, run, current); }
+    finally { this.activeTasks.delete(task.id); }
+  }
+
+  private async executeOwnedTask(task: ScheduledTask, client: ApiClient, run: OnRunSession, current: () => boolean): Promise<SchedulerRunResult | null> {
 
     const startedAt = new Date().toISOString();
-    let runId: string | null = null;
-
-    // Step 1: open a `running` row on the backend
-    try {
-      const initRun = await this.apiClient.scheduler.createRun(task.id, {
-        startedAt,
-        status: "running",
-      });
-      runId = initRun.id;
-    } catch (err) {
-      console.warn(
-        `[Scheduler] Failed to create initial run log for task ${task.id} ` +
-          `(will fall back to single-POST on completion):`,
-        err
-      );
-    }
+    const { id: runId } = await client.scheduler.createRun(task.id, { startedAt, status: 'running' });
+    if (!runId) throw Error('Vera did not confirm local run admission');
+    if (!current()) return null;
 
     // Step 2: actually run the agent
     let output: string | null = null;
@@ -181,7 +205,7 @@ class SchedulerService {
     let finalStatus: "completed" | "failed" = "completed";
 
     try {
-      const result = await this.onRunSession(task.agentId, task.conversationId, task.prompt);
+      const result = await run(task.agentId, task.conversationId, task.prompt, task.lettaConnectionId ?? undefined);
       output = result.output;
       error = result.error;
       resultConversationId = result.conversationId ?? resultConversationId;
@@ -192,33 +216,16 @@ class SchedulerService {
       console.error(`[Scheduler] Session error for task "${task.name}":`, err);
     }
 
+    if (!current()) return null;
     const completedAt = new Date().toISOString();
 
-    // Step 3: close the row. PATCH if we have a runId, otherwise POST as
-    // a single completed record (fallback path for when the initial
-    // create failed).
-    try {
-      if (runId) {
-        await this.apiClient.scheduler.updateRun(task.id, runId, {
-          completedAt,
-          status: finalStatus,
-          output: output ?? undefined,
-          error: error ?? undefined,
-          conversationId: resultConversationId ?? undefined,
-        });
-      } else {
-        await this.apiClient.scheduler.createRun(task.id, {
-          startedAt,
-          completedAt,
-          status: finalStatus,
-          output: output ?? undefined,
-          error: error ?? undefined,
-          conversationId: resultConversationId ?? undefined,
-        });
-      }
-    } catch (err) {
-      console.error(`[Scheduler] Failed to post run log for task ${task.id}:`, err);
-    }
+    await client.scheduler.updateRun(task.id, runId, {
+      completedAt,
+      status: finalStatus,
+      output: output ?? undefined,
+      error: error ?? undefined,
+      conversationId: resultConversationId ?? undefined,
+    });
 
     console.log(`[Scheduler] Task "${task.name}" ${finalStatus}`);
 
@@ -275,10 +282,20 @@ class SchedulerService {
     return result;
   }
 
+  async runLocalTaskNow(task: ScheduledTask, isCurrent: () => boolean): Promise<SchedulerRunResult> {
+    if (!isCurrent() || task.scheduleType === 'inbound_webhook' || task.executionTarget !== 'cowork') throw Error('Local execution is not available for this schedule');
+    const result = await this.executeTask(task, isCurrent);
+    if (!result) throw Error('Scheduler service not ready to execute');
+    return result;
+  }
+
   /**
    * Shutdown — stop all jobs and intervals.
    */
   destroy() {
+    this.syncRevision++;
+    this.apiClient = null;
+    this.onRunSession = null;
     for (const [, job] of this.jobs) {
       job.task.stop();
     }

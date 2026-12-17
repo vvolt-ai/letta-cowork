@@ -1,0 +1,47 @@
+.inlinePublicAccess {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid var(--border, #ddd);
+  border-radius: 12px;
+}
+.inlinePublicAccess legend {
+  font-weight: 600;
+  padding: 0 6px;
+}
+.inlinePublicAccess > label:not(.checkboxLabel) {
+  display: grid;
+  gap: 6px;
+}
+.inlinePublicAccess .checkboxLabel {
+  display: flex !important;
+  flex-direction: row !important;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 9px;
+  line-height: 1.5;
+}
+.inlinePublicAccess .checkboxLabel input[type='checkbox'] {
+  width: 16px !important;
+  height: 16px !important;
+  min-width: 16px;
+  flex: 0 0 16px;
+  margin: 3px 0 0;
+  padding: 0;
+  align-self: flex-start;
+}
+.inlinePublicAccess select,
+.inlinePublicAccess textarea,
+.inlinePublicAccess input:not([type='checkbox']) {
+  width: 100%;
+  min-width: 0;
+}
+.inlinePublicAccess small {
+  color: var(--muted, #777);
+  line-height: 1.5;
+}
+.inlinePublicAccess button {
+  justify-self: start;
+}

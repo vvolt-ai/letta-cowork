@@ -31,6 +31,7 @@ The [agent-first workspace](docs/agent-workspace-navigation.md) provides a compa
 See [conversation UX and truthful progress](docs/chat-experience.md) for message boundaries, compact activity details and composer behavior.
 Discover native Vera, governed graph and configured connector tools with [authenticated catalog coverage and access diagnostics](docs/vera-native-tool-access.md). Authentication does not bypass resource permissions, sharing, confirmation or remote-machine readiness.
 Configure MCP servers with the [desktop/web create/edit form contract](docs/mcp-settings.md), including static/OAuth fields and secret-preserving edits.
+Manage messaging channels and automations with [the same Vera workflows in Cowork](docs/vera-workspace-parity.md), plus optional local execution for recurring and one-off schedules.
 Read your own database-backed Vera audit events with [`SafetyAuditListOwn`](docs/own-safety-audit.md).
 Upload explicitly approved workspace deliverables with [`FileManagerUpload`](docs/file-manager-tools.md); download links are returned only after byte/hash verification and are not claimed private or expiring.
 

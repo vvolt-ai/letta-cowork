@@ -96,6 +96,9 @@ interface Window {
 
     // External
     openExternal: (url: string) => Promise<void>;
+    veraWorkspaceScope: (userId: string, organizationId: string) => Promise<string>;
+    veraWorkspaceRequest: (scope: string, method: string, path: string, body?: string) => Promise<{ok: true; value: unknown} | {ok: false; status: number; message: string}>;
+    veraWorkspaceConnectZoho: (scope: string) => Promise<void>;
 
     // Email
     fetchEmails: (accountId: string, params?: any) => Promise<any>;

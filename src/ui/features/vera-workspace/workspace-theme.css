@@ -1,0 +1,179 @@
+:host {
+  --cw-foreground: var(--color-ink-900);
+  --cw-muted-foreground: var(--color-ink-600);
+  --cw-muted: var(--color-surface-secondary);
+  --cw-primary: var(--color-accent);
+  --cw-primary-foreground: var(--color-brand-content);
+  --cw-background: var(--color-surface);
+  --cw-card: var(--color-surface);
+  --cw-border: var(--color-border);
+  --cw-ring: var(--color-accent);
+  --border: var(--color-border);
+  --muted: var(--color-ink-600);
+  --workspace-success: #176238;
+  --workspace-warning: #81520b;
+  --workspace-danger: #aa2828;
+  color-scheme: light dark;
+  color: var(--color-ink-900);
+  font: inherit;
+  display: block;
+  background: transparent;
+  min-width: 0;
+}
+
+@media (prefers-color-scheme: dark) {
+  :host {
+    --workspace-success: var(--color-success);
+    --workspace-warning: var(--color-warning);
+    --workspace-danger: var(--color-error);
+  }
+}
+
+.desktopVeraWorkspace {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: left;
+  accent-color: var(--color-accent);
+}
+
+.desktopVeraWorkspace :focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.desktopVeraWorkspace :is(.primarySmall, .secondaryButton, .dangerButton, .ghostButton) {
+  box-shadow: none;
+  min-height: 32px;
+  border-radius: 8px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.desktopVeraWorkspace .primarySmall { background: var(--color-accent); color: var(--color-brand-content); }
+.desktopVeraWorkspace .primarySmall:hover:not(:disabled) { background: var(--color-accent-hover); }
+.desktopVeraWorkspace .secondaryButton { background: var(--color-surface-secondary); color: var(--color-ink-700); border: 1px solid var(--color-border); }
+.desktopVeraWorkspace .secondaryButton:hover:not(:disabled) { background: var(--color-surface-hover); }
+.desktopVeraWorkspace .ghostButton { background: var(--color-surface); color: var(--color-ink-700); border: 1px solid var(--color-border); }
+.desktopVeraWorkspace .ghostButton:hover:not(:disabled) { background: var(--color-surface-hover); }
+.desktopVeraWorkspace .dangerButton { background: var(--color-error-light); color: var(--workspace-danger); }
+
+.desktopVeraWorkspace .channelsPanel.infoPanel { background: var(--color-surface); border-color: var(--color-border); }
+.desktopVeraWorkspace .innerPageActionBar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; }
+.desktopVeraWorkspace .innerPageActionBar > span { font-weight: 600; }
+.desktopVeraWorkspace .existingChannel { background: var(--color-surface); border-color: var(--color-border); box-shadow: var(--shadow-soft); }
+.desktopVeraWorkspace .existingChannel .channelInfo { min-width: 0; overflow-wrap: anywhere; }
+.desktopVeraWorkspace :is(.channelDrawer, .channelModal, .runsDrawer) { background: var(--color-surface); color: var(--color-ink-900); }
+.desktopVeraWorkspace :is(.channelDrawerBackdrop, .modalBackdrop) { background: color-mix(in srgb, #191512 44%, transparent); }
+.desktopVeraWorkspace .channelDrawer { width: min(max(50vw, 540px), 100vw); max-width: 100vw; }
+.desktopVeraWorkspace .channelDrawerTitle { flex-wrap: wrap; gap: 2px 10px; }
+.desktopVeraWorkspace .channelDrawer :is(.modalHeader, .modalFooter, .stepCards) { background: var(--color-surface); border-color: var(--color-border); }
+.desktopVeraWorkspace .channelDrawer .activeStepCard { box-shadow: none; }
+.desktopVeraWorkspace .statusPill { vertical-align: middle; white-space: nowrap; }
+.desktopVeraWorkspace .statusPill.active { background: var(--color-success-light); color: var(--workspace-success); }
+
+.desktopVeraWorkspace .scheduleToolbar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-bottom: 12px; }
+.desktopVeraWorkspace .scheduleToolbar h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.desktopVeraWorkspace .schedulesPanel .compactTabs {
+  display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  margin: 0 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-secondary);
+  box-shadow: none;
+}
+.desktopVeraWorkspace .compactTabs button {
+  padding: 5px 11px;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-ink-600);
+  white-space: nowrap;
+  font-size: 12px;
+  min-height: 30px;
+  box-shadow: none;
+}
+.desktopVeraWorkspace .compactTabs button.activePageTab {
+  background: var(--color-accent-subtle);
+  color: var(--color-brand-light-content);
+}
+
+.serverDataTable { min-width: 0; }
+.collectionToolbar, .collectionPagination, .collectionPagination label, .collectionPageButtons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.collectionToolbar, .collectionPagination { justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.collectionToolbar { padding-bottom: 10px; }
+.collectionToolbar .collectionSearch { flex: 1 1 170px; max-width: 300px; }
+.desktopVeraWorkspace .collectionToolbar input, .desktopVeraWorkspace .collectionPagination select {
+  min-height: 32px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.desktopVeraWorkspace .collectionPagination label { margin: 0; }
+.desktopVeraWorkspace .collectionPagination select { width: auto; min-width: 60px; }
+.collectionCount, .collectionPagination { color: var(--color-ink-600); font-size: 11px; }
+.collectionPagination { padding-top: 10px; justify-content: flex-start; }
+.collectionPagination > span:first-child { margin-inline-end: auto; }
+.collectionTableScroller {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+}
+.desktopVeraWorkspace .scheduleTable { min-width: 650px; font-size: 12px; }
+.desktopVeraWorkspace .scheduleTable :is(th, td) { padding: 8px; vertical-align: top; border-color: var(--color-border); }
+.desktopVeraWorkspace .scheduleTable tr:last-child td { border-bottom: 0; }
+.desktopVeraWorkspace .scheduleTable th { text-transform: none; letter-spacing: 0; }
+.desktopVeraWorkspace .scheduleTable th:last-child { text-align: right; }
+.desktopVeraWorkspace .scheduleTable td:first-child { min-width: 120px; max-width: 230px; overflow-wrap: anywhere; }
+.desktopVeraWorkspace .scheduleTable td:first-child .statusPill { display: inline-block; margin-top: 3px; }
+.desktopVeraWorkspace .scheduleTable td small { max-width: min(20vw, 220px); }
+.desktopVeraWorkspace .scheduleTable code { display: inline-block; min-width: max-content; white-space: nowrap; font-size: 11px; }
+.collectionSortButton {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  white-space: nowrap;
+  font-weight: 650;
+}
+.collectionSortButton:hover { color: var(--color-ink-900); }
+.collectionSortIndicator { color: var(--color-ink-500); }
+.scheduleTimestamp { display: inline-flex; flex-direction: column; white-space: nowrap; }
+.scheduleTimestamp span + span { color: var(--color-ink-600); font-size: 11px; }
+.scheduleActions, .scheduleActionMain { display: flex; justify-content: flex-end; gap: 4px; }
+.scheduleActionMain { align-items: flex-start; }
+.scheduleActions { flex-direction: column; }
+.desktopVeraWorkspace .scheduleActions :is(button, summary) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 27px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.scheduleMore { text-align: right; }
+.scheduleMore summary { cursor: pointer; list-style: none; }
+.scheduleMore summary::-webkit-details-marker { display: none; }
+.scheduleExtraActions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+.collectionEmpty { display: grid; justify-items: center; gap: 5px; min-height: 110px; align-content: center; text-align: center; color: var(--color-ink-600); }
+.collectionEmpty p { margin: 0; }
+.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .desktopVeraWorkspace :is(.channelDrawer, .channelModal, .runsDrawer) { animation: none; }
+}
