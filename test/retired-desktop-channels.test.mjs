@@ -59,6 +59,9 @@ test('channel-only packages are removed but shared QR and networking support rem
   );
   assert.ok(pkg.dependencies.qrcode);
   assert.ok(pkg.dependencies.ws);
+  // Native controls and the remote runner import ws directly; its declarations
+  // must not depend on Discord's removed transitive @types/ws dependency.
+  assert.equal(pkg.devDependencies['@types/ws'], '8.18.2');
 });
 
 test('Vera-managed channel creation and provider options are not removed', () => {

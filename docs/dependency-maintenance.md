@@ -16,6 +16,13 @@ qrcode-terminal dependencies. Shared `qrcode` remains for Vera channel QR UI;
 shared networking dependencies remain. Vera/server-managed channels are unchanged.
 Existing local settings and WhatsApp session files are neither read nor erased.
 
+Clean Windows CI exposed an implicit type dependency: native controls and the
+remote runner still import `ws`, but Discord had supplied `@types/ws` transitively.
+Declare `@types/ws`8.18.2 directly as a dev dependency and lock it. Local leftover
+declarations can mask this failure; validate with a fresh dependency fixture as
+well as desktop TypeScript compilation. Do not replace the missing types with
+`any` declarations or suppress strict checking.
+
 The build prunes every named retired bridge/helper/handler output and source map
 so incremental packaging cannot retain a local runtime. Tests assert that local
 startup/IPC/dependencies are absent, Vera channel UI/API remains, and stale outputs
