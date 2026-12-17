@@ -18,7 +18,7 @@ import { useAppStore } from '../../../../store/useAppStore';
 import { AgentDropdown } from '../AgentDropdown';
 import { AssistantMessage } from '../AssistantMessage';
 
-import type { ChatTimelineProps } from '../../types';
+import type { ChatTimelineProps, TimelineEntry } from '../../types';
 
 export type { ChatTimelineProps, TimelineEntry } from '../../types';
 
@@ -262,7 +262,7 @@ export function ChatTimeline({
     [timeline, showTechnical],
   );
   const technicalCount = timeline.filter(isTechnicalHistoryEntry).length;
-  const progressTools = useMemo(() => {
+  const { progressTools, liveActivity, embeddedActivityIds } = useMemo(() => {
     let start = -1;
     timeline.forEach((entry, index) => {
       if (
@@ -277,8 +277,12 @@ export function ChatTimeline({
       )
         start = index;
     });
-    if (start < 0) return toolExecutions;
-    return timeline.slice(start + 1).flatMap((entry) =>
+    const current = timeline.slice(start + 1);
+    const liveGroups = current.filter(
+      (entry): entry is Extract<TimelineEntry, { kind: 'activity_group' }> =>
+        entry.kind === 'activity_group' && entry.isLive,
+    );
+    const progressTools = start < 0 ? toolExecutions : current.flatMap((entry) =>
       entry.kind === 'activity_group'
         ? entry.children.flatMap((child) =>
             child.kind === 'tool'
@@ -297,6 +301,11 @@ export function ChatTimeline({
           )
         : [],
     );
+    return {
+      progressTools,
+      liveActivity: liveGroups.flatMap((entry) => entry.children),
+      embeddedActivityIds: new Set(liveGroups.map((entry) => entry.id)),
+    };
   }, [timeline, toolExecutions]);
   const committedAssistantText =
     lastCommittedAssistant && 'content' in lastCommittedAssistant.message
@@ -365,15 +374,20 @@ export function ChatTimeline({
           {!activeSessionId && !navigationAgentId ? <NewConversationAgentSelector /> : null}
         </div>
       ) : (
-        precedingEntries.map((entry) => (
-          <TimelineMessage key={entry.id} entry={entry} agentName={agentName} />
-        ))
+        precedingEntries.map((entry) =>
+          embeddedActivityIds.has(entry.id) && stopState !== 'unverified' ? null : (
+            <TimelineMessage key={entry.id} entry={entry} agentName={agentName} />
+          ),
+        )
       )}
 
       <TurnProgress
+        key={`${conversationKey}:${turnStartedAt ?? 'pending'}`}
         sessionId={activeSessionId}
+        agentName={agentName}
         status={agentStatus}
         tools={progressTools}
+        activity={liveActivity}
         startedAt={turnStartedAt}
         updatedAt={turnUpdatedAt}
         activityAt={turnActivityAt}

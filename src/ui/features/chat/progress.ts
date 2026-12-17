@@ -39,7 +39,8 @@ export function progressSnapshot({
   const lastAt = timestamps.length ? Math.max(...timestamps) : undefined;
   const quietSeconds = Math.max(0, Math.floor((now - (lastAt ?? startedAt ?? now)) / 1000));
   const quiet = quietSeconds >= 20;
-  let title: string, detail: string;
+  let title: string, detail: string | undefined;
+  let featuredResult: ProgressTool | undefined;
   if (stopState === 'stopping') {
     title = 'Stopping — awaiting confirmation';
     detail = 'The request is not confirmed stopped yet.';
@@ -64,25 +65,29 @@ export function progressSnapshot({
     if (running.length === 1 && running[0].startedAt)
       detail += ` · active for ${formatElapsed(now - running[0].startedAt)}`;
   } else if (status === 'generating') {
-    title = quiet ? 'Waiting for more response text' : 'Responding';
+    title = quiet ? 'Waiting for the rest of the reply' : 'Responding';
     detail = quiet
-      ? 'No new response text reported. Completion is not confirmed.'
+      ? 'The reply hasn’t finished. More text may still arrive.'
       : 'Writing the response below';
   } else if (quiet) {
-    title = 'No new activity reported';
-    detail = 'Waiting for the next runtime update — completion is not confirmed.';
-  } else if (!lastAt && !tools.length) {
-    title = 'Starting your request';
-    detail = 'Request accepted. Waiting for the first agent activity.';
+    title = 'Taking a little longer';
+    detail = lastAt
+      ? 'The reply hasn’t arrived yet.'
+      : 'Your message was received. We’re still waiting for the first reply.';
+  } else if (recent.length) {
+    featuredResult = recent[0];
+    title = featuredResult.status === 'failed' ? 'An action failed' : 'Result received';
+    detail = featuredResult.description ?? actionLabel(featuredResult.name, featuredResult.input);
   } else {
-    title = 'Waiting for the next agent update';
-    detail = 'The last reported activity is below. More work may still be in progress.';
+    title = 'Waiting for a reply';
+    if (!lastAt) detail = 'Your message was received. The reply will appear here.';
   }
   return {
     title,
     detail,
     running,
     recent,
+    featuredResult,
     lastAt,
     quiet,
     quietSeconds,

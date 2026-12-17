@@ -40,7 +40,10 @@ try {
   const stage = async (name) => {
     await page.getByRole('button', { name: name + ' fixture', exact: true }).click();
   };
-  await progress.getByText('Starting your request', { exact: true }).waitFor();
+  await progress.getByText('Waiting for a reply', { exact: true }).waitFor();
+  assert.match(await progress.innerText(), /Your message was received/);
+  assert.equal(await progress.getByTestId('activity-freshness').count(), 0);
+  assert.equal(await progress.getByRole('button', { name: 'Activity details' }).count(), 0);
   await page.locator('[data-message-type="user"]').getByText('You', { exact: true }).waitFor();
   const userBackground = await page
     .locator('[data-message-type="user"] p')
@@ -83,16 +86,8 @@ try {
   await stage('tools');
   await progress.getByText('Inspecting message and progress components', { exact: true }).waitFor();
   const activity = page.getByRole('button', { name: /Activity details/ });
-  assert.equal(
-    await activity.evaluate((el) => getComputedStyle(el.closest('section')).borderTopWidth),
-    '0px',
-    'Activity has no card border',
-  );
-  assert.ok((await activity.boundingBox()).height <= 30, 'Activity disclosure is compact');
-  assert.ok(
-    (await activity.boundingBox()).width < 500,
-    'Activity disclosure does not span the desktop pane',
-  );
+  assert.equal(await activity.count(), 1, 'Live details are not duplicated outside the card');
+  assert.equal(await progress.getByRole('button', { name: 'Activity details' }).count(), 1);
   assert.equal(await activity.getAttribute('aria-expanded'), 'false');
   await activity.click();
   assert.equal(await activity.getAttribute('aria-expanded'), 'true');
@@ -252,13 +247,13 @@ try {
   await progress.getByRole('status').filter({ hasText: 'Reading regression fixtures' }).waitFor();
   assert.match(await progress.innerText(), /1 running/);
   await page.evaluate(() => window.chatFixture.stage('between-tools'));
-  await progress.getByText('Waiting for the next agent update', { exact: true }).waitFor();
-  assert.match(await progress.innerText(), /Result received: Inspecting/);
-  assert.doesNotMatch(await progress.innerText(), /Preparing a response|Response finished/);
+  await progress.getByRole('status').getByText('Result received', { exact: true }).waitFor();
+  assert.match(await progress.innerText(), /Result received\s+.*Inspecting/s);
+  assert.doesNotMatch(await progress.innerText(), /Preparing a response|Response finished|More work may still be in progress/);
   await page.evaluate(() => window.chatFixture.stage('quiet'));
-  await progress.getByText('No new activity reported', { exact: true }).waitFor();
+  await progress.getByText('Taking a little longer', { exact: true }).waitFor();
   // Background browser timers can be throttled under concurrent test/build load.
-  const quietAge = /Last runtime update (\d+)s ago/.exec(await progress.innerText());
+  const quietAge = /Last update (\d+)s ago/.exec(await progress.innerText());
   assert(quietAge && Number(quietAge[1]) >= 20 && Number(quietAge[1]) <= 45,
     'Quiet label must reflect the old receipt, not a newly invented update');
   await page.screenshot({ path: join(artifacts, 'live-quiet-desktop.png') });
@@ -271,7 +266,7 @@ try {
   await page.getByText('Reviewing tracked changes', { exact: true }).waitFor();
   await page.getByText('Running focused tests', { exact: true }).waitFor();
   await page.getByText('Checking asset references', { exact: true }).waitFor();
-  assert.doesNotMatch(await liveActivity.locator('..').innerText(), /\*\*/);
+  assert.doesNotMatch(await progress.innerText(), /\*\*/);
   await page.screenshot({ path: join(artifacts, 'live-headings-mobile.png') });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   assert.equal(

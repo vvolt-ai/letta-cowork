@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { getAssistantDraftUpdatedAt } from '../../../store/assistantDraftStore';
+import { ActivityStreamBlock } from './ActivityStreamBlock';
 import {
   actionLabel,
   formatElapsed,
@@ -8,10 +9,13 @@ import {
   type ProgressTool,
 } from '../progress';
 import type { AgentDisplayStatus } from '../../../store/useAppStore';
+import type { ActivityTimelineEntry } from '../types';
 
 export interface TurnProgressProps {
   sessionId?: string | null;
+  agentName?: string;
   status: AgentDisplayStatus;
+  activity?: ActivityTimelineEntry[];
   tools?: ProgressTool[];
   startedAt?: number;
   updatedAt?: number;
@@ -22,7 +26,9 @@ export interface TurnProgressProps {
 
 export function TurnProgress({
   sessionId,
+  agentName,
   status,
+  activity = [],
   tools = [],
   startedAt,
   updatedAt,
@@ -32,6 +38,8 @@ export function TurnProgress({
 }: TurnProgressProps) {
   const active = isActiveStatus(status) || stopState === 'stopping';
   const [clock, setClock] = useState(() => Date.now());
+  const [expanded, setExpanded] = useState(false);
+  const activityId = useId();
   useEffect(() => {
     if (!active) return;
     const tick = () => setClock(Date.now());
@@ -70,6 +78,10 @@ export function TurnProgress({
     : null;
   const paused = status === 'waiting_approval' || Boolean(stopState) || verifyingCompletion;
   const quiet = active && view.quiet && !paused;
+  const showFreshness = active && Boolean(view.lastAt);
+  const showRecap = !view.featuredResult && ((view.running.length > 0 && active) || view.returned > 0 || view.failed > 0);
+  const activityOpen = activity.length > 0 && expanded;
+  const otherResults = view.recent.filter((tool) => tool !== view.featuredResult);
 
   return (
     <section
@@ -78,16 +90,16 @@ export function TurnProgress({
       className='my-3 overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]/50'
     >
       <div className='px-4 py-3.5'>
+        {agentName && active && status !== 'generating' ? (
+          <p className='mb-2 text-[11px] font-medium text-muted'>{agentName}</p>
+        ) : null}
         <div className='flex items-center gap-2.5'>
           <span
             aria-hidden='true'
             className={
-              'h-2 w-2 shrink-0 rounded-full ' +
-              (quiet
-                ? 'bg-[var(--color-muted)]'
-                : active
-                  ? 'motion-safe:animate-pulse bg-[var(--color-accent)]'
-                  : 'bg-[var(--color-status-completed)]')
+              (active && !quiet && !paused
+                ? 'h-3 w-3 shrink-0 rounded-full border-2 border-[var(--color-accent)]/30 border-t-[var(--color-accent)] motion-safe:animate-spin'
+                : `h-2 w-2 shrink-0 rounded-full ${active ? 'bg-[var(--color-muted)]' : 'bg-[var(--color-status-completed)]'}`)
             }
           />
           <span
@@ -105,9 +117,28 @@ export function TurnProgress({
               {elapsed}
             </span>
           ) : null}
+          {activity.length > 0 ? (
+            <button
+              type='button'
+              aria-label='Activity details'
+              title={activityOpen ? 'Hide activity details' : 'Show activity details'}
+              aria-expanded={activityOpen}
+              aria-controls={activityId}
+              onClick={() => setExpanded((value) => !value)}
+              className='inline-flex size-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-[var(--color-surface-hover)] hover:text-ink-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]'
+            >
+              <svg viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='2' aria-hidden='true' className={`size-4 transition-transform ${activityOpen ? 'rotate-180' : ''}`}>
+                <path d='m6 9 6 6 6-6' />
+              </svg>
+            </button>
+          ) : null}
         </div>
-        <p className='ml-[18px] mt-1 text-xs leading-5 text-muted'>{view.detail}</p>
-        {active && !paused && view.running.length > 1 ? (
+        {view.detail ? (
+          <p className='ml-[18px] mt-1 text-xs leading-5 text-muted'>{view.detail}
+            {quiet && view.running.length > 0 ? ' We’re waiting for an update on this work.' : ''}
+          </p>
+        ) : null}
+        {active && !paused && !activityOpen && view.running.length > 1 ? (
           <ul className='ml-[18px] mt-2 space-y-1.5' aria-label='Running actions'>
             {view.running.slice(0, 3).map((tool, index) => (
               <li key={tool.id ?? index} className='flex min-w-0 items-start gap-2 text-xs'>
@@ -131,12 +162,12 @@ export function TurnProgress({
             ) : null}
           </ul>
         ) : null}
-        {active && !paused && view.recent.length ? (
+        {active && !paused && !activityOpen && otherResults.length ? (
           <ul
             className='ml-[18px] mt-2.5 space-y-1.5 text-xs text-muted'
             aria-label='Recent action results'
           >
-            {view.recent.map((tool, index) => (
+            {otherResults.map((tool, index) => (
               <li key={tool.id ?? index} className='flex min-w-0 items-start gap-2'>
                 <span aria-hidden='true'>{tool.status === 'failed' ? '!' : '↳'}</span>
                 <span className='min-w-0 break-words'>
@@ -151,27 +182,29 @@ export function TurnProgress({
           </ul>
         ) : null}
       </div>
-      <div className='flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--color-border)]/60 px-4 py-2 text-[11px] text-muted'>
-        {active ? (
+      {activity.length > 0 ? (
+        <div id={activityId} hidden={!activityOpen}>
+          {activityOpen ? <ActivityStreamBlock entries={activity} isLive={active} expandedInCard={true} /> : null}
+        </div>
+      ) : null}
+      {showFreshness || showRecap ? (
+        <div className='flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--color-border)]/60 px-4 py-2 text-[11px] text-muted'>
+        {showFreshness ? (
           <span data-testid='activity-freshness'>
-            {view.lastAt
-              ? 'Last runtime update ' + formatElapsed(view.quietSeconds * 1000) + ' ago'
-              : 'No agent activity received yet'}
+            {view.quietSeconds < 1 ? 'Last update just now' : `Last update ${formatElapsed(view.quietSeconds * 1000)} ago`}
           </span>
         ) : null}
-        {view.running.length > 0 && active ? <span>{view.running.length} running</span> : null}
-        {view.returned > 0 ? (
+        {showRecap && view.running.length > 0 && active ? <span>{view.running.length} running</span> : null}
+        {showRecap && view.returned > 0 ? (
           <span>
             {view.returned} {view.returned === 1 ? 'result' : 'results'} received
           </span>
         ) : null}
-        {view.failed > 0 ? (
+        {showRecap && view.failed > 0 ? (
           <span className='text-[var(--color-error)]'>{view.failed} failed attempts</span>
         ) : null}
-        {quiet && view.running.length > 0 ? (
-          <span>No new runtime update; action remains unconfirmed.</span>
-        ) : null}
-      </div>
+        </div>
+      ) : null}
     </section>
   );
 }

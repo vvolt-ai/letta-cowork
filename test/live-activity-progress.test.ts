@@ -36,9 +36,20 @@ test('activity distinguishes agent notes from confirmed actions rather than coun
 });
 
 test('startup is an accepted request, not an invented model or preparation stage', () => {
-  expect(view().title).toBe('Starting your request');
+  expect(view().title).toBe('Waiting for a reply');
   expect(view().lastAt).toBeUndefined();
-  expect(view().detail).toContain('Waiting for the first agent activity');
+  expect(view().detail).toContain('Your message was received');
+  const slow = view({ now: 25000 });
+  expect(slow.title).toBe('Taking a little longer');
+  expect(slow.detail).toContain('still waiting for the first reply');
+  expect(slow.lastAt).toBeUndefined();
+});
+test('initial progress has no empty activity section or fake freshness', () => {
+  const html = renderToStaticMarkup(createElement(TurnProgress, { status: 'thinking', agentName: 'Fixture assistant' }));
+  expect(html).toContain('Waiting for a reply');
+  expect(html).toContain('Fixture assistant');
+  expect(html).not.toContain('Activity details');
+  expect(html).not.toContain('activity-freshness');
 });
 test('actual running tools outrank generic thinking and include real duration', () => {
   const progress = view({ tools: [tool()] });
@@ -53,13 +64,24 @@ test('parallel execution remains explicit without inventing percentages', () => 
 });
 test('a tool return does not prove a background process or entire task completed', () => {
   const progress = view({ tools: [tool({ status: 'completed', finishedAt: 4000 })] });
-  expect(progress.title).toBe('Waiting for the next agent update');
+  expect(progress.title).toBe('Result received');
   expect(progress.returned).toBe(1);
   expect(progress.lastAt).toBe(4000);
-  expect(progress.detail).toContain('may still be in progress');
+  expect(progress.detail).toBe('Run scoped tests');
+});
+test('an update without a displayable action keeps a single clear waiting label', () => {
+  const progress = view({ activityAt: 4000 });
+  expect(progress.title).toBe('Waiting for a reply');
+  expect(progress.detail).toBeUndefined();
+});
+test('a failed action is not a failed request', () => {
+  const progress = view({ tools: [tool({ status: 'failed', finishedAt: 4000 })] });
+  expect(progress.title).toBe('An action failed');
+  expect(progress.detail).toBe('Run scoped tests');
+  expect(progress.returned).toBe(0);
 });
 test('quiet intervals retain running evidence and do not become invented failures', () => {
-  expect(view({ now: 40000, activityAt: 2000 }).title).toBe('No new activity reported');
+  expect(view({ now: 40000, activityAt: 2000 }).title).toBe('Taking a little longer');
   const progress = view({ now: 40000, tools: [tool()] });
   expect(progress.title).toBe('Run scoped tests');
   expect(progress.quiet).toBe(true);

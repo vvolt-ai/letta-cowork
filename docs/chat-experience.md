@@ -1,6 +1,6 @@
 # Conversation progress and message presentation
 
-The chat keeps the existing workspace theme/navigation, with one primary turn-progress card and compact, opt-in activity details. Activity details and Message content use borderless, content-width disclosure buttons with hover/focus affordances, rather than full-width boxed cards. `TurnProgress` uses accepted-input timestamps and existing SDK states; it does not invent percentages, completion estimates, startup milestones or connection health.
+The chat uses one card for live turn status and activity. While there’s no reply, it acknowledges receipt and switches to “Taking a little longer” after a quiet interval. Between actions, it shows the latest tool result and its label rather than guessing what is happening next. It shows freshness only after an observed update. The card’s chevron reveals the actual agent notes and actions, without a second disclosure in the timeline. Historical activity stays under technical history. `TurnProgress` uses accepted-input timestamps and existing SDK states; it does not invent percentages, completion estimates, startup milestones or connection health.
 
 ## Immediate send acknowledgment
 

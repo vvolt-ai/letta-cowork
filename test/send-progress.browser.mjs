@@ -123,10 +123,12 @@ try {
   await page.clock.install();
   await page.getByRole('button',{name:'cold-start fixture',exact:true}).click();
   const progress=page.getByTestId('turn-progress');
-  await progress.getByText('Starting your request',{exact:true}).waitFor();
+  await progress.getByText('Waiting for a reply',{exact:true}).waitFor();
   assert.equal(await page.getByText('Ready',{exact:true}).count(),0);
   await page.clock.fastForward(21000);
-  await progress.getByText('No new activity reported',{exact:true}).waitFor();
+  await progress.getByText('Taking a little longer',{exact:true}).waitFor();
+  assert.match(await progress.innerText(), /still waiting for the first reply/);
+  assert.equal(await progress.getByTestId('activity-freshness').count(),0);
   assert.equal(await page.getByText('Ready',{exact:true}).count(),0);
   await page.screenshot({path:join(artifacts,'cold-start.png'),fullPage:true});
   await page.getByRole('button',{name:'completed fixture',exact:true}).click();

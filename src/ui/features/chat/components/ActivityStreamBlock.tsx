@@ -8,6 +8,8 @@ import type { ActivityTimelineEntry } from '../types';
 interface ActivityStreamBlockProps {
   entries: ActivityTimelineEntry[];
   isLive: boolean;
+  /** When provided, the containing progress card owns the disclosure button. */
+  expandedInCard?: boolean;
 }
 
 const cleanReasoning = (value: string) =>
@@ -23,10 +25,12 @@ const cleanReasoning = (value: string) =>
 export const ActivityStreamBlock = memo(function ActivityStreamBlock({
   entries,
   isLive,
+  expandedInCard,
 }: ActivityStreamBlockProps) {
-  // Do not reopen or force-scroll details as live events arrive. The reader
-  // owns this disclosure; the turn-level progress card owns current status.
-  const [expanded, setExpanded] = useState(false);
+  // Keep the reader's disclosure choice as live events arrive.
+  const [locallyExpanded, setExpanded] = useState(false);
+  const embedded = expandedInCard !== undefined;
+  const expanded = expandedInCard ?? locallyExpanded;
 
   const toolCount = entries.filter((entry) => entry.kind === 'tool').length;
   const failedCount = entries.filter(
@@ -50,8 +54,8 @@ export const ActivityStreamBlock = memo(function ActivityStreamBlock({
     .join(' · ');
 
   return (
-    <section className='min-w-0'>
-      <button
+    <section className={embedded ? 'min-w-0 border-t border-[var(--color-border)]/60 px-4 py-2' : 'min-w-0'}>
+      {!embedded ? <button
         type='button'
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
@@ -72,7 +76,7 @@ export const ActivityStreamBlock = memo(function ActivityStreamBlock({
         >
           <path d='M6 9l6 6 6-6' />
         </svg>
-      </button>
+      </button> : null}
 
       {expanded ? (
         <div className='max-h-[300px] overflow-y-auto py-1 pl-4 pr-1'>
