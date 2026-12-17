@@ -13,7 +13,7 @@ Core capabilities:
 - chat with Letta agents in a desktop UI
 - manage/persist session metadata
 - connect Zoho Mail and route emails into agents
-- run messaging bridges for WhatsApp, Telegram, Discord, and Slack
+- manage messaging channels through Vera; no local Slack, WhatsApp, Telegram or Discord bridge runs in the desktop
 - download/use project skills
 
 ---
@@ -36,8 +36,7 @@ Electron main
       ├─ preload.cts
       ├─ ipc-handlers.ts
       ├─ libs/runner/index.ts
-      ├─ emails/
-      └─ bridges/
+      └─ emails/
 ```
 
 ---
@@ -66,11 +65,10 @@ Electron main
 - `src/electron/emails/fetchEmails.ts`
 - `src/ui/components/sidebar/NewMailPipelineSetting.tsx`
 
-### Channel bridges
-- `src/electron/bridges/channelBridgeManager.ts`
-- `src/electron/bridges/channelConfig.ts`
-- `src/electron/bridges/lettaResponder.ts`
-- `src/electron/bridges/*Bridge.ts`
+### Vera-managed channels
+- `src/ui/features/channels/`
+- `src/electron/ipc/handlers/api-handlers.ts`
+- `src/electron/api/`
 
 ### Settings / env
 - `src/electron/settings.ts`
@@ -99,9 +97,9 @@ useAutoSyncUnread
   -> mark email read
 ```
 
-### Channel bridge response
+### Channel response
 ```text
-Bridge receives message -> lettaResponder.ts -> Letta session -> bridge sends response back
+Vera-managed channel -> Vera server runtime -> authorized agent -> channel response
 ```
 
 ---

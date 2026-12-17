@@ -1,5 +1,27 @@
 # Dependency maintenance
 
+## Local desktop channel retirement — 2026-12-17
+
+Removed the unused local Slack bridge, auto-start, status events and IPC/preload
+controls after the packaged Slack Socket Mode/Undici error-disconnect recursion
+caused an idle/reconnect main-process stack overflow. Removed direct Slack Bolt
+and its exclusive transitive dependencies from the Bun graph. After retiring all
+four bridges, the remaining graph hoists Undici7.30.2. Shared HTTP/WebSocket
+dependencies remain for their other consumers; the recursive Slack caller is gone.
+
+The same retirement now includes local WhatsApp, Telegram and Discord, their
+shared responder/upload helpers, the config loader/writer, startup hooks and
+legacy IPC/preload controls. Removed direct Baileys, Discord.js, Pino and
+qrcode-terminal dependencies. Shared `qrcode` remains for Vera channel QR UI;
+shared networking dependencies remain. Vera/server-managed channels are unchanged.
+Existing local settings and WhatsApp session files are neither read nor erased.
+
+The build prunes every named retired bridge/helper/handler output and source map
+so incremental packaging cannot retain a local runtime. Tests assert that local
+startup/IPC/dependencies are absent, Vera channel UI/API remains, and stale outputs
+are pruned. Source validation does not update the installed application;
+a new build and normal restart are required. No installed app/profile was changed.
+
 ## Compatible/security dependency refresh — 2026-12-16
 
 Fresh registry metadata was checked for every direct package and override, not

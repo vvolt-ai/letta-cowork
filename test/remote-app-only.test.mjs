@@ -47,7 +47,8 @@ test('manual CI switch propagates to all platform builds with distinct remote-on
 });
 test('remote-only main keeps the remote service and guards local automatic features',async()=>{
  const main=await readFile(new URL('../src/electron/main/index.ts',import.meta.url),'utf8');
- assert.match(main,/if \(!REMOTE_APP_ONLY\)\s*\{\s*expressServer\(mainWindow\);\s*void initializeBridges\(\);/);
+ assert.match(main,/if \(!REMOTE_APP_ONLY\)\s*\{\s*expressServer\(mainWindow\);/);
+ assert.doesNotMatch(main,/initializeBridges/);
  assert.match(main,/initializeRemoteAccessService\(mainWindow\)/);
  const scheduler=await readFile(new URL('../src/electron/services/scheduler/bootstrap.ts',import.meta.url),'utf8');assert.match(scheduler,/if \(REMOTE_APP_ONLY \|\| initialized\) return/);
  const app=await readFile(new URL('../src/ui/App.tsx',import.meta.url),'utf8');assert.match(app,/IS_REMOTE_APP_ONLY \? <RemoteOnlyApp \/> : <FullApp \/>/);

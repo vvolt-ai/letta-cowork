@@ -67,6 +67,34 @@ function isolatedFixture(run) {
     rmSync(root, { recursive: true, force: true });
   }
 }
+test('artifact pruning removes every stale desktop channel bridge and handler output', () =>
+  isolatedFixture((root) => {
+    const modules = [
+      'bridges/slackBridge',
+      'bridges/discordBridge',
+      'bridges/telegramBridge',
+      'bridges/whatsappBridge',
+      'bridges/channelBridgeManager',
+      'bridges/channelConfig',
+      'bridges/lettaResponder',
+      'bridges/attachmentUploads',
+      'ipc/handlers/channel-handlers',
+    ];
+    for (const name of modules) {
+      const output = join(root, 'dist-electron', name + '.js');
+      mkdirSync(dirname(output), { recursive: true });
+      writeFileSync(output, 'RETIRED');
+      writeFileSync(output + '.map', 'RETIRED');
+    }
+    const result = spawnSync(process.execPath, [join(root, 'scripts/prune.mjs')], {
+      encoding: 'utf8',
+    });
+    assert.equal(result.status, 0, result.stderr);
+    for (const name of modules) {
+      assert.equal(existsSync(join(root, 'dist-electron', name + '.js')), false);
+      assert.equal(existsSync(join(root, 'dist-electron', name + '.js.map')), false);
+    }
+  }));
 test('artifact pruning refuses to erase output if the corresponding source is restored', () =>
   isolatedFixture((root) => {
     const source = join(root, 'src/electron/ipc/handlers/session-handlers.ts'),

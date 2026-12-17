@@ -54,7 +54,6 @@ letta-cowork/
 │   │   ├── envManager.ts        # Environment configuration
 │   │   ├── ipc-handlers.ts      # IPC communication handlers
 │   │   ├── skillDownloader.ts  # Skill download management
-│   │   ├── bridges/             # Messaging platform integrations
 │   │   │   ├── whatsappBridge.ts
 │   │   │   ├── telegramBridge.ts
 │   │   │   ├── discordBridge.ts
@@ -104,10 +103,13 @@ letta-cowork/
 
 | Service | Description | Port | Configuration |
 |---------|-------------|------|---------------|
-| **WhatsApp** | Baileys-powered WhatsApp bot with QR code authentication | - | [`whatsappConfig.ts`](src/electron/bridges/channelConfig.ts) |
-| **Telegram** | Telegram bot with bot token authentication | - | [`telegramConfig.ts`](src/electron/bridges/channelConfig.ts) |
-| **Discord** | Discord bot with DM/Group support | - | [`discordConfig.ts`](src/electron/bridges/channelConfig.ts) |
-| **Slack** | Slack bot with socket mode | - | [`slackConfig.ts`](src/electron/bridges/channelConfig.ts) |
+| **WhatsApp** | Vera-managed channel; no desktop socket | - | [Channels UI](src/ui/features/channels/) |
+| **Telegram** | Vera-managed channel; no desktop polling | - | [Channels UI](src/ui/features/channels/) |
+| **Discord** | Vera-managed channel; no desktop gateway | - | [Channels UI](src/ui/features/channels/) |
+| **Slack** | Vera-managed channel; no desktop Socket Mode | - | [Channels UI](src/ui/features/channels/) |
+
+Local messaging bridges and their auto-start/IPC controls are retired. Existing
+local settings/session files remain untouched; channel execution belongs to Vera.
 
 ### Email Integration
 

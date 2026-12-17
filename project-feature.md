@@ -26,13 +26,13 @@ It combines several capabilities in one app:
 1. **Interactive chat sessions with Letta agents**
 2. **Persistent conversation/session management**
 3. **Email ingestion and email-to-agent workflows**
-4. **Messaging channel bridges**
+4. **Vera-managed messaging channels**
    - WhatsApp
    - Telegram
    - Discord
    - Slack
 5. **Skill download and local agent tooling support**
-6. **Configuration management for Letta environment + channel bridges**
+6. **Configuration management for Letta environment + Vera-managed channels**
 
 At a high level, this project is an **agent operations cockpit** for desktop users.
 
@@ -58,7 +58,7 @@ At a high level, this project is an **agent operations cockpit** for desktop use
 │  ipc-handlers.ts                                            │
 │  envManager.ts / settings.ts                               │
 │  runner.ts / runtime-state.ts                              │
-│  email APIs / bridge managers / skill downloader           │
+│  email APIs / Vera channel APIs / skill downloader         │
 └───────────────┬─────────────────────┬───────────────────────┘
                 │                     │
                 │                     │
@@ -68,7 +68,7 @@ At a high level, this project is an **agent operations cockpit** for desktop use
 │                      │   │                                  │
 │ createSession        │   │ Zoho Mail API                    │
 │ resumeSession        │   │ WhatsApp / Telegram / Discord    │
-│ stream()             │   │ Slack bridge APIs                │
+│ stream()             │   │ Vera-managed channel APIs        │
 │ agent conversations  │   │ local file uploads / local OAuth │
 └──────────────────────┘   └──────────────────────────────────┘
 ```
@@ -192,13 +192,13 @@ Key files:
 
 ---
 
-## 5. Channel bridges
+## 5. Vera-managed channels
 
 Primary purpose:
 
-- receive messages from external messaging platforms
-- send them into Letta agents
-- return the generated response back to the channel
+- configure authorized channels through Vera's API
+- let the Vera server own inbound delivery, agent execution and channel responses
+- avoid desktop-owned messaging connections, polling and reconnect timers
 
 Supported channels:
 
@@ -207,15 +207,15 @@ Supported channels:
 - Discord
 - Slack
 
+Local Slack, WhatsApp, Telegram and Discord bridges, auto-start and legacy IPC/
+preload controls have been removed. Existing local settings/session files are
+left untouched, but no longer loaded or used by a desktop channel runtime.
+
 Key files:
 
-- `src/electron/bridges/channelBridgeManager.ts`
-- `src/electron/bridges/channelConfig.ts`
-- `src/electron/bridges/lettaResponder.ts`
-- `src/electron/bridges/whatsappBridge.ts`
-- `src/electron/bridges/telegramBridge.ts`
-- `src/electron/bridges/discordBridge.ts`
-- `src/electron/bridges/slackBridge.ts`
+- `src/ui/features/channels/`
+- `src/electron/ipc/handlers/api-handlers.ts`
+- `src/electron/api/`
 
 ---
 
@@ -252,7 +252,6 @@ letta-cowork/
 │   │   ├── settings.ts
 │   │   ├── lettaAgents.ts
 │   │   ├── skillDownloader.ts
-│   │   ├── bridges/
 │   │   ├── emails/
 │   │   └── libs/
 │   └── ui/
@@ -484,12 +483,11 @@ Notes:
 - `src/electron/emails/zohoApi.ts`
 - `src/electron/emails/fileManager.ts`
 
-## Channel bridge subsystem
+## Vera-managed channel subsystem
 
-- `src/electron/bridges/channelBridgeManager.ts`
-- `src/electron/bridges/channelConfig.ts`
-- `src/electron/bridges/lettaResponder.ts`
-- `src/electron/bridges/*Bridge.ts`
+- `src/ui/features/channels/`
+- `src/electron/ipc/handlers/api-handlers.ts`
+- `src/electron/api/`
 
 ## Skills and downloads
 
@@ -594,7 +592,7 @@ If an agent is dropped into this project and needs to move fast, read in this or
 6. `src/electron/ipc-handlers.ts`
 7. subsystem-specific files for the task
    - email: `src/ui/hooks/useAutoSyncUnread.ts`, `src/electron/emails/fetchEmails.ts`
-   - channels: `src/electron/bridges/channelBridgeManager.ts`, `lettaResponder.ts`
+   - channels: `src/ui/features/channels/`, `src/electron/ipc/handlers/api-handlers.ts`
    - sessions: `src/electron/libs/runner.ts`
 
 ---
@@ -628,7 +626,7 @@ Usually involve:
 - `src/electron/libs/runner.ts`
 - `src/electron/main.ts`
 - `src/electron/envManager.ts`
-- `src/electron/bridges/*`
+- `src/electron/api/`
 - `src/electron/emails/fetchEmails.ts`
 
 These can affect cross-process behavior, credentials, external integrations, or session lifecycle.
@@ -710,9 +708,9 @@ Read:
 ### If the task is about channel bots
 Read:
 
-- `src/electron/bridges/channelBridgeManager.ts`
-- `src/electron/bridges/channelConfig.ts`
-- `src/electron/bridges/lettaResponder.ts`
+- `src/ui/features/channels/`
+- `src/electron/ipc/handlers/api-handlers.ts`
+- `src/electron/api/`
 
 ### If the task is about environment/config
 Read:

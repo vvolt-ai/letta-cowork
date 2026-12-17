@@ -32,7 +32,6 @@ import { registerPersonalDashboardHandlers } from "./handlers/personal-dashboard
 import { registerCodexWorkerHandlers } from './handlers/codex-worker-handlers.js';
 import { registerSkillSyncHandlers } from "./handlers/skill-sync-handlers.js";
 import { registerAgentMigrationHandlers } from "./handlers/agent-migration-handlers.js";
-import { registerChannelHandlers, initializeBridges } from "./handlers/channel-handlers.js";
 import { getLettaEnvConfig, updateLettaEnvConfig, type LettaEnvConfig } from "../services/env/index.js";
 import { registerLivePatchHandlers } from "./handlers/live-patch-handlers.js";
 import { registerProjectFilesHandlers } from "./handlers/project-files-handlers.js";
@@ -49,7 +48,6 @@ import type { BrowserWindow } from "electron";
 
 // Re-export session handlers for backward compatibility
 export { handleClientEvent, recoverPendingApprovalsForSession, cancelRecoveredRun, cleanupAllSessions };
-export { initializeBridges };
 
 // Get Letta CLI path
 const isDevelopment = !process.env.NODE_ENV || process.env.NODE_ENV !== "production";
@@ -565,7 +563,6 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
     });
 
     // Register domain-specific handlers
-    registerChannelHandlers();
     registerEmailHandlers();
     registerAttachmentHandlers();
     registerSchedulerHandlers();

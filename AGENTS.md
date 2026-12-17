@@ -30,7 +30,6 @@ src/electron/                   Privileged Electron main process
   api/                          Backend/API clients
   libs/runner/                  Letta streaming/session runtime
   services/                     Domain services and client tools
-  bridges/                      Messaging-provider bridges
   emails/                       Zoho/local email integration
 
 skills/                         Bundled agent skills
@@ -143,7 +142,8 @@ falling back silently.
 
 ### Channels and email
 
-Messaging bridges live under `src/electron/bridges/`; email integration lives under
+Messaging channels are Vera-managed (`src/ui/features/channels/` and
+`src/electron/api/`); do not restore retired local bridges. Email integration lives under
 `src/electron/emails/` and UI email features. Background sync is not a durable job
 queue, so only mark work complete after its downstream agent operation succeeds.
 

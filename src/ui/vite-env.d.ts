@@ -164,22 +164,6 @@ interface Window {
     isAdmin: () => Promise<boolean>;
     isVeraAuthenticated: () => Promise<boolean>;
 
-    // Channel Bridges (Legacy)
-    getChannelBridgesConfig: () => Promise<any>;
-    updateChannelBridgesConfig: (values: any) => Promise<any>;
-    getWhatsAppBridgeStatus: () => Promise<any>;
-    startWhatsAppBridge: () => Promise<any>;
-    stopWhatsAppBridge: () => Promise<any>;
-    getTelegramBridgeStatus: () => Promise<any>;
-    startTelegramBridge: () => Promise<any>;
-    stopTelegramBridge: () => Promise<any>;
-    getDiscordBridgeStatus: () => Promise<any>;
-    startDiscordBridge: () => Promise<any>;
-    stopDiscordBridge: () => Promise<any>;
-    getSlackBridgeStatus: () => Promise<any>;
-    startSlackBridge: () => Promise<any>;
-    stopSlackBridge: () => Promise<any>;
-
     // Skills
     downloadSkill: (handles: string | string[], skillName?: string, branch?: string) => Promise<any>;
 

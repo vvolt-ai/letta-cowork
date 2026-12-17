@@ -3,6 +3,15 @@
 import { lstat, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 const retiredModules = [
+  'bridges/slackBridge',
+  'bridges/discordBridge',
+  'bridges/telegramBridge',
+  'bridges/whatsappBridge',
+  'bridges/channelBridgeManager',
+  'bridges/channelConfig',
+  'bridges/lettaResponder',
+  'bridges/attachmentUploads',
+  'ipc/handlers/channel-handlers',
   'ipc/handlers/session-handlers',
   'libs/runner/completion-recovery',
   'emails/emailServerClient',
