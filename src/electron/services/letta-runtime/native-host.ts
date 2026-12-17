@@ -52,6 +52,8 @@ export interface DesktopNativeBinding {
   isAlive?(): boolean;
   poolReused?: boolean;
   release?(verified: boolean, clientClosed?: boolean): Promise<void>;
+  /** Revoke this lease and isolate the next local session, without Stop proof. */
+  detach?(): void;
   observeWorkerCall?(toolCallId: string, clientRunId: string): void;
 }
 function listen(server: ReturnType<typeof createServer>): Promise<number> {

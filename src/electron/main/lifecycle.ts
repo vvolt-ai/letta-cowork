@@ -9,6 +9,7 @@ import { stopPolling } from "../utils/test-helper.js";
 
 let cleanupComplete = false;
 let cleanupPromise:Promise<void>|undefined;
+let quitRequested = false;
 
 /**
  * Kill the Vite dev server if running
@@ -34,8 +35,18 @@ export async function cleanup(): Promise<void> {
     if(cleanupPromise)return cleanupPromise;
     cleanupPromise=(async()=>{
       stopPolling();
-      await cleanupAllSessions();
-      await shutdownDesktopSdkSessions();
+      cleanupAllSessions();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          shutdownDesktopSdkSessions(),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('LOCAL_SHUTDOWN_TIMEOUT')), 5000); }),
+        ]);
+      } catch {
+        console.warn('[lifecycle] Local SDK cleanup incomplete; quitting. Remote execution was not verified or cancelled.');
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
       globalShortcut.unregisterAll();
       killViteDevServer();
       cleanupComplete=true;
@@ -47,10 +58,12 @@ export async function cleanup(): Promise<void> {
  * Handle termination signals
  */
 export function handleSignal(): void {
+    if (quitRequested) return;
+    quitRequested = true;
     (app as unknown as { isQuitting?: boolean }).isQuitting = true;
-    void cleanup().then(()=>app.quit()).catch(()=>{
-      (app as unknown as {isQuitting?:boolean}).isQuitting=false;
-      console.error('[lifecycle] Quit paused: owned SDK execution stop could not be verified.');
+    void cleanup().then(() => app.quit(), () => {
+      cleanupComplete = true;
+      app.quit();
     });
 }
 

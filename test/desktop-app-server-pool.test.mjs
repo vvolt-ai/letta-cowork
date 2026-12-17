@@ -83,6 +83,37 @@ test('a terminal lease cannot admit another model POST before its client closes'
 test('stale double release cannot unlock a replacement controller',async()=>{
  const f=hostFixture(),pool=new DesktopAppServerPool(f.launch),first=await pool.acquire(request());await first.release(true);const second=await pool.acquire(request());await first.release(true);await assert.rejects(pool.acquire(request()),/ALREADY_OWNED/);await second.release(true);await pool.shutdown();
 });
+test('detached turn gets a fresh host without letting the old relay send or cancel, and its neighbor keeps running', async () => {
+ const f=hostFixture(), pool=new DesktopAppServerPool(f.launch), a=request(1), b=request(2);
+ const la=await pool.acquire(a), lb=await pool.acquire(b);
+ const oldRun=submitted(a), neighborRun=submitted(b), before=f.calls[0].authorizeRelayRequest;
+ la.detach();
+ const next=request(1), lc=await pool.acquire(next), body=Buffer.from('{}'); submitted(next);
+ assert.notEqual(lc.url,la.url);
+ assert.throws(()=>before('POST','/v1/conversations/'+a.conversationId+'/messages',body),/SCOPE_UNVERIFIED/);
+ assert.throws(()=>before('POST','/v1/runs/'+oldRun+'/cancel',body),/CANCELLATION_DENIED/);
+ before('POST','/v1/runs/'+neighborRun+'/cancel',body);
+ f.calls[1].authorizeRelayRequest('POST','/v1/conversations/'+a.conversationId+'/messages',body);
+ assert.equal(f.hosts[0].closed,0);
+ await la.release(true);
+ await assert.rejects(pool.acquire(request(1)),/ALREADY_OWNED/);
+ await lb.release(true); await lc.release(true); await pool.shutdown();
+});
+test('a detached host closing slowly does not hold up the next explicit Send', { timeout: 1500 }, async () => {
+ const f=hostFixture(), closing=deferred();
+ const pool=new DesktopAppServerPool(async options=>{
+   const host=await f.launch(options);
+   return f.calls.length===1 ? {...host, close:async()=>{await closing.promise; await host.close();}} : host;
+ });
+ const old=await pool.acquire(request());
+ old.detach();
+ try {
+   const next=await pool.acquire(request());
+   assert.notEqual(next.url,old.url);
+   assert.equal(f.hosts[0].closed,0);
+   await next.release(true);
+ } finally { closing.resolve(); await pool.shutdown(); }
+});
 test('failed cleanup in an unrelated idle boundary does not stop a healthy neighbour',async()=>{
  let oldValid=true,closed=0;const pool=new DesktopAppServerPool(async o=>({url:'ws://fixture',authToken:'fixture',close:async()=>{closed++;if(o.scopeKey==='old')throw Error('old tree unverified');}}));const old=await pool.acquire(request(1,{scopeKey:'old',assertCurrent:()=>{if(!oldValid)throw Error('retired');}}));const healthy=await pool.acquire(request(2,{scopeKey:'healthy'}));await old.release(true);await healthy.release(true);oldValid=false;const next=await pool.acquire(request(3,{scopeKey:'healthy'}));await next.release(true);assert.equal(closed,1);await assert.rejects(pool.shutdown(),/SHUTDOWN_UNVERIFIED/);
 });

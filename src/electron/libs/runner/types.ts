@@ -34,6 +34,7 @@ export type RunnerLettaSession = {
   readonly accountScopeKey?: string;
   readonly connectionId?: string;
   readonly cancellationRequested?: boolean;
+  readonly usesDesktopSdk?: boolean;
   getDisplayName?():Promise<string|undefined>;
   readonly planMode?: import('./plan-mode/mode-manager.js').PlanModeManager;
   close?(): void;

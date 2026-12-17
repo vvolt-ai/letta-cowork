@@ -3,7 +3,7 @@
  * Handles continuing existing sessions
  */
 
-import { enqueueConversationTurn } from "./conversation-turn-queue.js";
+import { enqueueConversationTurn, isConversationQueueShuttingDown } from "./conversation-turn-queue.js";
 import {recordConversationMessageAdmission} from './verified-stop.js';
 import {StartupTiming} from '../../../libs/runner/sdk/startup-timing.js';
 import {
@@ -224,7 +224,7 @@ export async function handleContinueSession(
             // visible in runnerHandles. Settle that just-created run instead of
             // allowing a cancelled queued prompt to resurrect the session.
             if (isCancelled()) {
-                await handle.abort();
+                if (!isConversationQueueShuttingDown()) await handle.abort();
                 return;
             }
 
@@ -233,8 +233,7 @@ export async function handleContinueSession(
         } catch (error) {
             log("session.continue: ERROR", { error: String(error) });
             if(isCancelled())return;
-            // Report first: cleanup/abort can take time or fail independently.
-            const activeHandle = runnerHandles.get(actualConversationId);
+            // A dispatch failure cannot authorize stopping another handle.
             updateSession(actualConversationId, { status: "error" });
             emit({
                 type: "session.status",
@@ -244,7 +243,6 @@ export async function handleContinueSession(
                     error: String(error),
                 },
             });
-            if(activeHandle){try{await activeHandle.abort();}catch(cleanupError){log('session.continue: failed cleanup after error',{error:String(cleanupError)});}}
         }
     }); } catch(error) { emitSendProgress(options, 'failed'); throw error; } finally {if(!dispatched)emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'cancelled',clientRequestId:options.clientRequestId}});}
 }

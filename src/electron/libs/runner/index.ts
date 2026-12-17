@@ -258,9 +258,9 @@ export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
         else sendSessionStatus(currentSessionId,'error',onEvent,undefined,message);
       };
       if(!userCancelled)reportFailure(String(error));
-      // Show the original failure immediately, but retain ownership until the
-      // failed initialization/run has actually completed its owned cleanup.
-      if(lettaSessionRef&&!signal.aborted){
+      // A desktop transport error is not an explicit Stop. Close local
+      // bookkeeping in finally; the next send can detach an abandoned owner.
+      if(lettaSessionRef&&!lettaSessionRef.usesDesktopSdk&&!signal.aborted){
         try{await lettaSessionRef.abort();abortController.abort();}
         catch(stopError){reportFailure('SDK_STOP_NOT_VERIFIED: '+(stopError instanceof Error?stopError.message:'Owned stop could not be verified.'));return;}
       }

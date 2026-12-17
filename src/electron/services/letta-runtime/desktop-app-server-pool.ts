@@ -17,6 +17,7 @@ export interface DesktopPoolRequest extends DesktopNativeOptions {
 interface RuntimeOwner { request: DesktopPoolRequest; released: boolean; }
 interface Host {
   key: string;
+  boundary: string;
   binding: DesktopNativeBinding;
   request: DesktopPoolRequest;
   assertCurrent(): void;
@@ -24,6 +25,7 @@ interface Host {
   fences: Set<string>;
   retired: boolean;
   progress: WorkerProgressRouter;
+  draining: boolean;
 }
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 function providerBase(value: string) {
@@ -104,6 +106,7 @@ export class DesktopAppServerPool {
   private readonly startupControllers = new Map<string, AbortController>();
   private readonly terminating = new Map<string, Promise<void>>();
   private readonly runtimeOwners = new Map<string, RuntimeOwner>();
+  private hostSequence = 0;
   private closed = false;
   private admission = true;
   constructor(
@@ -119,7 +122,9 @@ export class DesktopAppServerPool {
   async pruneIdleInvalid(): Promise<void> {
     for (const host of this.hosts.values()) {
       try { host.assertCurrent(); } catch { host.retired = true; }
-      if (host.binding.isAlive?.() === false || (host.retired && !host.owners.size && !host.fences.size)) await this.retire(host);
+      if (host.draining) {
+        if (!host.owners.size && !host.fences.size) void this.retire(host);
+      } else if (host.binding.isAlive?.() === false || (host.retired && !host.owners.size && !host.fences.size)) await this.retire(host);
     }
   }
   private retire(host: Host): Promise<void> {
@@ -140,7 +145,7 @@ export class DesktopAppServerPool {
     request.signal.throwIfAborted(); request.assertCurrent();
     request = {...request, runtimeEnv: snapshotNativeRuntimeEnv(request.runtimeEnv)};
     if (request.codexWorker) request = { ...request, codexWorker: snapshotCodexWorker(request.codexWorker) };
-    const key = desktopPoolBoundary(request), runtime = runtimeKey(request);
+    const boundary = desktopPoolBoundary(request), runtime = runtimeKey(request);
     if (this.runtimeOwners.has(runtime)) throw Error('SDK_RUNTIME_ALREADY_OWNED');
     const owner: RuntimeOwner = {request, released: false};
     this.runtimeOwners.set(runtime, owner);
@@ -151,22 +156,22 @@ export class DesktopAppServerPool {
       // Retire only idle older snapshots for this exact actor/agent boundary.
       // Active turns retain their snapshot and all existing cancellation fences.
       for (const host of this.hosts.values()) {
-        if (host.key !== key && !host.owners.size && !host.fences.size &&
+        if (!host.draining && host.boundary !== boundary && !host.owners.size && !host.fences.size &&
             desktopActorBoundary(host.request) === desktopActorBoundary(request))
           await waitForCaller(this.retire(host), request.signal);
       }
-      if (this.terminating.has(key)) await waitForCaller(this.terminating.get(key)!, request.signal);
       request.signal.throwIfAborted(); request.assertCurrent();
       if (this.closed || !this.admission) throw Error('SDK_POOL_CLOSED');
-      let host = this.hosts.get(key);
+      let host = [...this.hosts.values()].find(candidate => candidate.boundary === boundary && !candidate.draining);
       const reused = Boolean(host);
       if (host?.retired || host?.binding.isAlive?.() === false) throw Error('SDK_POOL_BOUNDARY_UNAVAILABLE');
       if (!host) {
-        let startup = this.starting.get(key);
+        let startup = this.starting.get(boundary);
         if (!startup) {
-          if (new Set([...this.hosts.keys(), ...this.starting.keys(), ...this.terminating.keys()]).size >= this.maxHosts) throw Error('SDK_POOL_CAPACITY');
+          if (this.hosts.size + this.starting.size >= this.maxHosts) throw Error('SDK_POOL_CAPACITY');
+          const key = `${boundary}:${++this.hostSequence}`;
           const controller = new AbortController();
-          this.startupControllers.set(key, controller);
+          this.startupControllers.set(boundary, controller);
           const owners = new Map<string, RuntimeOwner>();
           const progress = new WorkerProgressRouter();
           startup = Promise.resolve().then(() => this.launch({...request, signal: controller.signal,
@@ -174,26 +179,42 @@ export class DesktopAppServerPool {
             onWorkerProgressClosed: () => progress.close(),
             authorizeRelayRequest: (method, path, bytes) => authorizeDesktopPoolRelay(owners.values(), method, path, bytes),
           })).then(async binding => {
-            const started: Host = {key, binding, request, owners, progress, fences: new Set(), retired: false, assertCurrent: request.assertCurrent};
+            const started: Host = {key, boundary, binding, request, owners, progress, fences: new Set(), retired: false, draining: false, assertCurrent: request.assertCurrent};
             this.hosts.set(key, started);
             if (this.closed) { await this.retire(started); throw Error('SDK_POOL_CLOSED'); }
             return started;
-          }).finally(() => { this.starting.delete(key); this.startupControllers.delete(key); });
-          this.starting.set(key, startup); void startup.catch(() => undefined);
+          }).finally(() => { this.starting.delete(boundary); this.startupControllers.delete(boundary); });
+          this.starting.set(boundary, startup); void startup.catch(() => undefined);
         }
         host = await waitForCaller(startup, request.signal);
       }
       request.signal.throwIfAborted(); request.assertCurrent();
-      if (this.closed || !this.admission || host.retired || host.binding.isAlive?.() === false || this.hosts.get(key) !== host) throw Error('SDK_POOL_CLOSED');
+      if (this.closed || !this.admission || host.retired || host.draining || host.binding.isAlive?.() === false || this.hosts.get(host.key) !== host) throw Error('SDK_POOL_CLOSED');
       host.owners.set(runtime, owner);
       const shared = host;
-      let released = false;
+      let released = false, detached = false;
+      const revoke = () => { released = true; owner.released = true; shared.owners.delete(runtime); };
+      const retireWhenIdle = () => {
+        if (shared.draining && !shared.owners.size && !shared.fences.size) void this.retire(shared);
+      };
       const release = async (verified: boolean, clientClosed = true) => {
         if (released) return;
-        released = true; owner.released = true; shared.owners.delete(runtime);
+        revoke();
         if (clientClosed && (verified || !request.controls.hasSubmitted)) {
           if (this.runtimeOwners.get(runtime) === owner) this.runtimeOwners.delete(runtime);
         } else shared.fences.add(runtime);
+        retireWhenIdle();
+      };
+      const detach = () => {
+        if (released) return;
+        detached = true;
+        revoke();
+        // The relay on this host can no longer send or cancel for the old turn.
+        // Never bind its replacement to this host, even if the socket is slow
+        // to close. Existing neighbors keep their own working leases.
+        shared.draining = true;
+        if (this.runtimeOwners.get(runtime) === owner) this.runtimeOwners.delete(runtime);
+        retireWhenIdle();
       };
       return {url: host.binding.url, authToken: host.binding.authToken, secretValues: host.binding.secretValues,
         poolReused: reused, memoryDirectory: host.binding.memoryDirectory,
@@ -202,9 +223,12 @@ export class DesktopAppServerPool {
           if (released || !request.onWorkerActivity) return;
           shared.progress.authorize({ agentId: request.agentId, conversationId: request.conversationId,
             lettaConnectionId: request.workerConnectionId ?? new Headers(request.provider.defaultHeaders).get('x-letta-connection-id') ?? undefined,
-            parentToolCallId, clientRunId, assertCurrent: request.assertCurrent, emit: request.onWorkerActivity });
+            parentToolCallId, clientRunId, assertCurrent: () => {
+              if (detached) throw Error('SDK_POOL_LEASE_DETACHED');
+              request.assertCurrent();
+            }, emit: request.onWorkerActivity });
         },
-        release, close: () => release(false)};
+        release, detach, close: () => release(false)};
     } catch (error) {
       if (this.runtimeOwners.get(runtime) === owner) this.runtimeOwners.delete(runtime);
       throw error;

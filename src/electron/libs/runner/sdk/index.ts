@@ -12,17 +12,16 @@ export async function shutdownDesktopSdkSessions(): Promise<void> {
   const { getOwnedDesktopSdkSessions } = await import('./session.js');
   desktopAppServers.suspendAdmission();
   const results = await Promise.allSettled(
-    getOwnedDesktopSdkSessions().map((session) => session.abort()),
+    getOwnedDesktopSdkSessions().map((session) => session.detachLocal()),
   );
   const failed = results.filter(
     (result): result is PromiseRejectedResult => result.status === 'rejected',
   );
+  await desktopAppServers.shutdown();
   if (failed.length) {
-    desktopAppServers.resumeAdmission();
     throw new AggregateError(
       failed.map((result) => result.reason),
-      'Some SDK executions could not be verified stopped.',
+      'Some local SDK transports could not be closed.',
     );
   }
-  await desktopAppServers.shutdown();
 }

@@ -87,6 +87,9 @@ export class ProviderDispatchedSession implements RunnerAgentSession {
   get cancellationRequested() {
     return this.ctrl.signal.aborted || this.delegate?.cancellationRequested || false;
   }
+  get usesDesktopSdk() {
+    return this.delegate?.usesDesktopSdk ?? false;
+  }
   get planMode() {
     return this.delegate?.planMode;
   }

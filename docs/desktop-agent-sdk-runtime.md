@@ -5,7 +5,23 @@ profile setup. See [Codex worker setup](codex-worker.md) for Volta resolution,
 isolated-home authentication, activation and the upstream full-access warning.
 This is separate from the Letta model-provider login; no Codex token is imported.
 
-## Previous-owner recovery action — 2026-12-15
+## Continue after a failed local turn — 2026-12-17
+
+A native desktop stream failure no longer triggers automatic Stop verification.
+When the user sends a new message after an abandoned local turn, Cowork detaches
+the old consumer and revokes its relay lease without reading or cancelling the
+old backend run. The next send uses a fresh SDK host for the same verified
+account, agent and conversation. Other leases on the old host keep running.
+Letta still decides whether to accept the new input; a busy response is not
+retried automatically. No old prompt is replayed, and already started effects
+are not undone. A live consumer or unresolved Cowork tool work is not detached
+to admit another local send.
+
+Explicit **Stop** still requires proof before it reports success. **Quit** closes
+local transports and workers on a bounded deadline without requesting or waiting
+for backend Stop proof. An earlier remote turn may continue.
+
+## Historical previous-owner recovery action — 2026-12-15
 
 `SDK_PREVIOUS_TURN_ACTIVE_OR_UNVERIFIED` / `SDK_CONVERSATION_ACTIVE` reject a new
 request before submission when the earlier conversation owner cannot be released
@@ -137,7 +153,7 @@ Native MemFS is now the default for trusted desktop sessions, with explicit inte
 
 See [native MemFS policy, preservation, supported access and activation evidence](native-memfs.md). This does not deploy code, synchronize real memory, migrate old dirty homes or prove a user's profile is in current compiled context.
 
-## Stale conversation ownership recovery — 2026-12-01
+## Historical stale conversation ownership recovery — 2026-12-01
 
 A new turn no longer rejects every retained unverified owner as `SDK_CONVERSATION_ALREADY_OWNED`. It makes one recovery attempt bounded to five seconds, then claims the same canonical account/conversation normally. No new ownership queue, polling loop, expanded initialization deadline, automatic Stop, prompt replay, conversation replacement or identity fallback is added. Existing active-turn IPC serialization is unchanged.
 

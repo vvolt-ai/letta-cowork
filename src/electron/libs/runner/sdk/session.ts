@@ -230,6 +230,7 @@ export class DesktopSdkSession {
   private sendSettled?: Promise<void>;
   private stop?: Promise<void>;
   private stopRequested = false;
+  private stopUnverified = false;
   private stoppedVerified = false;
   private proof?: ReturnType<DesktopNativeControls['snapshot']>;
   private settling?: Promise<void>;
@@ -244,7 +245,7 @@ export class DesktopSdkSession {
   private resolveSdkTerminal!: () => void;
   private readonly sdkTerminalArrival = new Promise<void>(resolve => { this.resolveSdkTerminal = resolve; });
   private closeRequested = false;
-  private handoffVerified = false;
+  private detaching?: Promise<void>;
   private closed = false;
   private sent = false;
   private streaming = false;
@@ -276,6 +277,9 @@ export class DesktopSdkSession {
   }
   get cancellationRequested() {
     return this.stopRequested;
+  }
+  get usesDesktopSdk() {
+    return true;
   }
   get accountScopeKey() {
     return this.scope?.key;
@@ -333,79 +337,66 @@ export class DesktopSdkSession {
       return agent.name||undefined;
     });
   }
-  private noteOwnerRecovery(reason:
-    'local_consumer_active'|'local_stream_active'|'owned_run_ids_unavailable'|
-    'owned_run_set_changed'|'run_scope_mismatch'|'run_not_terminal_or_approval_pending'|
-    'child_unverified'|'local_work_pending'|'read_or_cleanup_failed'|
-    'released_verified'|'released_terminal'|'released_quiescent'):void {
-    // No prompts, tool payloads, run IDs, environment, raw errors or credentials.
-    try {
-      const trace=this.timing?.traceId;
-      console.info('[sdk-owner-recovery]',JSON.stringify({reason,
-        traceId:trace&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(trace)?trace:undefined}));
-    } catch { /* Diagnostics cannot grant ownership or change recovery. */ }
-  }
   private async claimConversationOwner(): Promise<void> {
     const key = this.ownerKey!;
     const previous = owners.get(key);
     if (previous && previous !== this) {
-      // One bounded read/cleanup attempt, never a queue or model replay.
       const signal = AbortSignal.any([this.ctrl.signal, AbortSignal.timeout(5000)]);
       let released = false;
       try { released = await previous.releaseForContinuation(signal); } catch { this.checkOpen(); }
       if (!released) throw Error('SDK_PREVIOUS_TURN_ACTIVE_OR_UNVERIFIED');
     }
     this.checkOpen();
-    // Another caller may have claimed ownership while recovery was awaiting IO.
     if (owners.has(key)) throw Error('SDK_CONVERSATION_ACTIVE');
     owners.set(key, this);
   }
   private async releaseForContinuation(signal: AbortSignal): Promise<boolean> {
     signal.throwIfAborted(); this.scope!.assertCurrent();
-    const denied=(reason:Parameters<DesktopSdkSession['noteOwnerRecovery']>[0])=>{this.noteOwnerRecovery(reason);return false;};
-    try {
-      if (this.isVerified || this.handoffVerified) { if (this.sdkAbortSent) await abortableSetupRead(this.waitBackendCancellation(), signal); await abortableSetupRead(this.dispose(), signal); this.noteOwnerRecovery('released_verified'); return true; }
-      // Do not steal an initializing/live owner. Cleanup intent or a finished
-      // consumer is necessary; Stop is never sent merely to continue chatting.
-      if (!this.closeRequested && !this.pumpFinished) return denied('local_consumer_active');
-      if (this.init) await abortableSetupRead(this.init.catch(() => undefined), signal);
-      if (this.sendSettled) await abortableSetupRead(this.sendSettled, signal);
-      if (this.sdkTerminalSeen && this.controls?.hasTerminalProof()) {
-        await abortableSetupRead(this.settle(), signal);
-        if (this.sdkAbortSent) await abortableSetupRead(this.waitBackendCancellation(), signal);
-        await abortableSetupRead(this.dispose(), signal); this.noteOwnerRecovery('released_terminal'); return true;
-      }
-      let checkedIds: string[] | undefined;
-      if (this.sent && this.controls?.hasSubmitted) {
-        if (!this.pumpFinished || this.streaming) return denied('local_stream_active');
-        this.controls.assertExclusive();
-        const ids = [...this.controls.ownedRuns].sort(); checkedIds = ids;
-        if (!ids.length) { if (!this.controls.snapshot().rejected) return denied('owned_run_ids_unavailable'); }
-        else {
-          const records = await readWithDeadline(readSignal => Promise.all(ids.map(id => this.scope!.client.runs.retrieve(id, { signal: readSignal }))), signal, 2000, 'SDK_CONTINUATION_READ_TIMEOUT');
-          this.scope!.assertCurrent(); this.controls.assertExclusive();
-          if ([...this.controls.ownedRuns].sort().join(',') !== ids.join(',')) return denied('owned_run_set_changed');
-          if (!records.every((run,index)=>run.id===ids[index]&&run.agent_id===this._agentId&&run.conversation_id===this._conversationId)) return denied('run_scope_mismatch');
-          if (!records.every(run=>['completed','failed','cancelled','expired'].includes(run.status??'')&&(run as {stop_reason?:string}).stop_reason!=='requires_approval')) return denied('run_not_terminal_or_approval_pending');
-        }
-      }
-      await abortableSetupRead(Promise.allSettled([...this.work]), signal);
-      for (const child of this.children) if (!(await child.releaseForContinuation(signal))) return denied('child_unverified');
-      signal.throwIfAborted(); this.scope!.assertCurrent();
-      if (this.work.size) return denied('local_work_pending');
-      if (checkedIds) { this.controls!.assertExclusive(); if ([...this.controls!.ownedRuns].sort().join(',') !== checkedIds.join(',')) return denied('owned_run_set_changed'); }
-      // Quiescent execution is handoff proof only, not a successful SDK result
-      // or a fabricated Stop receipt. Unverified workers are not reused.
-      this.handoffVerified = true;
-      this.ctrl.abort(); // Local callbacks only; no native/backend abort is issued.
+    // Preserve a genuinely live local consumer and in-flight local tool effects.
+    // An abandoned turn does not require remote receipt verification to hand off.
+    if ((!this.closeRequested && !this.pumpFinished && !this.stopUnverified && !this.isVerified) || this.streaming || this.work.size) return false;
+    if (this.init) await abortableSetupRead(this.init.catch(() => undefined), signal);
+    if (this.sendSettled) await abortableSetupRead(this.sendSettled, signal);
+    for (const child of this.children) if (!(await child.releaseForContinuation(signal))) return false;
+    signal.throwIfAborted(); this.scope!.assertCurrent();
+    if (this.streaming || this.work.size) return false;
+    if (this.isVerified && !this.sdkAbortSent) {
       await abortableSetupRead(this.dispose(), signal);
-      this.noteOwnerRecovery('released_quiescent');
       return true;
-    } catch {
-      this.noteOwnerRecovery('read_or_cleanup_failed');
-      signal.throwIfAborted(); this.scope!.assertCurrent(); return false;
     }
+    await abortableSetupRead(this.detachLocal(), signal);
+    return true;
   }
+
+  /** Drop local callbacks and transport authority, not the backend execution. */
+  detachLocal(): Promise<void> {
+    if (this.detaching) return this.detaching;
+    this.closed = true;
+    const binding = this.binding;
+    binding?.detach?.();
+    this.ctrl.abort();
+    this.wakeStream();
+    const forget = () => {
+      if (this.ownerKey && owners.get(this.ownerKey) === this) owners.delete(this.ownerKey);
+      sessions.delete(this);
+    };
+    if (binding?.detach || !binding) forget();
+    const cleanup = async () => {
+      try { this.native?.close(); await this.sdk?.close(); }
+      finally { if (binding && !binding.detach) await binding.close(); }
+    };
+    if (binding?.detach || !binding) {
+      // The old relay authority is already revoked; slow socket cleanup must
+      // not gate the next send. A draining host is never reused for new leases.
+      void cleanup().catch(() => undefined);
+      this.detaching = Promise.resolve();
+    } else {
+      this.detaching = cleanup().then(forget);
+      void this.detaching.catch(() => undefined);
+    }
+    return this.detaching;
+  }
+
   private async readConversation(timeoutCode = 'SDK_CONVERSATION_LOOKUP_TIMEOUT') {
     this.checkOpen();
     const conversation = await readWithDeadline(
@@ -549,10 +540,15 @@ export class DesktopSdkSession {
       },
       signal: this.ctrl.signal,
     }));
+    if (this.detaching) {
+      if (this.binding.detach) this.binding.detach();
+      else await this.binding.close();
+    }
     this.checkOpen();
     if (this.binding.poolReused !== undefined) this.timing.mark(this.binding.poolReused ? 'pool_reused' : 'pool_cold_start');
     logRuntimeSecretEvent('native_runtime_env_bound',{traceId:this.timing.traceId});
     this.sdk = await this.timing.measure('native_connect',()=>(this.dependencies.open ?? openSdk)(this.binding!, this.controls!));
+    if (this.detaching) await this.sdk.close();
     this.checkOpen();
     try { console.info('[native-toolset] ' + JSON.stringify({source:'cowork.sdk-options',traceId:this.timing.traceId,preset:this.nativeAuto?'auto':'none',permissionMode:this.nativeAuto?(this.options.permissionMode??'unrestricted'):(this.nativeNames.size?'strict':'standard'),availabilityFilter:this.nativeAuto?'omitted':'exact',skillSources:this.nativeAuto?'harness-defaults':'disabled'})); } catch { /* Diagnostics only. */ }
     this.native = this.sdk.resumeSession(this._conversationId!, {
@@ -1050,6 +1046,7 @@ export class DesktopSdkSession {
     this.startPump();
     try {
       while (true) {
+        if (this.detaching || this.stopUnverified) return;
         this.scope!.assertCurrent();
         const message = this.events.shift();
         if (message) {
@@ -1064,6 +1061,7 @@ export class DesktopSdkSession {
     } finally { this.streaming=false; }
   }
   abort(): Promise<void> {
+    if (this.detaching) return Promise.reject(Error('SDK_STOP_UNVERIFIED'));
     if (this.stop) return this.stop;
     // Normal terminal cleanup may already be closing this client's socket.
     // Join it instead of issuing sync/cancel against a half-closed client.
@@ -1083,6 +1081,7 @@ export class DesktopSdkSession {
         this.startPump();
         if (!this.sdkTerminalSeen || !this.controls.hasTerminalProof()) {
           await this.sync();
+          if (this.detaching) throw Error('SDK_STOP_UNVERIFIED');
           this.scope!.assertCurrent();
           this.controls.assertExclusive();
           const queued = this.controls.ownQueuedItem();
@@ -1102,6 +1101,7 @@ export class DesktopSdkSession {
             await this.sync(); // It may have started; recheck exact run ownership.
           }
           if (!this.controls.hasTerminalProof() && (this.controls.hasActiveOwnedRun || !this.sdkTerminalSeen)) {
+            if (this.detaching) throw Error('SDK_STOP_UNVERIFIED');
             this.controls.assertCanAbort();
             this.timing.markOnce('sdk_abort_requested');
             this.sdkAbortSent = true;
@@ -1120,10 +1120,15 @@ export class DesktopSdkSession {
         await this.settle();
         if (this.sdkAbortSent) await this.waitBackendCancellation();
       } else await bounded(Promise.allSettled([...this.work]), 30000, 'SDK_TOOL_WORK_UNVERIFIED');
+      if (this.detaching) throw Error('SDK_STOP_UNVERIFIED');
       this.stoppedVerified = true;
       await this.dispose();
     })();
     const attempt: Promise<void> = operation.catch((error) => {
+      // Do not hold the UI/FIFO behind a consumer whose explicit Stop failed.
+      // Keep the exact controller for a retry until a fresh Send detaches it.
+      this.stopUnverified = true;
+      this.wakeStream();
       if (!this.closed && this.stop === attempt) this.stop = undefined;
       throw Error(this.safe(error instanceof Error ? error.message : 'SDK_STOP_UNVERIFIED'));
     });
@@ -1155,7 +1160,7 @@ export class DesktopSdkSession {
         else await this.binding?.close();
       }
       if (this.proof) this.controls!.assertSnapshot(this.proof);
-      if (this.isVerified || this.handoffVerified) {
+      if (this.isVerified) {
         if (this.ownerKey && owners.get(this.ownerKey) === this) owners.delete(this.ownerKey);
         sessions.delete(this);
       }

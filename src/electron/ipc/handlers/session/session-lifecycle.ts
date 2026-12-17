@@ -6,6 +6,7 @@
 import {
     cancelQueuedConversationTurns,
     enqueueConversationTurn,
+    shutdownConversationQueue,
 } from "./conversation-turn-queue.js";
 import {
     runnerHandles,
@@ -144,11 +145,8 @@ export function handleRenameSession(sessionId: string, title: string): void {
 /**
  * Cleanup all sessions on app quit
  */
-export async function cleanupAllSessions(): Promise<void> {
-    const abortPromises: Promise<void>[] = [];
-    for (const [, handle] of runnerHandles) {
-        abortPromises.push(handle.abort());
-    }
-    await Promise.all(abortPromises);
+export function cleanupAllSessions(): void {
+    // Quitting is not a remote cancellation request.
+    shutdownConversationQueue();
     runnerHandles.clear();
 }

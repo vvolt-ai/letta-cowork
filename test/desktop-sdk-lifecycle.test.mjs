@@ -493,9 +493,9 @@ test('SDK natural completion may win the Stop race and is not rewritten as inter
  const f=await fixture(false,false,'end_turn',{hold:true,abortFinishedRace:true}),s=f.make();
  try{await s.initialize();const calls=spyNative(s);await s.send('fixture');await until(()=>s.controls.ownedRuns.has(R));s.close();assert.equal(calls.closes,0);assert.equal(calls.aborts,0);assert.equal(s.ctrl.signal.aborted,false);const messages=collect(s);await s.abort();const result=(await messages).find(m=>m.type==='result');assert.equal(result.success,true);assert.equal(result.stopReason,'end_turn');assert.equal(calls.aborts,1);assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>{});await f.close();}
 });
-test('abort ACK alone times out, fences the next controller and closes only after late SDK terminal plus retry', { timeout: 5000 }, async () => {
+test('abort ACK alone times out, releases the UI consumer and preserves exact Stop retry until a new send', { timeout: 5000 }, async () => {
   const f = await fixture(false, false, 'end_turn', { hold: true, ackOnly: true }), s = f.make();
-  let newer, after;
+  let after;
   try {
     await s.initialize();
     const calls = spyNative(s);
@@ -509,15 +509,9 @@ test('abort ACK alone times out, fences the next controller and closes only afte
     assert.equal(calls.closes, 0);
     assert.equal(calls.sdkCloses, 0);
     assert.equal(f.bindingCloses, 0);
-    newer = f.make();
-    await assert.rejects(newer.initialize(), /ACTIVE_OR_UNVERIFIED|CONVERSATION_ACTIVE/);
-    await newer.abort();
+    assert.equal((await messages).filter(m=>m.type==='result').length, 0, 'No fabricated Stop result');
     f.finish();
-    const results = (await messages).filter((m) => m.type === 'result');
-    assert.equal(results.length, 1);
-    assert.equal(results[0].success, false);
-    assert.equal(results[0].stopReason, 'interrupted');
-    assert.equal(calls.closes, 0, 'Late terminal must not silently dispose the fenced owner');
+    assert.equal(calls.closes, 0, 'The exact controller remains available to explicit Stop');
     await s.abort();
     assert.equal(s.isVerified, true);
     assert.equal(calls.aborts, 1, 'Retry drains original result, never aborts or sends again');
@@ -532,10 +526,25 @@ test('abort ACK alone times out, fences the next controller and closes only afte
   } finally {
     if (f.submissions) f.finish();
     await s.abort().catch(() => undefined);
-    await newer?.abort().catch(() => undefined);
     await after?.abort().catch(() => undefined);
     await f.close();
   }
+});
+
+test('a new Send after missing Stop proof does not cancel or wait for the old backend again', {timeout:5000}, async () => {
+ const f=await fixture(false,false,'end_turn',{hold:true,ackOnly:true}), old=f.make();
+ let next;
+ try {
+   await old.send('original'); await until(()=>old.controls.ownedRuns.has(R));
+   const stream=collect(old);
+   await assert.rejects(old.abort(),/SDK_TERMINAL_RESULT_TIMEOUT/);
+   await stream;
+   const reads=f.backendReads;
+   next=f.make(); await next.send('new instruction'); await until(()=>f.submissions===2);
+   assert.equal(f.backendReads,reads);
+   assert.equal(f.frames.filter(frame=>frame.type==='abort_message').length,1);
+   assert.equal(old.isVerified,false);
+ } finally { await next?.detachLocal().catch(()=>{}); await f.close(); await old.detachLocal().catch(()=>{}); }
 });
 
 for (const foreignActive of [false, true]) {
@@ -592,7 +601,7 @@ test('queued removal-start race rechecks owned active run before public abort', 
   }
 });
 
-test('foreign queued input is never selected or broadly aborted; owner remains fenced', { timeout: 5000 }, async () => {
+test('foreign queued input is never selected or broadly aborted; exact Stop can still reconcile', { timeout: 5000 }, async () => {
   const f = await fixture(false, false, 'end_turn', { foreignQueueOnly: true }), s = f.make();
   try {
     await s.initialize();
@@ -608,8 +617,7 @@ test('foreign queued input is never selected or broadly aborted; owner remains f
     f.start();
     await until(() => s.controls.ownedRuns.has(R));
     f.finish();
-    const results = (await collect(s)).filter((m) => m.type === 'result');
-    assert.equal(results.length, 1);
+    await until(() => s.isVerified);
     await s.abort();
     assert.equal(calls.aborts, 0);
     assert.equal(f.submissions, 1);
@@ -626,7 +634,7 @@ test('late native correlation after a consumed SDK result permits exact Stop cle
    await s.initialize();const calls=spyNative(s);await s.send('fixture');
    await assert.rejects(collect(s),/SDK_STOP_UNVERIFIED/);
    assert(s.sdkTerminalSeen);assert(s.pumpFinished);assert.equal(s.isVerified,false);
-   const next=f.make();await assert.rejects(next.initialize(),/ACTIVE_OR_UNVERIFIED|CONVERSATION_ACTIVE/);await next.abort();const recoveryReads=f.backendReads;
+   const recoveryReads=f.backendReads;
    f.finish();await until(()=>s.controls.hasTerminalProof());await s.abort();
    assert(s.isVerified);assert.equal(calls.aborts,0);assert.equal(calls.streams,1);assert.equal(calls.closes,1);assert.equal(f.submissions,1);assert.equal(f.backendReads,recoveryReads);
  }finally{f.finish();await s.abort().catch(()=>{});await f.close();}
@@ -635,9 +643,9 @@ test('abandoned unsent ownership is recovered on the next message without queuei
  const f=await fixture(),old=f.make();let next;
  try{await old.initialize();old.close();assert.equal(old.isVerified,false);next=f.make();await next.initialize();assert.equal(f.submissions,0);assert.equal(f.bindingCloses,1);assert.equal(old.isVerified,false);await next.send('new instruction');await collect(next);assert.equal(f.submissions,1);assert.equal(f.frames.filter(frame=>frame.type==='abort_message').length,0);await next.abort();}finally{await f.close();await old.abort().catch(()=>{});await next?.abort().catch(()=>{});}
 });
-test('late terminal evidence releases stale ownership automatically without an explicit Stop or queue',{timeout:8000},async()=>{
+test('a failed stream does not require terminal evidence before sending the next explicit message',{timeout:8000},async()=>{
  const f=await fixture(false,false,'llm_api_error',{sdkEndBeforeNative:true}),old=f.make();let next;
- try{await old.send('original');await assert.rejects(collect(old),/SDK_STOP_UNVERIFIED/);f.finish();await until(()=>old.controls.hasTerminalProof());next=f.make();await next.initialize();assert.equal(old.isVerified,true);assert.equal(f.submissions,1);assert.equal(f.frames.filter(frame=>frame.type==='abort_message').length,0);await next.abort();}finally{f.finish();await f.close();await old.abort().catch(()=>{});await next?.abort().catch(()=>{});}
+ try{await old.send('original');await assert.rejects(collect(old),/SDK_STOP_UNVERIFIED/);assert.equal(old.controls.hasTerminalProof(),false);next=f.make();await next.initialize();assert.equal(old.isVerified,false);assert.equal(f.backendReads,0);assert.equal(f.submissions,1);await next.send('an explicitly new instruction');await until(()=>f.submissions===2);assert.equal(f.frames.filter(frame=>frame.type==='abort_message').length,0);}finally{f.finish();await next?.detachLocal().catch(()=>{});await f.close();await old.abort().catch(()=>{});}
 });
 test('native error terminal remains failed without backend verification or model replay', { timeout: 5000 }, async () => {
   const f = await fixture(false, false, 'llm_api_error'), s = f.make();

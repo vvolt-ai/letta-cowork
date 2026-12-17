@@ -101,8 +101,8 @@ export async function initializeSession(
   }
 }
 export function cleanupSession(sessionKey: string, session: RunnerLettaSession | null): void {
-  // UI bookkeeping is not proof that native execution has stopped. The SDK
-  // owner registry keeps unresolved executions fenced until verified disposal.
+  // UI bookkeeping is not proof that native execution has stopped. The next
+  // send may detach an abandoned local owner without claiming Stop succeeded.
   if (sessionKey && getSession(sessionKey) === session) removeSession(sessionKey);
   if (session && getActiveLettaSession() === session) setActiveLettaSession(null);
   session?.close?.();
