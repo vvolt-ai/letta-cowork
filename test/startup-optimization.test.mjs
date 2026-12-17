@@ -7,6 +7,12 @@ import assert from 'node:assert/strict';
 import {DesktopSdkSession} from '../dist-electron/libs/runner/sdk/session.js';
 import {executeAgentMemory} from '../dist-electron/services/memfs/agent-memory-access.js';
 import {StartupTiming,abortableSetupRead} from '../dist-electron/libs/runner/sdk/startup-timing.js';
+test('session initialization and native process startup each have a 90-second deadline',async()=>{
+ for(const [path,code] of [['libs/runner/session-manager.js','SDK_SESSION_INITIALIZATION_TIMEOUT'],['services/letta-runtime/native-host.js','SDK_NATIVE_STARTUP_TIMEOUT']]){
+  const source=await fs.readFile(new URL('../dist-electron/'+path,import.meta.url),'utf8');
+  assert.match(source,new RegExp("setTimeout\\(\\(\\) => reject\\(Error\\('"+code+"'\\)\\), 90000\\)"));
+ }
+});
 const A='agent-11111111-1111-1111-1111-111111111111',C='conv-22222222-2222-2222-2222-222222222222';
 const defer=()=>{let resolve,reject;const promise=new Promise((yes,no)=>{resolve=yes;reject=no;});return{promise,resolve,reject};};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));let counter=0;

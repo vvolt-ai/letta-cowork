@@ -86,6 +86,8 @@ export type ChatTimelineProps = {
   cliResults?: CliResultMessage[];
   showReasoning?: boolean;
   errorMessage?: string;
+  errorDetails?: string;
+  errorAction?: import('react').ReactNode;
   turnStartedAt?: number;
   turnUpdatedAt?: number;
   turnActivityAt?: number;

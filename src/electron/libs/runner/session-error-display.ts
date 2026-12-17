@@ -1,6 +1,45 @@
 /** Browser-safe presentation only. Never returns raw server bodies, URLs,
  * credentials or stack traces, and never triggers an automatic retry. */
 export const TEMPORARY_SESSION_ERROR = 'A connection or server problem interrupted this request. It may be temporary—please try again in about 5 minutes. If any action may already have run, check its result before retrying.';
+
+/** Keep actionable failure details separately from guidance. Never retain a raw
+ * response body, stack, URL, credential or terminal escape sequence in UI state. */
+export function sessionErrorDetails(value: unknown): string | undefined {
+ let text = typeof value === 'string' ? value : value instanceof Error ? `${value.name}: ${value.message}` : '';
+ text = text.slice(0, 16000).split(/\n\s*at\s/)[0];
+ const bodyAt = text.indexOf('{');
+ if(bodyAt >= 0){
+  const prefix=text.slice(0,bodyAt),end=text.lastIndexOf('}');
+  try{
+   const body=JSON.parse(text.slice(bodyAt,end+1));
+   const error=body&&typeof body.error==='object'?body.error:body;
+   const fields=[error?.code,error?.message,error?.detail,typeof body?.error==='string'?body.error:undefined,body?.error_description,body?.statusCode,body?.status];
+   text=prefix+fields.filter(item=>typeof item==='string'||typeof item==='number').join(': ');
+   if(!text.trim())text='Request failed; response body omitted.';
+  }catch{text=prefix+'[response body omitted]';}
+ }
+ if(/<(?:html|body|script)\b/i.test(text))text=text.slice(0,text.indexOf('<'))+'[HTML response body omitted]';
+ text=text
+  .replace(new RegExp(`${String.fromCharCode(27)}\\[[0-?]*[ -/]*[@-~]`,'g'),'')
+  .replace(/\p{Cc}/gu,char=>char==='\n'||char==='\t'?char:'')
+  .replace(/(Invalid model\s+["'])([^"']+)(["'])/gi,(all,prefix,id,suffix)=>/^[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,159}$/.test(id)?all:prefix+'[redacted model identifier]'+suffix)
+  .replace(/-----BEGIN[^\n]*PRIVATE KEY-----[\s\S]*/gi,'[REDACTED PRIVATE KEY]')
+  .replace(/\b(?:https?|wss?):\/\/[^\s"'<>]+/gi,'[URL redacted]')
+  .replace(/\b(?:Bearer|Basic)\s+[^\s,"'<>]+/gi,'[REDACTED authorization]')
+  .replace(/\b(?:set-cookie|cookie)\s*[:=]\s*[^\n]*/gi,'Cookie: [REDACTED]')
+  .replace(/(["']?\b(?:authorization|proxy-authorization|cookie|set-cookie|password|passwd|api[ _-]?key|access[ _-]?token|refresh[ _-]?token|id[ _-]?token|token|client[ _-]?secret|secret)["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;&}"'<>]+)/gi,'$1[REDACTED]')
+  .replace(/\b(?:sk-[\w-]{8,}|github_pat_[\w]+|gh[pousr]_[\w]+|xox[baprs]-[\w-]+)\b/g,'[REDACTED token]')
+  .replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]+\b/g,'[REDACTED token]')
+  .trim();
+ return text ? text.slice(0,4000) : undefined;
+}
+
+export function sessionErrorLabel(details?: string): string {
+ const safe=sessionErrorDetails(details);
+ if(!safe)return 'Request failed';
+ const code=/\b(?:SDK_|AGENT_|MEMORY_|DESKTOP_|ERR_|ECONN|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)[A-Z0-9_]*\b/.exec(safe)?.[0];
+ return code??safe.split('\n')[0].replace(/^Error:\s*/,'').slice(0,160);
+}
 const MESSAGES = {
  auth:'Authentication failed. Check the selected account connection in Settings, and sign in again if your session has expired.',
  permission:'This account does not have permission to complete the request. Check access to the selected agent, conversation or resource before retrying.',

@@ -15,6 +15,7 @@ export type SidebarSessionSummary = Pick<
   | "agentName"
 > & {
   ephemeralStatus?: AgentDisplayStatus;
+  errorDetails?: string;
 };
 
 export interface AgentGroupData {

@@ -192,6 +192,13 @@ try {
   await stage('error');
   assert.equal(await page.getByTestId('turn-progress').count(), 0);
   assert.equal(await page.getByRole('alert').count(), 1);
+  assert.ok((await page.locator('header').innerText()).includes('SDK_NETWORK_ERROR'));
+  await stage('timeout');
+  await page.getByRole('alert').getByText(/SDK_NATIVE_STARTUP_TIMEOUT/).waitFor();
+  assert.ok((await page.locator('header').innerText()).includes('SDK_NATIVE_STARTUP_TIMEOUT'));
+  assert.ok(!(await page.locator('body').innerText()).includes('PRIVATE_FIXTURE_KEY'));
+  assert.equal(await page.getByText('Needs attention',{exact:true}).count(),0);
+  assert.equal(await page.getByRole('alert').count(),1);
   await stage('tools');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Attachment fixture', exact: true }).click();

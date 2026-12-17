@@ -99,6 +99,7 @@ export function AgentWorkspaceNavigation(props: Props) {
             lettaConnectionId: s.lettaConnectionId,
             model: s.model,
             ephemeralStatus: s.ephemeral?.status,
+            errorDetails: s.ephemeral?.errorDetails,
           }),
         )
         .sort(),

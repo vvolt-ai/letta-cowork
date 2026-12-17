@@ -11,6 +11,7 @@ import {
   visibleChatEntries,
 } from '../../presentation';
 import { TurnProgress } from '../TurnProgress';
+import {sessionErrorDetails} from '../../../../../electron/libs/runner/session-error-display';
 import { useChatTimeline } from './hooks/useChatTimeline';
 import { TimelineMessage } from './TimelineMessage';
 import { useAppStore } from '../../../../store/useAppStore';
@@ -230,6 +231,8 @@ export function ChatTimeline({
   cliResults = [],
   showReasoning = false,
   errorMessage,
+  errorDetails,
+  errorAction,
   turnStartedAt,
   turnUpdatedAt,
   turnActivityAt,
@@ -409,9 +412,11 @@ export function ChatTimeline({
             <div className='font-medium text-[var(--color-status-error)]'>
               Couldn’t complete this request
             </div>
+            {errorDetails ? <pre className='mt-1 max-h-48 overflow-auto whitespace-pre-wrap break-words text-xs text-[var(--color-status-error)] [overflow-wrap:anywhere]'>{sessionErrorDetails(errorDetails)}</pre> : null}
             <div className='mt-0.5 text-xs leading-5 text-[var(--color-status-error)]/80'>
               {errorMessage}
             </div>
+            {errorAction}
           </div>
         </div>
       ) : null}

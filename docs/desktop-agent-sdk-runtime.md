@@ -227,6 +227,35 @@ Existing-conversation lookup and post-model-update confirmation reads have a20s 
 
 Vera's fetch adapter propagates either Request- or init-carried cancellation into the auth probe, stops waiting when that reader is cancelled and checks before any401 retry. Shared refresh may continue for other readers; caller cancellation does not cancel their work or bypass auth-generation/actor fences. This hardens a confirmed cancellation gap, not proof that the original network/auth/provider lookup stall is repaired. Tests use synthetic APIs and a hung loopback GET through the installed Letta client, not a replay of the user's prompt. Running Electron main must be safely rebuilt/reloaded to adopt source changes; no automatic restart or live run mutation.
 
+## Startup deadlines, December17
+
+Session initialization (`SDK_SESSION_INITIALIZATION_TIMEOUT`) and native process
+startup (`SDK_NATIVE_STARTUP_TIMEOUT`) now each use 90,000ms. The native launch is
+inside initialization, so these are overlapping budgets, not a guaranteed180s
+allowance. Phase-specific read deadlines, response/stream handling, cancellation
+and cleanup deadlines are unchanged. This allows slower startup; it does not
+establish the cause of a failed request or automatically replay one. A running
+main process must load the updated build for these values to apply.
+
+## Specific failure visibility, December17
+
+The conversation store now keeps a separate, redacted `errorDetails` value for
+the current turn rather than discarding the runtime reason into generic guidance.
+Header/sidebar error badges show the actual code or first-line message; hover
+shows the fuller safe diagnostic. The bottom-of-chat failure alert receives the
+error and diagnostic explicitly, so a failed send remains visible next to the
+latest messages instead of only in an offscreen workspace banner. Existing stop
+recovery actions remain attached to that alert; pending approval keeps its status.
+
+Error details survive cleanup/history refresh, clear on a new accepted turn or
+verified completion/stop, and remain scoped to their conversation. URLs, common
+credential/token fields, raw JSON/HTML response bodies, stack frames and terminal
+escapes are removed/redacted; diagnostics are bounded to4,000 characters. Safe
+HTTP statuses and provider/runtime messages remain visible. Existing friendly
+guidance and stop/ownership fences remain separate and unchanged. Failures that
+never supplied details show Request failed; old discarded details cannot be
+reconstructed from the generic status. No automatic replay is introduced.
+
 ## Conversation HTTP diagnostics, November3
 
 `createLettaRuntimeClient` now observes only GET `/v1/conversations/<id>` metadata requests through the already selected direct/Vera fetch adapter. `[runtime-http]` records client correlation ID, attempt sequence, UUID-only conversation identifier (other/default IDs are classified without arbitrary text), source, start/headers/abort/error phase, elapsed milliseconds and HTTP status. No URL/query/header/key/body/prompt or arbitrary exception text is emitted; responses are returned untouched without cloning/reading their body. Each fetch call is observed, not retried by diagnostics. Sink failure cannot change request behavior.

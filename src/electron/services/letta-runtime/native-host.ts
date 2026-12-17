@@ -421,7 +421,7 @@ export async function startDesktopAppServer(
     });
     const url = await new Promise<string>((resolve, reject) => {
       let output = '';
-      const timer = setTimeout(() => reject(Error('SDK_NATIVE_STARTUP_TIMEOUT')), 30000);
+      const timer = setTimeout(() => reject(Error('SDK_NATIVE_STARTUP_TIMEOUT')), 90000);
       const finish = (value?: string) => {
         clearTimeout(timer);
         if (value) resolve(value);

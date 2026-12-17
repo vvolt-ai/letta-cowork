@@ -98,7 +98,7 @@ export const STATUS_LABELS: Record<AgentDisplayStatus, string> = {
   waiting_approval: 'Waiting approval',
   generating: 'Responding',
   completed: 'Completed',
-  error: 'Needs attention',
+  error: 'Request failed',
 };
 
 export const isActiveStatus = (status: AgentDisplayStatus) =>

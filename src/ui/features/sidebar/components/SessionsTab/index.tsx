@@ -35,6 +35,7 @@ const selectSidebarSessionTokens = (state: ReturnType<typeof useAppStore.getStat
       agentId: session.agentId,
       agentName: session.agentName,
       ephemeralStatus: session.ephemeral?.status,
+      errorDetails: session.ephemeral?.errorDetails,
     } satisfies SidebarSessionSummary))
     .sort((left, right) => {
       const parsedLeft = JSON.parse(left) as SidebarSessionSummary;

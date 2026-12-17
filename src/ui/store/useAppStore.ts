@@ -3,7 +3,7 @@ import { reduceWorkerActivity } from '../features/chat/worker-activity';
 import { sameAssistantMessage, finalAssistantText } from '../utils/assistant-messages';
 import { toolDescription } from '../utils/tool-description';
 import { create } from 'zustand';
-import {sessionErrorMessage,preserveSessionFailure} from '../../electron/libs/runner/session-error-display.js';
+import {sessionErrorMessage,sessionErrorDetails,preserveSessionFailure} from '../../electron/libs/runner/session-error-display.js';
 import { persist, createJSONStorage } from 'zustand/middleware';
 import { createPreferenceStorage } from './preferenceStorage';
 
@@ -73,6 +73,8 @@ export type EphemeralState = {
   status: AgentDisplayStatus;
   lastUpdated: number;
   errorMessage?: string;
+  /** Redacted diagnostic for this turn, separate from general recovery guidance. */
+  errorDetails?: string;
   /** A failed tool attempt while the run is still active/recovering. */
   recoveryMessage?: string;
   /** Nonterminal SDK result received; owned completion is still being checked. */
@@ -513,6 +515,7 @@ function clearEphemeral(_ephemeral: EphemeralState, status: AgentDisplayStatus =
     assistantDraft: undefined,
     status,
     errorMessage,
+    errorDetails: errorMessage ? _ephemeral.errorDetails : undefined,
     recoveryMessage: undefined,
     lastUpdated: Date.now(),
     pendingResultStatus: undefined,
@@ -948,6 +951,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
                     ...sess.ephemeral,
                     status: "idle",
                     errorMessage: undefined,
+                    errorDetails: undefined,
                   },
                 },
               },
@@ -1336,14 +1340,18 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           const keepFailure=stopState !== 'verified' && preserveSessionFailure(current.ephemeral.errorMessage,status);
           if (stopState === 'stopping') { nextEphemeral.stopState='stopping'; nextEphemeral.stopRequestId=stopRequestId; nextEphemeral.pendingResultStatus=undefined; nextEphemeral.pendingResultError=undefined; }
           if (stopState === 'unverified') nextEphemeral.stopState='unverified';
-          if (stopState === 'verified') { nextEphemeral.stopState=undefined; nextEphemeral.stopRequestId=undefined; nextEphemeral.errorMessage=undefined; nextEphemeral.pendingResultStatus=undefined; nextEphemeral.pendingResultError=undefined; }
+          if (stopState === 'verified') { nextEphemeral.stopState=undefined; nextEphemeral.stopRequestId=undefined; nextEphemeral.errorMessage=undefined; nextEphemeral.errorDetails=undefined; nextEphemeral.pendingResultStatus=undefined; nextEphemeral.pendingResultError=undefined; }
           if (status === "completed"&&!keepFailure) {
             nextEphemeral.status = "completed";
             nextEphemeral.errorMessage = undefined;
+            nextEphemeral.errorDetails = undefined;
           }
           if (status === "error") {
             nextEphemeral.status = "error";
             nextEphemeral.errorMessage = resolvedError ?? "Unknown error";
+            nextEphemeral.errorDetails = resolvedError===current.ephemeral.errorMessage&&(current.ephemeral.stopState||current.ephemeral.errorMessage===sessionErrorMessage('SDK_STOP_NOT_VERIFIED'))
+              ? current.ephemeral.errorDetails
+              : sessionErrorDetails(error) ?? current.ephemeral.errorDetails;
             // If we also have pending permissions, store the error as pending
             // so it gets applied when permissions are resolved
             if (hadPendingPermissions) {
@@ -1356,6 +1364,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           if (status === "idle"&&!keepFailure) {
             nextEphemeral.status = "idle";
             nextEphemeral.errorMessage = undefined;
+            nextEphemeral.errorDetails = undefined;
           }
           if(keepFailure)nextEphemeral.status='error';
           if (hadPendingPermissions && status !== "error") {
@@ -1616,6 +1625,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
                   // Tool failures are model-visible and the agent can retry or
                   // choose another approach. Only a failed `result` is terminal.
                   errorMessage: undefined,
+                  errorDetails: undefined,
                   recoveryMessage: errorText,
                   pendingResultStatus: undefined,
                   pendingResultError: undefined,
@@ -1656,6 +1666,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
             }
             case "result": {
               const resultError = message.success ? undefined : sessionErrorMessage([message.errorCode,message.errorDetail ?? message.error].filter(Boolean).join(': '));
+              const resultDetails = message.success ? undefined : sessionErrorDetails([message.errorCode,message.errorDetail ?? message.error].filter(Boolean).join(': ')) ?? currentEphemeral.errorDetails;
               if (message.success || currentEphemeral.verifyingCompletion || currentEphemeral.stopState) {
                 const committed = messageClientRunId ? messages.slice().reverse().find(m=>m.type==='assistant'&&extractClientRunId(m)===messageClientRunId) : undefined;
                 const streamed = getAssistantDraft(sessionId) ?? currentEphemeral.assistantDraft ?? (committed?.type==='assistant' ? committed : undefined);
@@ -1692,6 +1703,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
                   verifyingCompletion: undefined,
                   pendingResultStatus: message.success ? "completed" : "error",
                   pendingResultError: resultError,
+                  errorDetails: resultDetails,
                 };
                 break;
               }
@@ -1704,14 +1716,14 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
                 };
               } else {
                 status = "error";
-                ephemeral = clearEphemeral(currentEphemeral, "error", resultError);
+                ephemeral = clearEphemeral({...currentEphemeral,errorDetails:resultDetails}, "error", resultError);
               }
               break;
             }
             case "error": {
               // Native SDK may report an error before its final result. Show
               // feedback now without discarding running tools/approval state.
-              ephemeral={...currentEphemeral,recoveryMessage:sessionErrorMessage((message as {error?:string;message?:string}).error??(message as {message?:string}).message)};
+              ephemeral={...currentEphemeral,errorDetails:sessionErrorDetails((message as {error?:string;message?:string}).error??(message as {message?:string}).message),recoveryMessage:sessionErrorMessage((message as {error?:string;message?:string}).error??(message as {message?:string}).message)};
               break;
             }
             case "init": {

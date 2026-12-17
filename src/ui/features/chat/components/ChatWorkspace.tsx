@@ -135,6 +135,8 @@ export const ChatWorkspace = memo(function ChatWorkspace({
         agentId={agentId}
         sessionId={activeSessionId ?? undefined}
         status={agentStatus}
+        errorMessage={errorMessage}
+        errorDetails={activeSession?.ephemeral.errorDetails}
         verifyingCompletion={activeSession?.ephemeral?.verifyingCompletion}
         stopState={activeSession?.ephemeral?.stopState}
         activityOpen={activityOpen}
@@ -224,21 +226,6 @@ export const ChatWorkspace = memo(function ChatWorkspace({
           </div> : null}
           {stopWarning && stopWarning!==errorMessage ? <div role="status" className="mb-3 rounded-2xl border border-amber-300/70 bg-amber-50/80 px-4 py-3 text-sm text-amber-900"><div className="flex items-center justify-between gap-3"><strong>Previous request: stop not verified</strong><button type="button" aria-label="Dismiss previous stop warning" onClick={()=>{if(!activeSessionId)return;useAppStore.setState(state=>{const current=state.sessions[activeSessionId];return current?{sessions:{...state.sessions,[activeSessionId]:{...current,ephemeral:{...current.ephemeral,stopWarning:undefined}}}}:state;});}}>Dismiss</button></div><p className="mt-1 text-xs leading-5">{stopWarning}</p></div> : null}
           {queuedMessages>0?<p role="status" className="mb-3 text-sm text-[var(--color-text-secondary)]">{queuedMessages} new {queuedMessages===1?'message':'messages'} accepted and queued. Waiting for the previous conversation owner to release.</p>:null}
-          {errorMessage ? (
-            <div role="alert" className="mb-4 rounded-2xl border border-[var(--color-status-error)]/30 bg-[var(--color-status-error)]/5 px-4 py-3 text-sm text-[var(--color-status-error)]">
-              <div className="flex items-start gap-2">
-                <svg viewBox="0 0 24 24" className="mt-0.5 h-4 w-4 shrink-0" fill="none" stroke="currentColor" strokeWidth="2">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M12 8v4M12 16h.01" />
-                </svg>
-                <div>
-                  <div className="font-medium">Couldn’t complete this request</div>
-                  <div className="mt-0.5 text-xs leading-5 opacity-90">{errorMessage}</div>
-                  {activeSessionId&&recoveryStopLabel?<button type="button" className="mt-2 rounded border px-2 py-1 text-xs" disabled={activeSession?.ephemeral.stopState==='stopping'} onClick={()=>requestConversationStop(activeSessionId,sendEvent)}>{recoveryStopLabel}</button>:null}
-                </div>
-              </div>
-            </div>
-          ) : null}
 
           {recoveredRequests.length > 0 ? (
             <div className="mb-4 rounded-2xl border border-warning/30 bg-[var(--color-warning-light)] px-4 py-3 text-sm text-ink-800">
@@ -281,6 +268,9 @@ export const ChatWorkspace = memo(function ChatWorkspace({
                 activeSessionId={activeSessionId}
                 agentName={resolvedAgentName}
                 agentStatus={agentStatus}
+                errorMessage={errorMessage}
+                errorDetails={activeSession?.ephemeral.errorDetails}
+                errorAction={activeSessionId&&recoveryStopLabel?<button type="button" className="mt-2 rounded border px-2 py-1 text-xs" disabled={activeSession?.ephemeral.stopState==='stopping'} onClick={()=>requestConversationStop(activeSessionId,sendEvent)}>{recoveryStopLabel}</button>:undefined}
                 partialMessage={partialMessage}
                 showPartialMessage={showPartialMessage}
                 partialReasoning={partialReasoning}

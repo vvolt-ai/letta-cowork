@@ -83,7 +83,7 @@ export async function initializeSession(
     const result = await Promise.race([
       session.initialize(),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(Error('SDK_SESSION_INITIALIZATION_TIMEOUT')), 60000);
+        timer = setTimeout(() => reject(Error('SDK_SESSION_INITIALIZATION_TIMEOUT')), 90000);
       }),
     ]);
     if (!result.conversationId || !result.agentId)

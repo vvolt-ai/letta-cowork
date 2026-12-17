@@ -1,6 +1,7 @@
 import { memo } from 'react';
 
 import { STATUS_LABELS as DISPLAY_STATUS_LABELS } from '../progress';
+import {sessionErrorDetails,sessionErrorLabel} from '../../../../electron/libs/runner/session-error-display';
 
 import type { AgentDisplayStatus } from '../../../store/useAppStore';
 
@@ -10,6 +11,8 @@ interface ConversationHeaderProps {
   agentId?: string;
   sessionId?: string;
   status: AgentDisplayStatus;
+  errorMessage?: string;
+  errorDetails?: string;
   verifyingCompletion?: boolean;
   stopState?: 'stopping' | 'unverified';
   activityOpen?: boolean;
@@ -36,6 +39,8 @@ export const ConversationHeader = memo(function ConversationHeader({
   agentId,
   sessionId,
   status,
+  errorMessage,
+  errorDetails,
   verifyingCompletion,
   stopState,
   activityOpen = true,
@@ -45,9 +50,11 @@ export const ConversationHeader = memo(function ConversationHeader({
   onViewRuns,
   onOpenMemory,
 }: ConversationHeaderProps) {
+  const showFailure = status==='error'||Boolean(errorMessage&&['idle','completed'].includes(status));
   const statusMeta = {
     ...(STATUS_LABELS[status] ?? STATUS_LABELS.idle),
-    label: DISPLAY_STATUS_LABELS[status] ?? DISPLAY_STATUS_LABELS.idle,
+    ...(showFailure?{color:STATUS_LABELS.error.color}:{}),
+    label: showFailure ? sessionErrorLabel(errorDetails) : DISPLAY_STATUS_LABELS[status] ?? DISPLAY_STATUS_LABELS.idle,
   };
   const toggleLabel = activityOpen ? 'Hide activity' : 'Show activity';
   const toggleAria = activityOpen ? 'Hide activity panel' : 'Show activity panel';
@@ -75,10 +82,11 @@ export const ConversationHeader = memo(function ConversationHeader({
             {displayTitle}
           </h2>
           <span
-            className={`hidden shrink-0 items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[10px] font-medium sm:inline-flex ${statusMeta.color}`}
+            title={sessionErrorDetails(errorDetails) ?? errorMessage}
+            className={`hidden max-w-[38vw] shrink-0 items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[10px] font-medium sm:inline-flex sm:max-w-[24rem] ${statusMeta.color}`}
           >
             <span className='h-1.5 w-1.5 rounded-full bg-current' />
-            <span className='max-w-24 truncate sm:max-w-none'>
+            <span className='min-w-0 truncate'>
               {stopState === 'stopping'
                 ? 'Stopping'
                 : stopState === 'unverified'

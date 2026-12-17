@@ -2,11 +2,13 @@ import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { useEffect, useRef, useState } from "react";
 
 import { STATUS_LABELS } from '../../chat/progress';
+import {sessionErrorDetails,sessionErrorLabel} from '../../../../electron/libs/runner/session-error-display';
 
 import type { SessionView, AgentDisplayStatus } from "../../../store/useAppStore";
 
 type ConversationListSession = Pick<SessionView, "id" | "title" | "updatedAt" | "lastPrompt"> & {
   ephemeralStatus?: AgentDisplayStatus;
+  errorDetails?: string;
 };
 
 // ── Status indicator shown next to conversation title ───────────────────────
@@ -246,13 +248,13 @@ export function ConversationList({
                   </div>
                   {/* Status label row — only show for non-idle states */}
                   {ephStatus && ephStatus !== "idle" && (
-                    <span className={`mt-1 block text-[10.5px] font-medium ${
+                    <span title={ephStatus==='error'?sessionErrorDetails(session.errorDetails):undefined} className={`mt-1 block truncate text-[10.5px] font-medium ${
                       ephStatus === "error"            ? "text-red-500" :
                       ephStatus === "waiting_approval" ? "text-amber-500" :
                       ephStatus === "completed"        ? "text-green-600" :
                       "text-blue-500"
                     }`}>
-                      {ephStatus ? STATUS_LABELS[ephStatus] : null}
+                      {ephStatus==='error'?sessionErrorLabel(session.errorDetails):ephStatus ? STATUS_LABELS[ephStatus] : null}
                     </span>
                   )}
                   {subtitle && (!ephStatus || ephStatus === "idle") ? (

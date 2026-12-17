@@ -147,11 +147,11 @@ function stage(name: string) {
     }));
     return;
   }
-  if (name === 'error') {
+  if (name === 'error' || name === 'timeout') {
     emit({
       type: 'result',
       success: false,
-      error: 'SDK_NETWORK_ERROR',
+      error: name === 'timeout' ? 'SDK_NATIVE_STARTUP_TIMEOUT: worker did not become ready; api_key=PRIVATE_FIXTURE_KEY' : 'SDK_NETWORK_ERROR',
       durationMs: 1,
       clientRunId: 'input-fixture',
     });
@@ -231,6 +231,7 @@ function Fixture() {
           'stopping',
           'completed',
           'error',
+          'timeout',
           'content',
           'content-json',
         ].map((name) => (
