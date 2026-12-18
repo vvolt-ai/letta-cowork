@@ -1,5 +1,19 @@
 # Dependency maintenance
 
+## Packaged desktop startup — Undici
+
+The Zoho desktop module imports `undici` while desktop services load. A
+development install happened to provide it transitively, but the macOS production
+bundle omitted it and stopped after `splash_prepared` with `ERR_MODULE_NOT_FOUND`.
+Keep `undici` as a direct production dependency; the Bun lock retains the existing
+7.30.2 resolution. No mail API behavior changes.
+
+Before uploading the macOS installer, CI now runs
+`node scripts/smoke-packaged-desktop.mjs "dist/mac-arm64/Vera Cowork.app"`.
+It imports the desktop services from the actual ASAR in Electron with a temporary
+profile and no inherited account environment. It does not initialize services,
+register login items, or establish that the full UI or a live account connects.
+
 ## Paired runtime upgrade — 2026-12-18
 
 Exact Code **0.34.105** / SDK **0.8.100** replace 0.34.103 / 0.8.98. The Bun

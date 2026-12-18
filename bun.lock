@@ -30,6 +30,7 @@
         "remark-gfm": "^4.0.1",
         "tailwindcss": "^4.3.5",
         "typescript-lsp": "npm:typescript@6.0.3",
+        "undici": "7.30.2",
         "ws": "8.23.2",
         "zustand": "^5.1.0",
       },

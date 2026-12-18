@@ -19,13 +19,14 @@ test('internal mac builds use an explicit ad-hoc identity without certificate di
   assert.equal(workflow.env.CSC_FOR_PULL_REQUEST, undefined);
   assert.equal(workflow.jobs['build-macos-arm64'].if, "github.event_name != 'pull_request'");
 });
-test('CI verifies sealed bundle and DMG before uploading the installer', () => {
+test('CI verifies sealed bundle, packaged desktop imports and DMG before uploading the installer', () => {
   const steps = workflow.jobs['build-macos-arm64'].steps;
   const verify = steps.findIndex((step) =>
     step.run?.includes('node scripts/verify-macos-bundle.mjs'),
   );
   const upload = steps.findIndex((step) => step.uses?.startsWith('actions/upload-artifact@'));
   assert.ok(verify > 0 && verify < upload);
+  assert.ok(steps[verify].run.includes('node scripts/smoke-packaged-desktop.mjs'));
   assert.match(steps[verify].run, /hdiutil verify dist\/\*\.dmg/);
 });
 test('bundle verifier rejects the observed linker signature/resource-seal failure', () => {

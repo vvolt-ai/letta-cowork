@@ -27,6 +27,12 @@ test('native ABI mapping recognizes Electron 45 and rebuild stays on the local B
   assert.equal(String(getAbi('45.7.0', 'electron')), '150');
   assert.equal(pkg.scripts.rebuild, 'bunx --no-install electron-rebuild -f');
 });
+test('the Zoho startup import of Undici is a locked direct production dependency', () => {
+  const version = pkg.dependencies.undici;
+  assert.match(version, /^\d+\.\d+\.\d+$/);
+  assert.equal(lock.workspaces[''].dependencies.undici, version);
+  assert.equal(lock.packages.undici[0], `undici@${version}`);
+});
 test('SDK/CLI upgrade is explicitly pinned with matching peer and embedded Node requirements', () => {
   assert.equal(pkg.dependencies['@letta-ai/letta-agent-sdk'], '0.8.100');
   assert.equal(pkg.dependencies['@letta-ai/letta-code'], '0.34.105');
