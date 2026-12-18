@@ -1,5 +1,28 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-18
+
+Exact Code **0.34.105** / SDK **0.8.100** replace 0.34.103 / 0.8.98. The Bun
+lock changes only the two package pins and their records; client1.12.1 and
+Electron are unchanged. The Code Node26 floor advances to 26.15.1; supported
+Node22/24 floors are unchanged. Registry tarball SRI was checked against both
+downloaded artifacts. Verified upstream revisions: Code
+`25351cbc27d9e5d416ad4faacb5ba49fd8da35e1` (`v0.34.105`), SDK
+`a22eb0d5cb59b2bd472160380e62ea5c84f636d7`.
+
+Stock SHA-256: `492e2ce456ed778c6d27dfa4979f9c8ce05fbadabe7d030b3766c125d861a628`.
+Prepared MemFS/Codex SHA-256:
+`325e696f8949d86df53365e392ba2142da93aa72cb1928a238ca754170bbb56d`.
+Both launcher fingerprints are unchanged; all existing guarded patch sites remain
+unique and idempotent. See [runtime contract](desktop-agent-sdk-runtime.md).
+
+Local Electron/project TypeScript and isolated renderer builds passed. Node
+regressions and native fixtures: **659 passed, 2 skipped**. UI/state: **220 passed,
+1 pre-existing failure**: the schedule-picker source assertion still expects
+`SchedulesPanel` in `App.tsx` after workspace parity replaced it. No unrelated
+source or generated renderer output was changed. No live provider request,
+running-app restart, packaging, deployment, commit or push.
+
 ## Paired runtime upgrade — 2026-12-17
 
 Exact Code0.34.103 / SDK0.8.98 replace0.34.101 /0.8.96. npm stable metadata,

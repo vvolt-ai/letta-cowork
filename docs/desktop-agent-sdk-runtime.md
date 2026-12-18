@@ -78,7 +78,23 @@ After a separately authorized app restart/new session, check only
 for an authorized read-only count. No real credentials, production reads, memory
 cleanup, restart, commit, push or deployment are part of the source tests.
 
-## Current pair — 2026-12-17 (local, activation separate)
+## Current pair — 2026-12-18 (local, activation separate)
+
+Cowork pins Letta Code **0.34.105** and Agent SDK **0.8.100**. The SDK requires
+Code `>=0.34.105 <0.35.0`; the direct Letta client remains **1.12.1**. Exact
+SDK handshake, desktop host-pool identity, and stock/prepared runtime fingerprints
+move together. The Node/Bun launcher fingerprints and all existing Codex and
+MemFS patch sites are unchanged. The SDK's root and app-server session
+declarations are unchanged, and the existing MemFS readiness checks still apply.
+
+The [stable release delta](https://github.com/letta-ai/letta-code/compare/v0.34.103...v0.34.105)
+includes bounded stream retries, Electron self-launches in Node mode, and
+tighter native shell and organization-policy-file protections. These changes
+travel with the selected native runtime; they do not widen Cowork approvals,
+worker MCP grants, or file access. See [validation](dependency-maintenance.md).
+Installing the dependency does not reload an already-running app.
+
+## Previous pair — 2026-12-17 (historical receipt)
 
 Exact Code **0.34.103** / SDK **0.8.98** are installed and locked together.
 The SDK requires Code `>=0.34.103 <0.35.0`. Registry artifact SRI, stable Code tag,

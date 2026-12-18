@@ -307,19 +307,19 @@ test('Codex activation and profile changes partition native host reuse', () => {
 });
 test('combined native patch is fingerprint-checked, idempotent and rejects worker-hook tampering', () => {
   const stock = cliVariants().node;
-  const prepared = safety.prepareSource(stock, '0.34.103');
-  assert.equal(safety.prepareSource(prepared, '0.34.103'), prepared);
+  const prepared = safety.prepareSource(stock, '0.34.105');
+  assert.equal(safety.prepareSource(prepared, '0.34.105'), prepared);
   assert(prepared.includes(HEADER_START));
   assert.equal(applyCodexPatch(restoreCodexPatch(prepared)), prepared);
   assert.throws(
     () =>
       safety.prepareSource(
         prepared.replace('bindCodexWorker(process.env.', 'bindCodexWorker(BAD.'),
-        '0.34.103',
+        '0.34.105',
       ),
     /PATCH_CONTENT_MISMATCH/,
   );
-  assert.throws(() => safety.prepareSource(stock + 'unexpected', '0.34.103'), /FINGERPRINT/);
+  assert.throws(() => safety.prepareSource(stock + 'unexpected', '0.34.105'), /FINGERPRINT/);
 });
 test(
   'diagnostics use the worker environment, consume stderr privately and never launch a model',
