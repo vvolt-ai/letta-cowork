@@ -78,7 +78,20 @@ After a separately authorized app restart/new session, check only
 for an authorized read-only count. No real credentials, production reads, memory
 cleanup, restart, commit, push or deployment are part of the source tests.
 
-## Current pair — 2026-12-18 (local, activation separate)
+## Current pair — 2026-12-20 (activation separate)
+
+Cowork pins Letta Code **0.34.110** and Agent SDK **0.8.104**. The SDK requires
+Code `>=0.34.110 <0.35.0`; the direct Letta client remains **1.12.1**. The strict
+SDK handshake, pooled-host identity and stock/prepared fingerprints move together.
+MemFS preservation, scoped Codex hooks and Node/Bun launcher checks remain in place.
+
+The [native release delta](https://github.com/letta-ai/letta-code/compare/v0.34.105...v0.34.110)
+includes shell policy fixes, refusal-retry stream handling, and bounded/background
+secret refresh. These follow the embedded runtime and do not change Cowork's
+approval, credential or tool-routing contracts. Updating source dependencies does
+not reload an already-running app. See [dependency maintenance](dependency-maintenance.md).
+
+## Previous pair — 2026-12-18 (historical receipt)
 
 Cowork pins Letta Code **0.34.105** and Agent SDK **0.8.100**. The SDK requires
 Code `>=0.34.105 <0.35.0`; the direct Letta client remains **1.12.1**. Exact

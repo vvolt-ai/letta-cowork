@@ -40,7 +40,7 @@ function desktopActorBoundary(request: DesktopPoolRequest): string {
   return digest([request.scopeKey, providerBase(request.provider.baseURL), request.provider.source ?? 'local',
     request.provider.source === 'vera' ? null : digest(request.provider.apiKey),
     new Headers(request.provider.defaultHeaders).get('x-letta-connection-id'),
-    request.agentId, request.memoryEnabled ? 'desktop-native-memfs-preserve-v1' : 'desktop-stateless-memfs-off-v1', '0.34.105']);
+    request.agentId, request.memoryEnabled ? 'desktop-native-memfs-preserve-v1' : 'desktop-stateless-memfs-off-v1', '0.34.110']);
 }
 export function desktopPoolBoundary(request: DesktopPoolRequest): string {
   return digest([desktopActorBoundary(request), nativeRuntimeEnvBoundary(request.runtimeEnv), request.codexWorker ?? null]);

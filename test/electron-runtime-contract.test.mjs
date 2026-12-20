@@ -34,16 +34,16 @@ test('the Zoho startup import of Undici is a locked direct production dependency
   assert.equal(lock.packages.undici[0], `undici@${version}`);
 });
 test('SDK/CLI upgrade is explicitly pinned with matching peer and embedded Node requirements', () => {
-  assert.equal(pkg.dependencies['@letta-ai/letta-agent-sdk'], '0.8.100');
-  assert.equal(pkg.dependencies['@letta-ai/letta-code'], '0.34.105');
+  assert.equal(pkg.dependencies['@letta-ai/letta-agent-sdk'], '0.8.104');
+  assert.equal(pkg.dependencies['@letta-ai/letta-code'], '0.34.110');
   const installed = name => JSON.parse(readFileSync(new URL(`../node_modules/@letta-ai/${name}/package.json`, import.meta.url), 'utf8'));
   const sdk = installed('letta-agent-sdk'), cli = installed('letta-code');
-  assert.equal(sdk.version, '0.8.100');
-  assert.equal(cli.version, '0.34.105');
-  assert.equal(lock.workspaces[''].dependencies['@letta-ai/letta-agent-sdk'], '0.8.100');
-  assert.equal(lock.workspaces[''].dependencies['@letta-ai/letta-code'], '0.34.105');
+  assert.equal(sdk.version, '0.8.104');
+  assert.equal(cli.version, '0.34.110');
+  assert.equal(lock.workspaces[''].dependencies['@letta-ai/letta-agent-sdk'], '0.8.104');
+  assert.equal(lock.workspaces[''].dependencies['@letta-ai/letta-code'], '0.34.110');
   assert.equal(semver.satisfies(cli.version, sdk.peerDependencies['@letta-ai/letta-code']), true);
-  assert.equal(semver.satisfies('0.34.104', sdk.peerDependencies['@letta-ai/letta-code']), false, 'SDK0.8.100 requires the Code0.34.105 protocol floor');
+  assert.equal(semver.satisfies('0.34.109', sdk.peerDependencies['@letta-ai/letta-code']), false, 'SDK 0.8.104 requires the Code 0.34.110 protocol floor');
   assert.equal(semver.satisfies('26.15.0', cli.engines.node), false);
   assert.equal(semver.satisfies('26.15.1', cli.engines.node), true);
   assert.equal(semver.satisfies('24.22.1', cli.engines.node), true);

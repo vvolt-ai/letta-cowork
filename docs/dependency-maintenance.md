@@ -1,5 +1,23 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-20
+
+Exact Letta Code **0.34.110** and Agent SDK **0.8.104** replace 0.34.105 and
+0.8.100. The SDK peer requires Code `>=0.34.110 <0.35.0`. The Bun lock changes
+only the two direct package records and pins. Letta Client 1.12.1, Electron,
+Node engine requirements, and the direct Undici dependency are unchanged.
+Published revisions: Code `e5055585ab275dc00cd48cf2c78f9c5ac3e666c2`,
+SDK `4806ce4ff18c3c90d3f4930311052da66206698b`.
+
+Stock runtime SHA-256: `7e6e05b3567d7dd5dccf6083dc85be92f699c040693c137938c277b36a8e4af3`.
+Prepared MemFS/Codex SHA-256: `9094c0cc82cae8a26913934c9689242fadf5e1bdb962ba4e1e0c64b7ef293013`.
+Both upstream launcher fingerprints and all managed patch sites are unchanged.
+Registry SHA-512 integrity and the stable Code tag matched the published artifacts.
+Electron TypeScript and an isolated renderer build passed; Node tests: **669 passed,
+2 skipped**. UI tests: **220 passed, 1 pre-existing failure** in the schedule-picker
+source assertion. See the [runtime contract](desktop-agent-sdk-runtime.md). Local
+source validation does not rebuild an installer or activate a running app.
+
 ## Packaged desktop startup — Undici
 
 The Zoho desktop module imports `undici` while desktop services load. A
