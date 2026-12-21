@@ -47,6 +47,54 @@ test('native MemFS is the default session policy and verified before user input 
  const session=new DesktopSdkSession({agentId:A,conversationId:C,scope:{key:randomUUID(),assertCurrent(){},config:{baseURL:'https://fixture.invalid/v1',apiKey:'fixture'},client:{conversations:{retrieve:async()=>({id:C,agent_id:A,model:'fixture'})}}},inheritedContext:{runtimeEnv:{},signal:new AbortController().signal},tools:[]},{launch:async request=>{launch=request;return{url:'ws://127.0.0.1:1',authToken:'fixture',memoryDirectory:root,close:async()=>{}};},open:async()=>({resumeSession:(_id,input)=>{options=input;return native;},close:async()=>{}})});
  try{const init=await session.initialize();assert.equal(launch.memoryEnabled,true);assert.equal(options.stateless,false);assert.equal(init.memfsEnabled,true);assert.equal(session.runtimeEnv.MEMORY_DIR,root);assert.equal((await session.memoryAccess.snapshot()).memoryDir,root);assert.equal(posts,0);}finally{await session.abort();await fs.rm(root,{recursive:true,force:true});}
 });
+test('an unanswered native memory preparation times out without blocking the next model send', async () => {
+ const root=await repo(),expected=join(root,'missing-checkout'),scopeKey=randomUUID();
+ const signal=new AbortController();
+ let controls,preparations=0,sent,rejectReply;
+ const reply=new Promise((_,reject)=>{rejectReply=reject;});
+ // AbortSignal.timeout does not keep Node's event loop alive on its own.
+ const keepAlive=setTimeout(()=>{},1000);
+ const emit=frame=>controls.incoming(JSON.stringify({runtime:controls.scope,...frame}));
+ const run='run-after-memory-timeout';
+ const native={
+  ready:async()=>({agentId:A,conversationId:C}),getDeviceStatus:async()=>({memoryDirectory:expected}),
+  sendCommand:async command=>{assert.equal(command.type,'list_memory');preparations++;return reply;},
+  async send(payload,{otid}){
+   assert.equal(signal.signal.aborted,false);
+   sent=payload;
+   controls.outgoing(JSON.stringify({type:'input',runtime:controls.scope,request_id:'fixture-input',payload:{kind:'create_message',messages:[{client_message_id:otid}]}}));
+   emit({type:'update_loop_status',loop_status:{active_run_ids:[run],client_message_ids_by_run_id:{[run]:[otid]}}});
+  },
+  async *stream(){
+   emit({type:'turn_finished',turn_id:'fixture-turn',run_id:run,stop_reason:'end_turn'});
+   yield {type:'result',success:true,stopReason:'end_turn',conversationId:C,runIds:[run]};
+  },close(){},
+ };
+ const session=new DesktopSdkSession({agentId:A,conversationId:C,tools:[],scope:{key:scopeKey,assertCurrent(){},config:{baseURL:'https://fixture.invalid/v1',apiKey:'fixture'},client:{conversations:{retrieve:async()=>({id:C,agent_id:A,model:'fixture'})}}},inheritedContext:{runtimeEnv:{MEMORY_DIR:'/fixture/unverified'},signal:signal.signal}},{
+  nativeMemoryWaitMs:50,
+  launch:async()=>({url:'ws://127.0.0.1:1',authToken:'fixture',memoryDirectory:expected,close:async()=>{}}),
+  open:async(_binding,value)=>{controls=value;return {resumeSession:()=>native,close:async()=>{}};},
+ });
+ try {
+  const init=await session.initialize();
+  assert.equal(init.memfsEnabled,false);
+  assert.equal(session.memoryAccess,undefined);
+  assert.equal(session.runtimeEnv.MEMORY_DIR,undefined);
+  await session.send('Continue after memory setup times out.');
+  assert.match(sent,/checkout verification timed out/);
+  assert.match(sent,/Continue after memory setup times out/);
+  let result;
+  for await (const message of session.stream()) if(message.type==='result')result=message;
+  assert.equal(result?.success,true);
+  assert.equal(preparations,1);
+  await assert.rejects(fs.lstat(expected),/ENOENT/);
+ } finally {
+  clearTimeout(keepAlive);
+  rejectReply(Error('Synthetic late SDK rejection'));
+  await session.abort();
+  await fs.rm(root,{recursive:true,force:true});
+ }
+});
 test('runtime verifies both pinned launcher variants and rejects tampered bytes',async()=>{
  const root=await fs.mkdtemp(join(tmpdir(),'cowork-memfs-launcher-'));const cli=join(root,'letta.js');
  try{await fs.writeFile(join(root,'package.json'),JSON.stringify({version:'0.34.110'}));

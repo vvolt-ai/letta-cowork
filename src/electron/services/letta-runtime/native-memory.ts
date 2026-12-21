@@ -38,27 +38,41 @@ function prepareMissingOnce(root:string, prepare:()=>Promise<void>, signal:Abort
   void flight.finally(()=>{if(memoryPreparations.get(root)===flight)memoryPreparations.delete(root);}).catch(()=>{});
   return flight;
 }
-export async function waitNativeMemoryDirectory(expected:string, enabled:boolean|undefined, status:()=>Promise<{memoryDirectory:string|null}>, signal:AbortSignal, prepareMissing?:()=>Promise<void>):Promise<string> {
+// Leave time for the rest of the runner's 90-second initialization budget.
+export const NATIVE_MEMORY_WAIT_MS = 10_000;
+export class NativeMemoryWaitTimeout extends Error {
+  constructor() { super('SDK_MEMFS_CHECKOUT_TIMEOUT'); }
+}
+
+export async function waitNativeMemoryDirectory(expected:string, enabled:boolean|undefined, status:()=>Promise<{memoryDirectory:string|null}>, signal:AbortSignal, prepareMissing?:()=>Promise<void>, timeoutMs=NATIVE_MEMORY_WAIT_MS):Promise<string> {
   if(enabled!==true)throw Error('SDK_MEMFS_NOT_LOADED');
-  const deadline=AbortSignal.any([signal,AbortSignal.timeout(30000)]);
+  const timeout=AbortSignal.timeout(timeoutMs);
+  const deadline=AbortSignal.any([signal,timeout]);
   let preparationChecked=false;
-  for(;;){
-    deadline.throwIfAborted();
-    const reported=await abortableSetupRead(status(),deadline);
-    if(reported.memoryDirectory&&resolve(reported.memoryDirectory)!==resolve(expected))throw Error('SDK_MEMFS_SCOPE_MISMATCH');
-    if(reported.memoryDirectory&&prepareMissing&&!preparationChecked){
-      preparationChecked=true;
-      // Code0.34.89 no longer warms MemFS at SDK readiness. Never use the
-      // explicit preparation command to repair/resync an existing directory.
+  try {
+    for(;;){
       deadline.throwIfAborted();
-      if(await abortableSetupRead(prepareMissingOnce(resolve(expected),prepareMissing,deadline),deadline))continue;
+      const reported=await abortableSetupRead(status(),deadline);
+      if(reported.memoryDirectory&&resolve(reported.memoryDirectory)!==resolve(expected))throw Error('SDK_MEMFS_SCOPE_MISMATCH');
+      if(reported.memoryDirectory&&prepareMissing&&!preparationChecked){
+        preparationChecked=true;
+        // Code0.34.89 no longer warms MemFS at SDK readiness. Never use the
+        // explicit preparation command to repair/resync an existing directory.
+        deadline.throwIfAborted();
+        if(await abortableSetupRead(prepareMissingOnce(resolve(expected),prepareMissing,deadline),deadline))continue;
+      }
+      if(reported.memoryDirectory){try{return await abortableSetupRead(verifyNativeMemoryDirectory(expected,reported.memoryDirectory,enabled),deadline);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}}
+      await new Promise<void>((resolveWait,reject)=>{
+        const abort=()=>{clearTimeout(timer);deadline.removeEventListener('abort',abort);reject(deadline.reason);};
+        const timer=setTimeout(()=>{deadline.removeEventListener('abort',abort);resolveWait();},100);
+        deadline.addEventListener('abort',abort,{once:true});if(deadline.aborted)abort();
+      });
     }
-    if(reported.memoryDirectory){try{return await verifyNativeMemoryDirectory(expected,reported.memoryDirectory,enabled);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}}
-    await new Promise<void>((resolveWait,reject)=>{
-      const abort=()=>{clearTimeout(timer);deadline.removeEventListener('abort',abort);reject(Error('SDK_MEMFS_CHECKOUT_UNAVAILABLE'));};
-      const timer=setTimeout(()=>{deadline.removeEventListener('abort',abort);resolveWait();},100);
-      deadline.addEventListener('abort',abort,{once:true});if(deadline.aborted)abort();
-    });
+  } catch (error) {
+    signal.throwIfAborted();
+    if (timeout.aborted && (error === timeout.reason || (error instanceof Error && error.message === 'SDK_SETUP_READ_ABORTED')))
+      throw new NativeMemoryWaitTimeout();
+    throw error;
   }
 }
 const SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;

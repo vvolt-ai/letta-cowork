@@ -1,5 +1,5 @@
 import {DesktopToolCatalog,DESKTOP_DISCOVER,DESKTOP_INVOKE,type DesktopOperation} from './tool-catalog.js';
-import { nativeMemoryAccess, nativeMemoryNotice, waitNativeMemoryDirectory } from '../../../services/letta-runtime/native-memory.js';
+import { NATIVE_MEMORY_WAIT_MS, NativeMemoryWaitTimeout, nativeMemoryAccess, nativeMemoryNotice, waitNativeMemoryDirectory } from '../../../services/letta-runtime/native-memory.js';
 import { UNAVAILABLE_MEMORY_NOTICE } from '../../../services/memfs/memory-notice.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
@@ -89,6 +89,7 @@ export interface DesktopSdkDependencies {
   loadRuntimeEnv?:(agentId:string,signal:AbortSignal)=>Promise<Record<string,string>>;
   runtimeEnvTimeoutMs?:number;
   conversationReadTimeoutMs?:number;
+  nativeMemoryWaitMs?:number;
   /** Stop/drain receipt timeout only, never a model-turn deadline. */
   stopTimeoutMs?:number;
   runtimeActor?:()=>string;
@@ -621,42 +622,55 @@ export class DesktopSdkSession {
     this.checkOpen();
     if (ready.agentId !== this._agentId || ready.conversationId !== this._conversationId)
       throw Error('SDK_RUNTIME_IDENTITY_MISMATCH');
+    let nativeMemoryVerified = false;
     if (this.options.memoryDisabled !== true) {
       if (!this.binding.memoryDirectory) throw Error('SDK_MEMFS_NOT_LOADED');
       // SDK types declare bootstrap.memfsEnabled but its runtime omits
       // that field. Fresh native device status reports the active directory;
       // verify that scope/path plus the real checkout instead of trusting types.
       let lastDeviceMemoryObservation: string | undefined;
-      const directory = await waitNativeMemoryDirectory(this.binding.memoryDirectory, true, async () => {
+      const timeoutMs = this.dependencies.nativeMemoryWaitMs ?? NATIVE_MEMORY_WAIT_MS;
+      try {
+        const directory = await waitNativeMemoryDirectory(this.binding.memoryDirectory, true, async () => {
+          this.checkOpen();
+          const status = await this.native!.getDeviceStatus();
+          this.checkOpen();
+          const observation = {
+            source: 'sdk.getDeviceStatus', traceId: this.timing.traceId,
+            requestedStateless: false, memoryDisabled: false, sdkStatusQueried: true,
+            memoryDirectory: typeof status.memoryDirectory === 'string' ? this.safe(status.memoryDirectory).slice(0, 2048) : null,
+            directoryMatchesExpected: status.memoryDirectory === this.binding!.memoryDirectory,
+          };
+          const signature = JSON.stringify(observation);
+          if (signature !== lastDeviceMemoryObservation) {
+            lastDeviceMemoryObservation = signature;
+            try { console.info('[native-memfs-status] ' + signature); } catch { /* Diagnostics only. */ }
+          }
+          return status;
+        }, this.ctrl.signal, async () => {
+          this.checkOpen();
+          // Let the shorter Cowork deadline classify a missing reply first;
+          // the SDK still needs its own bounded request cleanup.
+          const response = await this.native!.sendCommand({type:'list_memory',request_id:randomUUID(),agent_id:this._agentId!}, {responseType:'list_memory_response',timeoutMs:timeoutMs + 1000});
+          this.checkOpen();
+          if(response.success!==true||response.memfs_enabled!==true||response.memfs_initialized!==true)throw Error('SDK_MEMFS_PREPARATION_FAILED');
+        }, timeoutMs);
+        const access = nativeMemoryAccess(this._agentId!, directory, () => this.checkOpen());
+        this.nativeMemoryNotice = nativeMemoryNotice(await access.snapshot());
         this.checkOpen();
-        const status = await this.native!.getDeviceStatus();
-        this.checkOpen();
-        // Whitelist diagnostics; never log the full device status, credentials,
-        // prompts or environment. Repeated null-directory polls log only once.
-        const observation = {
-          source: 'sdk.getDeviceStatus',
-          traceId: this.timing.traceId,
-          requestedStateless: this.options.memoryDisabled === true,
-          memoryDisabled: this.options.memoryDisabled === true,
-          sdkStatusQueried: true,
-          memoryDirectory: typeof status.memoryDirectory === 'string' ? this.safe(status.memoryDirectory).slice(0,2048) : null,
-          directoryMatchesExpected: status.memoryDirectory === this.binding!.memoryDirectory,
-        };
-        const signature = JSON.stringify(observation);
-        if (signature !== lastDeviceMemoryObservation) {
-          lastDeviceMemoryObservation = signature;
-          try { console.info('[native-memfs-status] ' + signature); } catch { /* Diagnostics must not fail initialization. */ }
-        }
-        return status;
-      }, this.ctrl.signal, async () => {
-        this.checkOpen();
-        const response = await this.native!.sendCommand({type:'list_memory',request_id:randomUUID(),agent_id:this._agentId!}, {responseType:'list_memory_response',timeoutMs:30000});
-        this.checkOpen();
-        if(response.success!==true||response.memfs_enabled!==true||response.memfs_initialized!==true)throw Error('SDK_MEMFS_PREPARATION_FAILED');
-      });
-      this.memoryAccess = nativeMemoryAccess(this._agentId!, directory, () => this.checkOpen());
-      this.nativeMemoryNotice = nativeMemoryNotice(await this.memoryAccess.snapshot());
-      this.runtimeEnv = Object.freeze({ ...this.runtimeEnv, MEMORY_DIR: directory });
+        this.memoryAccess = access;
+        this.runtimeEnv = Object.freeze({ ...this.runtimeEnv, MEMORY_DIR: directory });
+        nativeMemoryVerified = true;
+      } catch (error) {
+        this.checkOpen(); // Cancellation or account change must never fall back.
+        if (!(error instanceof NativeMemoryWaitTimeout)) throw error;
+        this.memoryAccess = undefined;
+        this.nativeMemoryNotice = '<agent_memory>Local native memory is unavailable for this turn: checkout verification timed out. Do not use another checkout or attempt an automatic sync. Server memory is separate.</agent_memory>';
+        const runtimeEnv = { ...this.runtimeEnv };
+        delete runtimeEnv.MEMORY_DIR;
+        this.runtimeEnv = Object.freeze(runtimeEnv);
+        try { console.info('[native-memfs-status] ' + JSON.stringify({source:'cowork.memory-startup',traceId:this.timing.traceId,outcome:'checkout_timeout',chatContinues:true})); } catch { /* Diagnostics only. */ }
+      }
       this.checkOpen();
     } else {
       try { console.info('[native-memfs-status] ' + JSON.stringify({source:'cowork.session-options',traceId:this.timing.traceId,requestedStateless:true,memoryDisabled:true,sdkStatusQueried:false})); } catch { /* Diagnostics only. */ }
@@ -667,7 +681,7 @@ export class DesktopSdkSession {
       conversationId: this._conversationId!,
       sessionId: this._conversationId!,
       model: this.model,
-      memfsEnabled: this.options.memoryDisabled !== true,
+      memfsEnabled: nativeMemoryVerified,
     };
   }
   private enabledDefinitions(){return getClientToolsForWire({nativeAuto:this.nativeAuto}).filter(tool=>!this.nativeNames.has(tool.name)&&(!this.options.tools||this.options.tools.includes(tool.name)));}
@@ -965,6 +979,9 @@ export class DesktopSdkSession {
     const snapshot = this.controls!.snapshot();
     await this.timing.measure('completion_tools_wait',()=>bounded(Promise.allSettled([...this.work]), timeout, 'SDK_TOOL_WORK_UNVERIFIED'));
     for (const child of this.children) if (!child.isVerified) throw Error('SDK_CHILD_WORK_UNVERIFIED');
+    // Native Agent runs on the App Server, not in runChild(). Keep its parent
+    // connection and relay lease alive until the native child settles.
+    await this.controls!.waitForNativeChildren(this.stopRequested ? AbortSignal.timeout(timeout) : this.ctrl.signal);
     this.scope!.assertCurrent();
     this.controls!.assertSnapshot(snapshot);
     this.proof = snapshot;

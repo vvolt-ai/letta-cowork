@@ -3,6 +3,28 @@ import WebSocket from 'ws';
 import type { LettaCodeSocketConstructor } from '@letta-ai/letta-agent-sdk';
 
 type Frame = Record<string, any>; // Validated, narrowly consumed native wire boundary.
+interface NativeChild {
+  id: string;
+  conversationId: string;
+  status: 'pending' | 'running' | 'completed' | 'error';
+  submitted: boolean;
+}
+
+function forkInput(value: unknown): 'fresh' | 'unsupported' | 'missing' {
+  if (value === undefined || value === null || value === '') return 'missing';
+  try {
+    const args: unknown = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!args || typeof args !== 'object' || Array.isArray(args)) return 'unsupported';
+    return !('agent_id' in args) && !('conversation_id' in args) && !('computer' in args) &&
+      !('subagent_type' in args) && (!('harness' in args) || args.harness === 'letta') &&
+      (!('fork_context' in args) || args.fork_context === true) ? 'fresh' : 'unsupported';
+  } catch { return 'unsupported'; }
+}
+
+type NativeForkDecision = ReturnType<typeof forkInput>;
+type NativeCall = { runId: string; startedAt: number; launchFailed?: boolean; child?: NativeChild };
+const CHILD_STARTUP_TIMEOUT_MS = 90_000;
+
 export class DesktopNativeControls {
   readonly messageId = randomUUID();
   readonly ownedRuns = new Set<string>();
@@ -29,6 +51,9 @@ export class DesktopNativeControls {
   private readonly queuedItems = new Set<string>();
   private removingItem?: string;
   private readonly listeners = new Set<() => void>();
+  private readonly nativeAgentCalls = new Map<string, NativeCall>();
+  private readonly nativeAgentApprovals = new Map<string, { runId: string; decision: NativeForkDecision }>();
+  private readonly childDiagnostics = new Set<string>();
   constructor(
     readonly agentId: string,
     readonly conversationId: string,
@@ -161,12 +186,151 @@ export class DesktopNativeControls {
       this.terminals.add(m.run_id);
       this.reasons.set(m.run_id, m.stop_reason);
     }
+    if (this.submitted && !this.rejected && !this.mixed && !this.fault) this.observeNativeChildren(m);
     try {
       if (m.type === 'turn_finished' && this.submitted && this.terminals.has(m.run_id) && m.stop_reason !== 'requires_approval') this.observe?.('native_terminal_received');
       if (m.type === 'update_loop_status' && this.submitted && m.loop_status?.status === 'WAITING_ON_INPUT') this.observe?.('native_idle_received');
     } catch { /* diagnostics cannot affect protocol ownership */ }
     for (const listener of this.listeners) listener();
     return text;
+  }
+  private observeNativeChildren(m: Frame) {
+    if (m.type === 'stream_delta') {
+      const d = m.delta;
+      if (!d) return;
+      if (d.message_type === 'approval_request_message' && d.tool_call?.name === 'Agent' &&
+          typeof d.tool_call.tool_call_id === 'string' && typeof d.run_id === 'string' &&
+          this.nativeAgentApprovals.size < 64 && !this.nativeAgentApprovals.has(d.tool_call.tool_call_id)) {
+        this.nativeAgentApprovals.set(d.tool_call.tool_call_id, { runId: d.run_id, decision: forkInput(d.tool_call.arguments) });
+      }
+      if (typeof d.tool_call_id !== 'string') return;
+      if (d.message_type === 'client_tool_start' && d.tool_name === 'Agent') {
+        const approval = this.nativeAgentApprovals.get(d.tool_call_id);
+        const runId = d.run_id ?? approval?.runId;
+        const startedAt = typeof d.date === 'string' ? Date.parse(d.date) :
+          typeof m.emitted_at === 'string' ? Date.parse(m.emitted_at) : NaN;
+        const input = forkInput(d.tool_args);
+        const decision = input === 'missing' && approval?.runId === runId ? approval?.decision : input;
+        if (typeof runId !== 'string' || !this.ownedRuns.has(runId)) return this.nativeChildDiagnostic('start_run_not_owned');
+        if (decision !== 'fresh') return this.nativeChildDiagnostic(decision === 'unsupported' ? 'unsupported_launch' : 'missing_launch_args');
+        if (!Number.isFinite(startedAt)) return this.nativeChildDiagnostic('missing_start_time');
+        if (this.hasTerminalProof() || this.nativeAgentCalls.size >= 64 || this.nativeAgentCalls.has(d.tool_call_id)) return;
+        this.nativeAgentCalls.set(d.tool_call_id, { runId, startedAt });
+        this.nativeChildDiagnostic('owned_start');
+      }
+      else if (d.message_type === 'client_tool_end') {
+        const call = this.nativeAgentCalls.get(d.tool_call_id);
+        // A successful tool result may be the SDK's background receipt,
+        // emitted before the fork has an ID. It does not close admission.
+        if (call && !call.child && d.status === 'error' && (call.runId === d.run_id || d.run_id === undefined))
+          call.launchFailed = true;
+      }
+      return;
+    }
+    if (m.type !== 'update_subagent_state' || !Array.isArray(m.subagents)) return;
+    for (const entry of m.subagents) {
+      if (!entry || entry.launch_tool !== 'dispatch' && !this.nativeAgentCalls.has(entry.tool_call_id)) continue;
+      const call = this.nativeAgentCalls.get(entry.tool_call_id);
+      if (!call) { this.nativeChildDiagnostic('snapshot_without_owned_start'); continue; }
+      if (entry.parent_agent_id !== this.agentId || entry.parent_conversation_id !== this.conversationId) {
+        this.nativeChildDiagnostic('snapshot_parent_mismatch'); continue;
+      }
+      if (!Number.isFinite(entry.start_time) || entry.start_time < call.startedAt) {
+        this.nativeChildDiagnostic('snapshot_stale'); continue;
+      }
+      if (entry.conversation_id == null) {
+        if (!call.child && entry.status === 'error') call.launchFailed = true;
+        continue;
+      }
+      if (entry.agent_id !== this.agentId || typeof entry.subagent_id !== 'string' ||
+          typeof entry.conversation_id !== 'string' ||
+          !/^conv-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(entry.conversation_id) ||
+          entry.conversation_id === this.conversationId || !['pending', 'running', 'completed', 'error'].includes(entry.status)) {
+        this.nativeChildDiagnostic('snapshot_child_mismatch'); continue;
+      }
+      if (call.child) {
+        const child = call.child;
+        if (child.id === entry.subagent_id && child.conversationId === entry.conversation_id &&
+            child.status !== 'completed' && child.status !== 'error') child.status = entry.status;
+      } else if (!call.launchFailed && Date.now() - call.startedAt <= CHILD_STARTUP_TIMEOUT_MS &&
+          ![...this.nativeAgentCalls.values()].some(other => other.child?.conversationId === entry.conversation_id)) {
+        call.child = { id: entry.subagent_id, conversationId: entry.conversation_id, status: entry.status, submitted: false };
+        this.nativeChildDiagnostic('verified_child');
+      }
+    }
+  }
+  private nativeChildDiagnostic(reason: string) {
+    if (this.childDiagnostics.has(reason)) return;
+    this.childDiagnostics.add(reason);
+    // Fixed labels only. No raw frames, IDs, prompts, arguments or exceptions.
+    console.info('[sdk-native-child] ' + JSON.stringify({ reason }));
+  }
+  hasNativeChildInputScope(conversationId: string): boolean {
+    return [...this.nativeAgentCalls.values()].some(({ child }) =>
+      child?.conversationId === conversationId && (child.status === 'pending' || child.status === 'running'));
+  }
+  hasNativeChild(conversationId: string): boolean {
+    return [...this.nativeAgentCalls.values()].some(({ child }) => child?.conversationId === conversationId);
+  }
+  get hasPendingNativeChild(): boolean {
+    return [...this.nativeAgentCalls.values()].some(call =>
+      !call.launchFailed && !call.child && Date.now() - call.startedAt < CHILD_STARTUP_TIMEOUT_MS);
+  }
+  waitForNativeChildChange(conversationId: string, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      const check = () => {
+        if (!signal.aborted && !this.hasNativeChild(conversationId) && this.hasPendingNativeChild) return;
+        this.listeners.delete(check);
+        signal.removeEventListener('abort', check);
+        resolve();
+      };
+      this.listeners.add(check);
+      signal.addEventListener('abort', check, { once: true });
+      check();
+    });
+  }
+  markNativeChildInput(conversationId: string): void {
+    for (const { child } of this.nativeAgentCalls.values()) {
+      if (child?.conversationId === conversationId) child.submitted = true;
+    }
+  }
+  async waitForNativeChildren(signal: AbortSignal): Promise<void> {
+    if (!this.nativeAgentCalls.size) return;
+    await new Promise<void>((resolve, reject) => {
+      let startupTimer: ReturnType<typeof setTimeout> | undefined;
+      const cleanup = () => {
+        clearTimeout(startupTimer);
+        this.listeners.delete(check);
+        signal.removeEventListener('abort', check);
+      };
+      const check = () => {
+        try {
+          this.assertExclusive();
+          const calls = [...this.nativeAgentCalls.values()];
+          if (calls.some(({ child }) => child?.status === 'error' && child.submitted))
+            throw Error('SDK_NATIVE_CHILD_WORK_UNVERIFIED');
+          if (calls.every(({ child, launchFailed }) => child
+            ? child.status === 'completed' || child.status === 'error'
+            : launchFailed)) {
+            cleanup();
+            resolve();
+            return;
+          }
+          signal.throwIfAborted();
+          clearTimeout(startupTimer);
+          const pending = Math.min(...calls.filter(call => !call.child && !call.launchFailed)
+            .map(call => call.startedAt + CHILD_STARTUP_TIMEOUT_MS));
+          if (pending <= Date.now()) throw Error('SDK_NATIVE_CHILD_START_UNVERIFIED');
+          if (Number.isFinite(pending)) startupTimer = setTimeout(check, pending - Date.now());
+        } catch (error) {
+          cleanup();
+          reject(error);
+        }
+      };
+      this.listeners.add(check);
+      signal.addEventListener('abort', check, { once: true });
+      check();
+    });
   }
   assertExclusive() {
     if (this.fault) throw Error(this.fault);

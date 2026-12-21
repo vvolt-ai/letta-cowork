@@ -59,6 +59,53 @@ test('relay rejects stopped/unknown model inputs and mixed or foreign cancellati
  const f=hostFixture(),pool=new DesktopAppServerPool(f.launch),a=request(1),b=request(2),la=await pool.acquire(a),lb=await pool.acquire(b);const ra=submitted(a),rb=submitted(b),relay=f.calls[0].authorizeRelayRequest,bytes=x=>Buffer.from(JSON.stringify(x));
  relay('POST','/v1/conversations/'+b.conversationId+'/messages',bytes({}));a.ctrl.abort();assert.throws(()=>relay('POST','/v1/conversations/'+a.conversationId+'/messages',bytes({})));relay('POST','/v1/conversations/'+b.conversationId+'/messages',bytes({}));assert.throws(()=>relay('POST','/v1/agents/'+A+'/messages',bytes({})),/UNVERIFIED/);assert.throws(()=>relay('POST','/v1/agents/'+A+'/messages/cancel',bytes({run_ids:[ra,rb]})),/DENIED/);assert.throws(()=>relay('POST','/v1/runs/run-foreign/cancel',bytes({})),/DENIED/);relay('POST','/v1/agents/'+A+'/messages/cancel',bytes({run_ids:[ra]}));await la.release(true);assert.throws(()=>relay('POST','/v1/agents/'+A+'/messages/cancel',bytes({run_ids:[ra]})),/DENIED/);relay('POST','/v1/runs/'+rb+'/cancel',bytes({}));await lb.release(true);await pool.shutdown();
 });
+test('native child admission requires a fresh scoped Agent call and does not authorize cancellation', async () => {
+ const f=hostFixture(),pool=new DesktopAppServerPool(f.launch),parent=request(1),child=request(2);
+ const lease=await pool.acquire(parent),run=submitted(parent),relay=f.calls[0].authorizeRelayRequest;
+ const startedAt=Date.now(),toolCall='owned-agent-call';
+ const emit=(frame,runtime=parent.controls.scope)=>parent.controls.incoming(JSON.stringify({runtime,emitted_at:new Date(startedAt).toISOString(),...frame}));
+ const start=(runId,toolArgs={title:'Fixture child'},id=toolCall)=>emit({type:'stream_delta',delta:{
+  message_type:'client_tool_start',run_id:runId,tool_call_id:id,tool_name:'Agent',tool_args:JSON.stringify(toolArgs),
+ }});
+ const report=(extra={},runtime=parent.controls.scope)=>emit({type:'update_subagent_state',subagents:[{
+  subagent_id:'subagent-fixture',start_time:startedAt,tool_call_id:toolCall,agent_id:A,
+  parent_agent_id:A,parent_conversation_id:parent.conversationId,conversation_id:child.conversationId,status:'running',...extra,
+ }]},runtime);
+ const model=body=>relay('POST',`/v1/conversations/${child.conversationId}/messages`,Buffer.from(JSON.stringify(body??{})));
+ try{
+  report();
+  assert.throws(()=>model({is_subagent:true}),/SDK_POOL_MODEL_SCOPE_UNVERIFIED/);
+  start('run-not-owned');report();
+  assert.throws(model,/SDK_POOL_MODEL_SCOPE_UNVERIFIED/);
+  start(run,{title:'Resume an existing worker',conversation_id:child.conversationId});report();
+  assert.throws(model,/SDK_POOL_MODEL_SCOPE_UNVERIFIED/);
+  start(run);
+  report({start_time:startedAt-1});report({},child.controls.scope);report({parent_conversation_id:child.conversationId});
+  assert.throws(model,/SDK_POOL_NATIVE_CHILD_NOT_REGISTERED/);
+  emit({type:'stream_delta',delta:{message_type:'client_tool_end',tool_call_id:toolCall,run_id:run,status:'success'}});
+  const pending=f.calls[0].awaitRelayScope('POST',`/v1/conversations/${child.conversationId}/messages`,parent.signal);
+  let scopeWaitFinished=false;void pending.then(()=>{scopeWaitFinished=true;});
+  await tick();
+  assert.equal(scopeWaitFinished,false);
+  report();
+  await pending;
+  assert.throws(()=>model({agent_id:'agent-other'}),/SDK_POOL_NATIVE_CHILD_SCOPE_MISMATCH/);
+  model();
+  await assert.rejects(pool.acquire(child),/SDK_RUNTIME_ALREADY_OWNED/);
+  assert.throws(()=>relay('POST',`/v1/conversations/${child.conversationId}/cancel`,Buffer.from('{}')),/SDK_UNOWNED_CANCELLATION_DENIED/);
+  emit({type:'turn_finished',run_id:run,turn_id:'turn-parent',stop_reason:'end_turn'});
+  assert.throws(()=>relay('POST',`/v1/conversations/${parent.conversationId}/messages`,Buffer.from('{}')),/SDK_POOL_MODEL_AFTER_TERMINAL_DENIED/);
+  model();
+  parent.ctrl.abort();
+  assert.throws(model,/abort/i);
+  report({status:'completed'});
+  await parent.controls.waitForNativeChildren(AbortSignal.timeout(1000));
+  assert.throws(model,/SDK_POOL_NATIVE_CHILD_NOT_ACTIVE/);
+ }finally{
+  await lease.release(true);
+  await pool.shutdown();
+ }
+});
 test('dead process can be replaced for B while A retains its unknown-backend fence',async()=>{
  const f=hostFixture(),pool=new DesktopAppServerPool(f.launch),a=request(1),la=await pool.acquire(a);submitted(a);f.hosts[0].alive=false;const lb=await pool.acquire(request(2));assert.equal(f.calls.length,2);assert.equal(f.hosts[0].closed,1);await la.release(false);await assert.rejects(pool.acquire(request(1)),/ALREADY_OWNED/);await lb.release(true);await pool.shutdown();
 });
@@ -79,6 +126,24 @@ test('direct model routing still fences changed Cowork tool actors while same-ac
 });
 test('a terminal lease cannot admit another model POST before its client closes',async()=>{
  const f=hostFixture(),pool=new DesktopAppServerPool(f.launch),r=request(),lease=await pool.acquire(r),run=submitted(r);r.controls.incoming(JSON.stringify({type:'turn_finished',runtime:r.controls.scope,run_id:run,turn_id:'fixture-turn',stop_reason:'end_turn'}));assert.throws(()=>f.calls[0].authorizeRelayRequest('POST','/v1/conversations/'+r.conversationId+'/messages',Buffer.from('{}')),/AFTER_TERMINAL/);await lease.release(true);const next=await pool.acquire(request());assert.equal(next.poolReused,true);await next.release(true);await pool.shutdown();
+});
+test('released model scope stays denied without affecting a new owned turn', async () => {
+ const f=hostFixture(),pool=new DesktopAppServerPool(f.launch),r=request(),lease=await pool.acquire(r);
+ submitted(r);
+ const relay=f.calls[0].authorizeRelayRequest;
+ const model=id=>relay('POST',`/v1/conversations/${id}/messages`,Buffer.from('{}'));
+ await lease.release(true);
+ assert.throws(()=>model(r.conversationId),/SDK_POOL_MODEL_LEASE_RELEASED/);
+ assert.throws(()=>model(cid(2)),/SDK_POOL_MODEL_SCOPE_UNVERIFIED/);
+ const next=request(),nextLease=await pool.acquire(next);
+ try {
+  assert.throws(()=>model(next.conversationId),/SDK_POOL_INPUT_NOT_REGISTERED/);
+  submitted(next);
+  assert.doesNotThrow(()=>model(next.conversationId));
+ }finally{
+  await nextLease.release(true);
+  await pool.shutdown();
+ }
 });
 test('stale double release cannot unlock a replacement controller',async()=>{
  const f=hostFixture(),pool=new DesktopAppServerPool(f.launch),first=await pool.acquire(request());await first.release(true);const second=await pool.acquire(request());await first.release(true);await assert.rejects(pool.acquire(request()),/ALREADY_OWNED/);await second.release(true);await pool.shutdown();

@@ -22,12 +22,15 @@ interface Host {
   request: DesktopPoolRequest;
   assertCurrent(): void;
   owners: Map<string, RuntimeOwner>;
+  releasedScopes: Map<string, number>;
   fences: Set<string>;
   retired: boolean;
   progress: WorkerProgressRouter;
   draining: boolean;
 }
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const RELEASED_SCOPE_TTL_MS = 90_000;
+const MAX_RELEASED_SCOPES = 64;
 function providerBase(value: string) {
   const url = new URL(value);
   if (url.username || url.password || url.search || url.hash || !['http:', 'https:'].includes(url.protocol)) throw Error('SDK_POOL_PROVIDER_INVALID');
@@ -63,6 +66,8 @@ async function waitForCaller<T>(work: Promise<T>, signal: AbortSignal): Promise<
  * Readback remains available after a lease's input is stopped, for stop proof. */
 export function authorizeDesktopPoolRelay(
   owners: Iterable<RuntimeOwner>, method: string, path: string, bytes: Buffer,
+  reserveChild?: (owner: RuntimeOwner, conversationId: string) => boolean,
+  wasReleased?: (conversationId: string, agentId?: string) => boolean,
 ): void {
   const active = [...owners].filter(owner => !owner.released);
   const body = () => bytes.length ? JSON.parse(bytes.toString('utf8')) as Record<string, any> : {};
@@ -89,6 +94,31 @@ export function authorizeDesktopPoolRelay(
     const agent = /\/agents\/([^/]+)\/(?:messages(?:\/(?:stream|async))?|generate)$/.exec(path)?.[1];
     const cid = conversation ?? data.conversation_id;
     const matches = active.filter(({request}) => request.conversationId === cid && (!agent || request.agentId === agent));
+    // Native forked children are announced on the authenticated App Server
+    // connection, not by this request. Only that exact conversation may send
+    // input; the parent finishing normally does not end the child's lease.
+    if (reserveChild && typeof cid === 'string') {
+      const parents = active.filter(({request}) => request.controls.hasNativeChild(cid));
+      if (parents.length) {
+        if (parents.length !== 1 || matches.length) throw Error('SDK_POOL_NATIVE_CHILD_OWNERSHIP_CONFLICT');
+        if (!conversation || !/\/messages$/.test(path)) throw Error('SDK_POOL_NATIVE_CHILD_SCOPE_MISMATCH');
+        const owner = parents[0], request = owner.request;
+        if ((data.agent_id !== undefined && data.agent_id !== request.agentId) ||
+            (data.conversation_id !== undefined && data.conversation_id !== conversation))
+          throw Error('SDK_POOL_NATIVE_CHILD_SCOPE_MISMATCH');
+        if (!request.controls.hasNativeChildInputScope(conversation)) throw Error('SDK_POOL_NATIVE_CHILD_NOT_ACTIVE');
+        request.assertCurrent();
+        request.signal.throwIfAborted();
+        request.controls.assertExclusive();
+        if (!reserveChild(owner, conversation)) throw Error('SDK_POOL_NATIVE_CHILD_OWNERSHIP_CONFLICT');
+        request.controls.markNativeChildInput(conversation);
+        return;
+      }
+    }
+    if ((conversation || agent) && typeof cid === 'string' && !matches.length && wasReleased?.(cid, agent))
+      throw Error('SDK_POOL_MODEL_LEASE_RELEASED');
+    if (reserveChild && conversation && !matches.length && active.some(({request}) => request.controls.hasPendingNativeChild))
+      throw Error('SDK_POOL_NATIVE_CHILD_NOT_REGISTERED');
     if ((!conversation && !agent) || matches.length !== 1) throw Error('SDK_POOL_MODEL_SCOPE_UNVERIFIED');
     const request = matches[0].request;
     request.assertCurrent();
@@ -173,13 +203,41 @@ export class DesktopAppServerPool {
           const controller = new AbortController();
           this.startupControllers.set(boundary, controller);
           const owners = new Map<string, RuntimeOwner>();
+          const releasedScopes = new Map<string, number>();
           const progress = new WorkerProgressRouter();
           startup = Promise.resolve().then(() => this.launch({...request, signal: controller.signal,
             onWorkerPacket: packet => progress.receive(packet),
             onWorkerProgressClosed: () => progress.close(),
-            authorizeRelayRequest: (method, path, bytes) => authorizeDesktopPoolRelay(owners.values(), method, path, bytes),
+            awaitRelayScope: async (method, path, signal) => {
+              const cid = method === 'POST' && /\/conversations\/([^/]+)\/messages$/.exec(path)?.[1];
+              if (!cid) return;
+              // HTTP model input can arrive before the scoped WebSocket
+              // snapshot. Wait briefly for evidence, never for permission.
+              const deadline = AbortSignal.any([signal, AbortSignal.timeout(1500)]);
+              while (!deadline.aborted) {
+                const active = [...owners.values()].filter(owner => !owner.released);
+                if (active.some(({request}) => request.conversationId === cid || request.controls.hasNativeChild(cid))) return;
+                if ((releasedScopes.get(cid) ?? 0) > Date.now()) return;
+                const pending = active.filter(({request}) => !request.signal.aborted && request.controls.hasPendingNativeChild);
+                if (!pending.length) return;
+                const round = new AbortController();
+                try {
+                  await Promise.race(pending.map(({request}) => request.controls.waitForNativeChildChange(
+                    cid, AbortSignal.any([deadline, round.signal, request.signal]),
+                  )));
+                } finally { round.abort(); }
+              }
+            },
+            authorizeRelayRequest: (method, path, bytes) => authorizeDesktopPoolRelay(owners.values(), method, path, bytes, (parent, conversationId) => {
+              const key = runtimeKey({ ...parent.request, conversationId });
+              const existing = this.runtimeOwners.get(key);
+              if (existing) return existing === parent;
+              this.runtimeOwners.set(key, parent);
+              return true;
+            }, (conversationId, agentId) => (!agentId || agentId === request.agentId) &&
+              (releasedScopes.get(conversationId) ?? 0) > Date.now()),
           })).then(async binding => {
-            const started: Host = {key, boundary, binding, request, owners, progress, fences: new Set(), retired: false, draining: false, assertCurrent: request.assertCurrent};
+            const started: Host = {key, boundary, binding, request, owners, releasedScopes, progress, fences: new Set(), retired: false, draining: false, assertCurrent: request.assertCurrent};
             this.hosts.set(key, started);
             if (this.closed) { await this.retire(started); throw Error('SDK_POOL_CLOSED'); }
             return started;
@@ -201,7 +259,15 @@ export class DesktopAppServerPool {
         if (released) return;
         revoke();
         if (clientClosed && (verified || !request.controls.hasSubmitted)) {
-          if (this.runtimeOwners.get(runtime) === owner) this.runtimeOwners.delete(runtime);
+          if (verified && request.controls.hasSubmitted) {
+            // Diagnostic only: remembers a finished scope, never grants it.
+            shared.releasedScopes.delete(request.conversationId);
+            shared.releasedScopes.set(request.conversationId, Date.now() + RELEASED_SCOPE_TTL_MS);
+            if (shared.releasedScopes.size > MAX_RELEASED_SCOPES)
+              shared.releasedScopes.delete(shared.releasedScopes.keys().next().value!);
+          }
+          for (const [ownedRuntime, current] of this.runtimeOwners)
+            if (current === owner) this.runtimeOwners.delete(ownedRuntime);
         } else shared.fences.add(runtime);
         retireWhenIdle();
       };

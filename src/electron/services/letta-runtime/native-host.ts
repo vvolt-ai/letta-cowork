@@ -32,6 +32,7 @@ export interface DesktopNativeOptions {
   provider: NativeProviderConfig;
   assertCurrent(): void;
   authorizeCancellation?: (agentId: string, runIds: readonly string[]) => boolean;
+  awaitRelayScope?: (method: string, path: string, signal: AbortSignal) => Promise<void>;
   authorizeRelayRequest?: (method: string, path: string, bytes: Buffer) => void;
   signal: AbortSignal;
   executablePath?: string;
@@ -56,6 +57,56 @@ export interface DesktopNativeBinding {
   detach?(): void;
   observeWorkerCall?(toolCallId: string, clientRunId: string): void;
 }
+
+const relayRejectionCodes = new Set([
+  'SDK_ACCOUNT_SCOPE_CHANGED',
+  'SDK_INPUT_OWNERSHIP_MIXED',
+  'SDK_NEW_MODEL_INPUT_AFTER_STOP_DENIED',
+  'SDK_POOL_INPUT_NOT_REGISTERED',
+  'SDK_POOL_MODEL_AFTER_TERMINAL_DENIED',
+  'SDK_POOL_MODEL_LEASE_RELEASED',
+  'SDK_POOL_MODEL_SCOPE_UNVERIFIED',
+  'SDK_POOL_NATIVE_CHILD_SCOPE_MISMATCH',
+  'SDK_POOL_NATIVE_CHILD_NOT_ACTIVE',
+  'SDK_POOL_NATIVE_CHILD_OWNERSHIP_CONFLICT',
+  'SDK_POOL_NATIVE_CHILD_NOT_REGISTERED',
+  'SDK_RELAY_PATH_INVALID',
+  'SDK_RELAY_READER_CLOSED',
+  'SDK_RELAY_REDIRECT_DENIED',
+  'SDK_RELAY_REQUEST_TOO_LARGE',
+  'SDK_RELAY_TARGET_INVALID',
+  'SDK_UNOWNED_CANCELLATION_DENIED',
+]);
+const relayTransportCodes = new Set([
+  'ECONNREFUSED', 'ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN',
+  'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
+  'UND_ERR_SOCKET',
+]);
+
+function relayFailureCode(error: unknown): string {
+  if (!(error instanceof Error)) return 'UNCLASSIFIED';
+  if (relayRejectionCodes.has(error.message)) return error.message;
+  if (error.name === 'AbortError') return 'ABORTED';
+  if (error instanceof URIError) return 'INVALID_URI';
+  if (error instanceof SyntaxError) return 'INVALID_JSON';
+  for (const candidate of [error, error.cause]) {
+    if (!(candidate instanceof Error)) continue;
+    const code = (candidate as NodeJS.ErrnoException).code;
+    if (typeof code === 'string' && relayTransportCodes.has(code)) return code;
+  }
+  return 'UNCLASSIFIED';
+}
+
+function relayRequestKind(method: string, path: string): string {
+  if (/\/cancel$/.test(path)) return 'cancel';
+  if (method === 'POST' && /\/(?:messages(?:\/(?:stream|async))?|generate)$/.test(path))
+    return 'model_input';
+  if (method === 'POST' && /\/conversations\/[^/]+\/fork$/.test(path))
+    return 'conversation_fork';
+  if (/^\/(?:v1\/)?git\//.test(path)) return 'memory_git';
+  return 'other';
+}
+
 function listen(server: ReturnType<typeof createServer>): Promise<number> {
   return new Promise((resolve, reject) => {
     server.once('error', reject);
@@ -221,20 +272,24 @@ export async function startDesktopAppServer(
   let closed = false;
   const relay = createServer(async (req, res: ServerResponse) => {
     const ctrl = new AbortController();
+    const method = req.method ?? 'GET';
+    let phase = 'request_validation';
+    let requestKind = 'other';
     upstreams.add(ctrl);
     res.once('close', () => {
       if (!res.writableEnded) ctrl.abort();
     });
     try {
       const raw = req.url ?? '/';
-      const gitAgent = /^\/(?:v1\/)?git\/([^/]+)(?:\/|$)/.exec(raw.split('?')[0]);
+      const path = raw.split('?')[0];
+      requestKind = relayRequestKind(method, path);
+      const gitAgent = /^\/(?:v1\/)?git\/([^/]+)(?:\/|$)/.exec(path);
       const upstreamAuthorization = nativeRelayAuthorization(req.headers.authorization, raw, relayToken, options.provider.apiKey, options.agentId, memoryEnabled);
       if (closed || !upstreamAuthorization || (gitAgent && (!memoryEnabled || gitAgent[1] !== options.agentId))) {
         res.writeHead(403).end();
         return;
       }
       options.assertCurrent();
-      const path = raw.split('?')[0];
       const decoded = decodeURIComponent(path);
       if (
         !path.startsWith('/') ||
@@ -248,6 +303,7 @@ export async function startDesktopAppServer(
       const target = new URL(relative, base);
       if (target.origin !== base.origin || !target.pathname.startsWith(base.pathname))
         throw Error('SDK_RELAY_TARGET_INVALID');
+      phase = 'request_body';
       let size = 0;
       const chunks: Buffer[] = [];
       for await (const data of req) {
@@ -255,7 +311,10 @@ export async function startDesktopAppServer(
         if (size > 32 * 1024 * 1024) throw Error('SDK_RELAY_REQUEST_TOO_LARGE');
         chunks.push(Buffer.from(data));
       }
-      if (options.authorizeRelayRequest) options.authorizeRelayRequest(req.method ?? 'GET', target.pathname, Buffer.concat(chunks));
+      phase = 'admission';
+      if (options.awaitRelayScope) await options.awaitRelayScope(method, target.pathname, ctrl.signal);
+      ctrl.signal.throwIfAborted();
+      if (options.authorizeRelayRequest) options.authorizeRelayRequest(method, target.pathname, Buffer.concat(chunks));
       if (!options.authorizeRelayRequest && req.method === 'POST' && /\/messages$/.test(target.pathname) && options.signal.aborted)
         throw Error('SDK_NEW_MODEL_INPUT_AFTER_STOP_DENIED');
       if (!options.authorizeRelayRequest && /\/cancel$/.test(target.pathname)) {
@@ -286,6 +345,7 @@ export async function startDesktopAppServer(
         if (typeof value === 'string') headers.set(key, value);
       }
       options.assertCurrent();
+      phase = 'upstream_fetch';
       const response = await (options.provider.fetch ?? fetch)(target, {
         method: req.method,
         headers,
@@ -293,6 +353,7 @@ export async function startDesktopAppServer(
         signal: ctrl.signal,
         redirect: 'manual',
       });
+      phase = 'upstream_response';
       options.assertCurrent();
       if (response.status >= 300 && response.status < 400) {
         await response.body?.cancel();
@@ -304,6 +365,7 @@ export async function startDesktopAppServer(
         if (value) out[key] = value;
       }
       res.writeHead(response.status, out);
+      phase = 'response_stream';
       if (response.body) {
         const reader = response.body.getReader();
         try {
@@ -322,12 +384,26 @@ export async function startDesktopAppServer(
         }
       }
       res.end();
-    } catch {
+    } catch (error) {
+      const code = relayFailureCode(error);
+      // Do not retry input for a lease that is known to have ended. Keep
+      // other rejections unchanged: a new child's scope can still arrive.
+      const modelDenied = phase === 'admission' && requestKind === 'model_input' &&
+        (code === 'SDK_POOL_MODEL_LEASE_RELEASED' || code === 'SDK_POOL_MODEL_AFTER_TERMINAL_DENIED');
+      // Only fixed labels/codes reach logs; URLs, headers, bodies, error text
+      // and stacks can contain provider credentials or conversation data.
+      console.warn('[sdk-provider-relay] ' + JSON.stringify({
+        event: 'relay_failure',
+        requestKind,
+        phase,
+        code,
+        responseStarted: res.headersSent,
+      }));
       ctrl.abort();
       if (!res.headersSent)
         res
-          .writeHead(502, { 'content-type': 'application/json' })
-          .end(JSON.stringify({ error: 'Scoped SDK provider relay failed.' }));
+          .writeHead(modelDenied ? 403 : 502, { 'content-type': 'application/json' })
+          .end(JSON.stringify({ error: modelDenied ? 'Scoped SDK model input denied.' : 'Scoped SDK provider relay failed.' }));
       else res.destroy();
     } finally {
       upstreams.delete(ctrl);
