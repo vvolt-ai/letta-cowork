@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  AUTO_UPDATE_CHECK_INTERVAL_MS,
   DesktopUpdateService,
   newerVersion,
   safeDownloadUrl,
@@ -125,6 +126,27 @@ function harness(overrides = {}) {
     },
   };
 }
+test('automatic checks poll again at one hour, but not before the boundary', async () => {
+  assert.equal(AUTO_UPDATE_CHECK_INTERVAL_MS, 3600000);
+  const h = harness();
+  await h.service.check(false);
+  assert.equal(h.calls, 1);
+  h.advance(3599999);
+  await h.service.check(false);
+  assert.equal(h.calls, 1);
+  h.advance(1);
+  await h.service.check(false);
+  assert.equal(h.calls, 2);
+});
+test('scheduled checks do not skip an hourly tick because startup checked 30 seconds later', async () => {
+  const h = harness();
+  await h.service.check(false);
+  h.advance(AUTO_UPDATE_CHECK_INTERVAL_MS - 30000);
+  await h.service.check(false, true);
+  assert.equal(h.calls, 2);
+  await h.service.check(false);
+  assert.equal(h.calls, 2);
+});
 test('stable version comparison and OS fallback do not confuse 1.10 with 1.9', () => {
   assert.equal(newerVersion('1.10.0', '1.9.9'), true);
   assert.equal(newerVersion('1.0.3-beta', '1.0.2'), false);

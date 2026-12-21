@@ -4,6 +4,7 @@ import { release } from 'node:os';
 import { getVeraCoworkApiClient } from '../../api/index.js';
 import { validateEventFrame } from '../../utils/index.js';
 import {
+  AUTO_UPDATE_CHECK_INTERVAL_MS,
   DesktopUpdateService,
   targetOsVersion,
 } from '../../services/desktop-updates/update-service.js';
@@ -56,7 +57,12 @@ export function registerDesktopUpdateHandlers(window: BrowserWindow) {
   const unwire = registerUpdateIpc(window, service, ipcMain, validateEventFrame, alive);
   const initial = setTimeout(() => void service.check(false).catch(() => {}), 30000);
   initial.unref();
-  const interval = setInterval(() => void service.check(false).catch(() => {}), 6 * 60 * 60 * 1000);
+  // Scheduled ticks must not be skipped by a startup/auth/manual check that
+  // happened after the timer started. Keep the packaged/auth/snooze gates.
+  const interval = setInterval(
+    () => void service.check(false, true).catch(() => {}),
+    AUTO_UPDATE_CHECK_INTERVAL_MS,
+  );
   interval.unref();
   const dispose = () => {
     if (disposed) return;

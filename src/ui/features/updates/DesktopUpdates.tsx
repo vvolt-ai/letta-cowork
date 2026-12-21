@@ -201,8 +201,8 @@ export function AppUpdatesPanel() {
         )}
       </div>
       <p className='text-xs text-muted'>
-        Packaged apps check after sign-in and every six hours. Later snoozes this version for 24
-        hours. Development builds check only when requested. No automatic install or restart.
+        Packaged apps check after sign-in and every hour. Later snoozes this version for 24 hours.
+        Development builds check only when requested. No automatic install or restart.
       </p>
     </section>
   );

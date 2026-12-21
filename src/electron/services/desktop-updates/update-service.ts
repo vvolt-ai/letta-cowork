@@ -1,5 +1,6 @@
 import { isIP } from 'node:net';
 import type { DesktopUpdateState, DesktopReleaseSummary } from './update-types.js';
+export const AUTO_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 export interface UpdateScope {
   key: string;
   fetchLatest: () => Promise<unknown>;
@@ -111,7 +112,7 @@ export class DesktopUpdateService {
     if (!scope) return this.publish(this.initial('signed-out'));
     if (!manual && !this.deps.isPackaged) return this.getState();
     if (this.flight?.key === scope.key) return this.flight.promise;
-    const wait = manual ? 30000 : 6 * 60 * 60 * 1000;
+    const wait = manual ? 30000 : AUTO_UPDATE_CHECK_INTERVAL_MS;
     if (!force && this.deps.now() - this.lastAttempt < wait) {
       if (manual && this.state.status === 'available')
         return this.publish({ ...this.state, showPrompt: true });

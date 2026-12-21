@@ -4,7 +4,7 @@ Bhavesh selected the Vera-managed release feed on2026-10-26. Cowork checks appro
 
 ## Behavior
 
-- Packaged apps check30 seconds after startup, on the authenticated UI mount, then every6 hours. Development builds check only on explicit manual requests. Concurrent checks are coalesced; manual retries have a30-second cooldown.
+- Packaged apps check30 seconds after startup, on the authenticated UI mount, then every hour. Background polling and automatic-check throttling share the same one-hour interval. Scheduled ticks bypass that cooldown so startup/auth/manual check timing cannot accidentally skip an hour; authentication, packaged-build and snooze gates still apply. Development builds check only on explicit manual requests. Concurrent checks are coalesced; manual retries have a30-second cooldown.
 - Later snoozes that release for24 hours in the local app profile. Newer versions are not suppressed; a manual check can show the snoozed release again.
 - Main-process checks pin the existing Vera origin, user and organization. Late results from a previous account/origin are discarded. Pending download approval is cleared on scope changes. No Vera or GitHub token is passed to the renderer or browser URL.
 - Download accepts a version identifier, never a renderer-supplied URL. It rechecks the feed immediately and refuses a changed/revoked version, changed URL or changed optional installer checksum before opening the approved HTTPS location in the user's browser. No binary is automatically fetched or executed.
