@@ -17,10 +17,12 @@ export function looksLikeMarkdown(text: string): boolean {
   return /(^#{1,6}\s)|(```)|(^>\s)|(^[-*+]\s)|(^\d+\.\s)|(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(^\s*\|.+\|\s*$)|(\*\*[^*\n]+\*\*)|(__[^_\n]+__)/m.test(text);
 }
 
-export default function MDContent({ text }: { text: string }) {
+const WEB_AUTOLINK = /(?:^|[\s(<])(?:https?:\/\/|www\.)[^\s<>]+/i;
+
+export default function MDContent({ text, copyLinks = false }: { text: string; copyLinks?: boolean }) {
   const restricted = useContext(RestrictedMarkdownContext);
   const value = String(text ?? "");
-  const shouldUseMarkdown = useMemo(() => value.length <= MAX_RICH_MARKDOWN_LENGTH && looksLikeMarkdown(value), [value]);
+  const shouldUseMarkdown = useMemo(() => value.length <= MAX_RICH_MARKDOWN_LENGTH && (looksLikeMarkdown(value) || (copyLinks && WEB_AUTOLINK.test(value))), [value, copyLinks]);
 
   if (!shouldUseMarkdown) {
     return <div className="whitespace-pre-wrap">{value}</div>;
@@ -28,7 +30,7 @@ export default function MDContent({ text }: { text: string }) {
 
   return (
     <Suspense fallback={<div className="whitespace-pre-wrap">{value}</div>}>
-      <MarkdownRenderer text={value} restricted={restricted} />
+      <MarkdownRenderer text={value} restricted={restricted} copyLinks={copyLinks} />
     </Suspense>
   );
 }

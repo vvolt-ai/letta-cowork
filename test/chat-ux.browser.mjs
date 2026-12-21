@@ -157,6 +157,36 @@ try {
   );
   assert.equal(await page.locator('[data-message-type="assistant"]').count(), 2);
   assert.equal(await page.getByText(/components\.Here is/).count(), 0);
+  // Stub the clipboard to verify the exact write without replacing the developer's clipboard.
+  await page.evaluate(() => {
+    window.copiedLinks = [];
+    Object.defineProperty(navigator.clipboard, 'writeText', { value: async (text) => {
+      if (window.rejectClipboard) throw Error('Clipboard unavailable');
+      window.copiedLinks.push(text);
+    } });
+  });
+  await stage('links');
+  const release = page.getByRole('link', { name: 'Release notes', exact: true });
+  const releaseUrl = 'https://example.test/releases?q=one&sort=asc#notes';
+  assert.equal(await release.getAttribute('href'), releaseUrl);
+  assert.equal(await release.getAttribute('target'), '_blank');
+  const copyLink = page.getByRole('button', { name: 'Copy link address', exact: true });
+  assert.equal(await copyLink.count(), 2);
+  const pageCount = page.context().pages().length;
+  await release.focus();
+  await page.keyboard.press('Tab');
+  assert.equal(await copyLink.first().evaluate((button) => document.activeElement === button), true);
+  await page.keyboard.press('Enter');
+  await copyLink.first().locator('..').getByRole('status').getByText('Copied', { exact: true }).waitFor();
+  await copyLink.nth(1).click();
+  assert.deepEqual(await page.evaluate(() => window.copiedLinks), [releaseUrl, 'https://example.test/guide']);
+  assert.equal(page.context().pages().length, pageCount, 'Copying does not open a link');
+  await page.evaluate(() => { window.rejectClipboard = true; });
+  await copyLink.first().click();
+  await copyLink.first().locator('..').getByRole('status').getByText('Could not copy link', { exact: true }).waitFor();
+  await stage('bare-link');
+  await page.getByRole('link', { name: 'https://example.test/plain', exact: true }).waitFor();
+  assert.equal(await copyLink.count(), 1);
   await stage('content');
   const runtime = page.locator('[data-message-type="runtime-event"]');
   assert.equal(await runtime.count(), 0, 'Automated records are hidden by default');
@@ -282,6 +312,7 @@ try {
   console.log(
     JSON.stringify({
       verified: [
+        'inline link copying by mouse and keyboard without navigation',
         'message boundaries and result reconciliation',
         'compact truthful progress',
         'approval/verification/stop states',

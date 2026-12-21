@@ -113,11 +113,15 @@ function stage(name: string) {
     });
     return;
   }
+  const answer = name === 'links'
+    ? '[Release notes](https://example.test/releases?q=one&sort=asc#notes) and [Guide](https://example.test/guide)'
+    : name === 'bare-link'
+      ? 'https://example.test/plain'
+      : 'Here is the proposed design.\n\nKeep the conversation readable, with compact progress and optional activity details.';
   emit({
     type: 'assistant',
     uuid: 'message-answer',
-    content:
-      'Here is the proposed design.\n\nKeep the conversation readable, with compact progress and optional activity details.',
+    content: answer,
     clientRunId: 'input-fixture',
     runId: 'api-fixture',
   });
@@ -160,8 +164,7 @@ function stage(name: string) {
   emit({
     type: 'result',
     success: true,
-    result:
-      'I’ll inspect the message and progress components.Here is the proposed design.\n\nKeep the conversation readable, with compact progress and optional activity details.',
+    result: 'I’ll inspect the message and progress components.' + answer,
     durationMs: 1,
     clientRunId: 'input-fixture',
   });
@@ -230,6 +233,8 @@ function Fixture() {
           'approval',
           'stopping',
           'completed',
+          'links',
+          'bare-link',
           'error',
           'timeout',
           'content',

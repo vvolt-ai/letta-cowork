@@ -110,7 +110,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           {isStreaming ? (
             <div className='whitespace-pre-wrap'>{textContent}</div>
           ) : (
-            <MDContent text={textContent} />
+            <MDContent text={textContent} copyLinks />
           )}
           {isStreaming ? (
             <span

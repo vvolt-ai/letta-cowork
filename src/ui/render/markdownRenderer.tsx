@@ -1,7 +1,8 @@
-import { useState, useRef, useCallback, type ReactNode } from "react";
+import { useEffect, useState, useRef, useCallback, type ReactNode } from "react";
 import ReactMarkdown from "react-markdown";
 import rehypeHighlight from "rehype-highlight";
 import remarkGfm from "remark-gfm";
+
 import { dashboardUrl } from "../features/dashboard/dashboard-state";
 
 // Syntax highlighting is the most expensive Markdown phase on Windows. Large
@@ -74,7 +75,56 @@ function CodeBlock({ language, children }: { language: string | null; children: 
   );
 }
 
-export default function MarkdownRenderer({ text, restricted = false }: { text: string; restricted?: boolean }) {
+function CopyLinkButton({ href }: { href: string }) {
+  const [feedback, setFeedback] = useState<{ text: string } | null>(null);
+
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(null), 1800);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(href);
+      setFeedback({ text: "Copied" });
+    } catch {
+      setFeedback({ text: "Could not copy link" });
+    }
+  };
+
+  return (
+    <span className="relative ml-0.5 inline-block align-middle">
+      <button
+        type="button"
+        aria-label="Copy link address"
+        title="Copy link address"
+        onClick={copy}
+        className="inline-flex h-6 w-6 items-center justify-center rounded text-muted hover:bg-[var(--color-surface-hover)] hover:text-ink-900 focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]"
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+          {feedback?.text === "Copied" ? <path d="M5 13l4 4L19 7" /> : (
+            <>
+              <rect x="9" y="9" width="11" height="11" rx="2" />
+              <path d="M5 15V5a2 2 0 0 1 2-2h10" />
+            </>
+          )}
+        </svg>
+      </button>
+      <span role="status" className={feedback
+        ? "pointer-events-none absolute bottom-full left-1/2 z-10 -translate-x-1/2 whitespace-nowrap rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-1.5 py-0.5 text-xs text-ink-800"
+        : "sr-only"}>
+        {feedback?.text}
+      </span>
+    </span>
+  );
+}
+
+export default function MarkdownRenderer({ text, restricted = false, copyLinks = false }: {
+  text: string;
+  restricted?: boolean;
+  copyLinks?: boolean;
+}) {
   return (
     <ReactMarkdown
       skipHtml={restricted}
@@ -87,14 +137,22 @@ export default function MarkdownRenderer({ text, restricted = false }: { text: s
         h3: (props) => <h3 className="mt-3 mb-1 text-[13px] font-semibold text-ink-800 leading-snug" {...props} />,
         h4: (props) => <h4 className="mt-2.5 mb-0.5 text-[12px] font-semibold text-ink-800" {...props} />,
         p: (props) => <p className="mt-0 mb-4 text-[15px] leading-[1.75] text-ink-800 last:mb-0" {...props} />,
-        a: (props) => restricted && !dashboardUrl(props.href ?? "") ? <span>{props.children}</span> : (
-          <a
-            {...props}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="font-medium text-[var(--color-accent)] underline decoration-[var(--color-accent)]/40 underline-offset-2 transition-colors hover:decoration-[var(--color-accent)]"
-          />
-        ),
+        a: ({ node: _node, href, ...props }) => {
+          const webAddress = (restricted || copyLinks) && href && dashboardUrl(href);
+          if (restricted && !webAddress) return <span>{props.children}</span>;
+          return (
+            <>
+              <a
+                {...props}
+                href={href}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="font-medium text-[var(--color-accent)] underline decoration-[var(--color-accent)]/40 underline-offset-2 transition-colors hover:decoration-[var(--color-accent)]"
+              />
+              {copyLinks && href && webAddress && <CopyLinkButton key={href} href={href} />}
+            </>
+          );
+        },
         img: ({ alt, ...rest }) => restricted ? <span className="text-muted">{alt ? `[Image omitted: ${alt}]` : "[Image omitted]"}</span> : (
           <img
             alt={alt ?? ""}
