@@ -6,23 +6,25 @@ type Frame = Record<string, any>; // Validated, narrowly consumed native wire bo
 interface NativeChild {
   id: string;
   conversationId: string;
+  agentId: string | null;
   status: 'pending' | 'running' | 'completed' | 'error';
   submitted: boolean;
 }
 
-function forkInput(value: unknown): 'fresh' | 'unsupported' | 'missing' {
+function nativeAgentLaunch(value: unknown): 'fork' | 'isolated' | 'unsupported' | 'missing' {
   if (value === undefined || value === null || value === '') return 'missing';
   try {
     const args: unknown = typeof value === 'string' ? JSON.parse(value) : value;
     if (!args || typeof args !== 'object' || Array.isArray(args)) return 'unsupported';
-    return !('agent_id' in args) && !('conversation_id' in args) && !('computer' in args) &&
-      !('subagent_type' in args) && (!('harness' in args) || args.harness === 'letta') &&
-      (!('fork_context' in args) || args.fork_context === true) ? 'fresh' : 'unsupported';
+    if ('agent_id' in args || 'conversation_id' in args || 'computer' in args ||
+        'subagent_type' in args || ('harness' in args && args.harness !== 'letta') ||
+        ('fork_context' in args && typeof args.fork_context !== 'boolean')) return 'unsupported';
+    return 'fork_context' in args && args.fork_context === false ? 'isolated' : 'fork';
   } catch { return 'unsupported'; }
 }
 
-type NativeForkDecision = ReturnType<typeof forkInput>;
-type NativeCall = { runId: string; startedAt: number; launchFailed?: boolean; child?: NativeChild };
+type NativeLaunchDecision = ReturnType<typeof nativeAgentLaunch>;
+type NativeCall = { runId: string; startedAt: number; mode: 'fork' | 'isolated'; launchFailed?: boolean; child?: NativeChild };
 const CHILD_STARTUP_TIMEOUT_MS = 90_000;
 
 export class DesktopNativeControls {
@@ -52,7 +54,7 @@ export class DesktopNativeControls {
   private removingItem?: string;
   private readonly listeners = new Set<() => void>();
   private readonly nativeAgentCalls = new Map<string, NativeCall>();
-  private readonly nativeAgentApprovals = new Map<string, { runId: string; decision: NativeForkDecision }>();
+  private readonly nativeAgentApprovals = new Map<string, { runId: string; decision: NativeLaunchDecision }>();
   private readonly childDiagnostics = new Set<string>();
   constructor(
     readonly agentId: string,
@@ -124,7 +126,7 @@ export class DesktopNativeControls {
     }
     return JSON.stringify(m);
   }
-  incoming(text: string): string {
+  incoming(text: string): string | null {
     const m: Frame = JSON.parse(text);
     if (m.type === 'runtime_start_response' && m.success && this.maxTurns !== undefined) {
       const s = m.execution_settings;
@@ -147,6 +149,11 @@ export class DesktopNativeControls {
       return JSON.stringify({ ...m, tool_name: 'invalid_scope', input: {} });
     if (m.type === 'abort_message_response' && m.request_id === this.abortRequestId && (!m.runtime || this.same(m))) this.abortAcknowledged = m.success === true;
     if (!this.same(m)) return text;
+    // The App Server projects detached child deltas onto the parent scope.
+    // Do not let the parent SDK count those run IDs as its own. Child status
+    // still arrives independently in the scoped update_subagent_state frames.
+    if (m.type === 'stream_delta' && typeof m.subagent_id === 'string' &&
+        [...this.nativeAgentCalls.values()].some(({ child }) => child?.agentId === null && child.id === m.subagent_id)) return null;
     if (m.type === 'input_accepted' && m.request_id === this.requestId && m.accepted === false) {
       if (this.ownedRuns.size) this.mixed = true;
       else this.rejected = true;
@@ -196,12 +203,13 @@ export class DesktopNativeControls {
   }
   private observeNativeChildren(m: Frame) {
     if (m.type === 'stream_delta') {
+      if (m.subagent_id !== undefined) return;
       const d = m.delta;
       if (!d) return;
       if (d.message_type === 'approval_request_message' && d.tool_call?.name === 'Agent' &&
           typeof d.tool_call.tool_call_id === 'string' && typeof d.run_id === 'string' &&
           this.nativeAgentApprovals.size < 64 && !this.nativeAgentApprovals.has(d.tool_call.tool_call_id)) {
-        this.nativeAgentApprovals.set(d.tool_call.tool_call_id, { runId: d.run_id, decision: forkInput(d.tool_call.arguments) });
+        this.nativeAgentApprovals.set(d.tool_call.tool_call_id, { runId: d.run_id, decision: nativeAgentLaunch(d.tool_call.arguments) });
       }
       if (typeof d.tool_call_id !== 'string') return;
       if (d.message_type === 'client_tool_start' && d.tool_name === 'Agent') {
@@ -209,13 +217,13 @@ export class DesktopNativeControls {
         const runId = d.run_id ?? approval?.runId;
         const startedAt = typeof d.date === 'string' ? Date.parse(d.date) :
           typeof m.emitted_at === 'string' ? Date.parse(m.emitted_at) : NaN;
-        const input = forkInput(d.tool_args);
+        const input = nativeAgentLaunch(d.tool_args);
         const decision = input === 'missing' && approval?.runId === runId ? approval?.decision : input;
         if (typeof runId !== 'string' || !this.ownedRuns.has(runId)) return this.nativeChildDiagnostic('start_run_not_owned');
-        if (decision !== 'fresh') return this.nativeChildDiagnostic(decision === 'unsupported' ? 'unsupported_launch' : 'missing_launch_args');
+        if (decision !== 'fork' && decision !== 'isolated') return this.nativeChildDiagnostic(decision === 'unsupported' ? 'unsupported_launch' : 'missing_launch_args');
         if (!Number.isFinite(startedAt)) return this.nativeChildDiagnostic('missing_start_time');
         if (this.hasTerminalProof() || this.nativeAgentCalls.size >= 64 || this.nativeAgentCalls.has(d.tool_call_id)) return;
-        this.nativeAgentCalls.set(d.tool_call_id, { runId, startedAt });
+        this.nativeAgentCalls.set(d.tool_call_id, { runId, startedAt, mode: decision });
         this.nativeChildDiagnostic('owned_start');
       }
       else if (d.message_type === 'client_tool_end') {
@@ -242,7 +250,11 @@ export class DesktopNativeControls {
         if (!call.child && entry.status === 'error') call.launchFailed = true;
         continue;
       }
-      if (entry.agent_id !== this.agentId || typeof entry.subagent_id !== 'string' ||
+      // A non-forking API worker is a detached conversation in the pinned App
+      // Server. It is not a child running as the parent or another agent.
+      const childAgentId = call.mode === 'isolated' ? null : this.agentId;
+      if ((call.mode === 'isolated' && entry.launch_tool !== 'dispatch') ||
+          entry.agent_id !== childAgentId || typeof entry.subagent_id !== 'string' ||
           typeof entry.conversation_id !== 'string' ||
           !/^conv-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(entry.conversation_id) ||
           entry.conversation_id === this.conversationId || !['pending', 'running', 'completed', 'error'].includes(entry.status)) {
@@ -254,7 +266,7 @@ export class DesktopNativeControls {
             child.status !== 'completed' && child.status !== 'error') child.status = entry.status;
       } else if (!call.launchFailed && Date.now() - call.startedAt <= CHILD_STARTUP_TIMEOUT_MS &&
           ![...this.nativeAgentCalls.values()].some(other => other.child?.conversationId === entry.conversation_id)) {
-        call.child = { id: entry.subagent_id, conversationId: entry.conversation_id, status: entry.status, submitted: false };
+        call.child = { id: entry.subagent_id, conversationId: entry.conversation_id, agentId: childAgentId, status: entry.status, submitted: false };
         this.nativeChildDiagnostic('verified_child');
       }
     }
@@ -265,9 +277,11 @@ export class DesktopNativeControls {
     // Fixed labels only. No raw frames, IDs, prompts, arguments or exceptions.
     console.info('[sdk-native-child] ' + JSON.stringify({ reason }));
   }
-  hasNativeChildInputScope(conversationId: string): boolean {
-    return [...this.nativeAgentCalls.values()].some(({ child }) =>
-      child?.conversationId === conversationId && (child.status === 'pending' || child.status === 'running'));
+  nativeChildInputScope(conversationId: string): { agentId: string | null } | undefined {
+    for (const { child } of this.nativeAgentCalls.values()) {
+      if (child?.conversationId === conversationId && (child.status === 'pending' || child.status === 'running'))
+        return { agentId: child.agentId };
+    }
   }
   hasNativeChild(conversationId: string): boolean {
     return [...this.nativeAgentCalls.values()].some(({ child }) => child?.conversationId === conversationId);
@@ -430,7 +444,9 @@ export class DesktopNativeControls {
       emit(event: string | symbol, ...args: any[]): boolean {
         if (event === 'message') {
           try {
-            args[0] = Buffer.from(incoming(String(args[0])));
+            const frame = incoming(String(args[0]));
+            if (frame === null) return false;
+            args[0] = Buffer.from(frame);
           } catch {
             this.close();
             return false;

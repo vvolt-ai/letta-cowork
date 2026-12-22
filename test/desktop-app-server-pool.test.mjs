@@ -106,6 +106,50 @@ test('native child admission requires a fresh scoped Agent call and does not aut
   await pool.shutdown();
  }
 });
+
+test('isolated native Agent admits only its verified detached conversation', async () => {
+ const f=hostFixture(),pool=new DesktopAppServerPool(f.launch),parent=request(1),child=request(2);
+ const lease=await pool.acquire(parent),run=submitted(parent),relay=f.calls[0].authorizeRelayRequest;
+ const startedAt=Date.now(),toolCall='owned-isolated-call';
+ const emit=(frame,runtime=parent.controls.scope)=>parent.controls.incoming(JSON.stringify({runtime,emitted_at:new Date(startedAt).toISOString(),...frame}));
+ const report=(extra={},runtime=parent.controls.scope)=>emit({type:'update_subagent_state',subagents:[{
+  launch_tool:'dispatch',subagent_id:'subagent-isolated',start_time:startedAt,tool_call_id:toolCall,agent_id:null,
+  parent_agent_id:A,parent_conversation_id:parent.conversationId,conversation_id:child.conversationId,status:'running',...extra,
+ }]},runtime);
+ const post=(path,body={})=>relay('POST',path,Buffer.from(JSON.stringify(body)));
+ const path=`/v1/conversations/${child.conversationId}/messages`;
+ try {
+  report();
+  assert.throws(()=>post(path),/SDK_POOL_MODEL_SCOPE_UNVERIFIED/);
+  emit({type:'stream_delta',delta:{message_type:'client_tool_start',run_id:run,tool_call_id:toolCall,tool_name:'Agent',
+    tool_args:JSON.stringify({title:'Isolated child',fork_context:false,model:'fixture/lower-tier'}),
+  }});
+  report({agent_id:A});
+  report({agent_id:'agent-foreign'});
+  report({agent_id:undefined});
+  report({launch_tool:undefined});
+  report({parent_agent_id:'agent-foreign'});
+  report({start_time:startedAt-1});
+  report({},child.controls.scope);
+  assert.throws(()=>post(path),/SDK_POOL_NATIVE_CHILD_NOT_REGISTERED/);
+  report();
+  assert.throws(()=>post(path,{agent_id:A}),/SDK_POOL_NATIVE_CHILD_SCOPE_MISMATCH/);
+  assert.throws(()=>post(path,{conversation_id:parent.conversationId}),/SDK_POOL_NATIVE_CHILD_SCOPE_MISMATCH/);
+  assert.throws(()=>post(`/v1/agents/${A}/messages`,{conversation_id:child.conversationId}),/SDK_POOL_NATIVE_CHILD_SCOPE_MISMATCH/);
+  assert.throws(()=>post(path+'/stream'),/SDK_POOL_NATIVE_CHILD_SCOPE_MISMATCH/);
+  assert.throws(()=>post(`/v1/conversations/${child.conversationId}/cancel`),/SDK_UNOWNED_CANCELLATION_DENIED/);
+  post(path,{agent_id:null});
+  await assert.rejects(pool.acquire(child),/SDK_RUNTIME_ALREADY_OWNED/);
+  parent.ctrl.abort();
+  assert.throws(()=>post(path),/abort/i);
+  report({status:'completed'});
+  await parent.controls.waitForNativeChildren(AbortSignal.timeout(1000));
+  assert.throws(()=>post(path),/SDK_POOL_NATIVE_CHILD_NOT_ACTIVE/);
+ } finally {
+  await lease.release(true);
+  await pool.shutdown();
+ }
+});
 test('dead process can be replaced for B while A retains its unknown-backend fence',async()=>{
  const f=hostFixture(),pool=new DesktopAppServerPool(f.launch),a=request(1),la=await pool.acquire(a);submitted(a);f.hosts[0].alive=false;const lb=await pool.acquire(request(2));assert.equal(f.calls.length,2);assert.equal(f.hosts[0].closed,1);await la.release(false);await assert.rejects(pool.acquire(request(1)),/ALREADY_OWNED/);await lb.release(true);await pool.shutdown();
 });

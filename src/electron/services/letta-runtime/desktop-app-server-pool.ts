@@ -94,7 +94,7 @@ export function authorizeDesktopPoolRelay(
     const agent = /\/agents\/([^/]+)\/(?:messages(?:\/(?:stream|async))?|generate)$/.exec(path)?.[1];
     const cid = conversation ?? data.conversation_id;
     const matches = active.filter(({request}) => request.conversationId === cid && (!agent || request.agentId === agent));
-    // Native forked children are announced on the authenticated App Server
+    // Native children are announced on the authenticated App Server
     // connection, not by this request. Only that exact conversation may send
     // input; the parent finishing normally does not end the child's lease.
     if (reserveChild && typeof cid === 'string') {
@@ -103,10 +103,11 @@ export function authorizeDesktopPoolRelay(
         if (parents.length !== 1 || matches.length) throw Error('SDK_POOL_NATIVE_CHILD_OWNERSHIP_CONFLICT');
         if (!conversation || !/\/messages$/.test(path)) throw Error('SDK_POOL_NATIVE_CHILD_SCOPE_MISMATCH');
         const owner = parents[0], request = owner.request;
-        if ((data.agent_id !== undefined && data.agent_id !== request.agentId) ||
+        const child = request.controls.nativeChildInputScope(conversation);
+        if (!child) throw Error('SDK_POOL_NATIVE_CHILD_NOT_ACTIVE');
+        if ((data.agent_id !== undefined && data.agent_id !== child.agentId) ||
             (data.conversation_id !== undefined && data.conversation_id !== conversation))
           throw Error('SDK_POOL_NATIVE_CHILD_SCOPE_MISMATCH');
-        if (!request.controls.hasNativeChildInputScope(conversation)) throw Error('SDK_POOL_NATIVE_CHILD_NOT_ACTIVE');
         request.assertCurrent();
         request.signal.throwIfAborted();
         request.controls.assertExclusive();

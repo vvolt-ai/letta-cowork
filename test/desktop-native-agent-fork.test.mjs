@@ -10,16 +10,24 @@ import { DesktopSdkSession } from '../dist-electron/libs/runner/sdk/session.js';
 import { DesktopAppServerPool } from '../dist-electron/services/letta-runtime/desktop-app-server-pool.js';
 import { startDesktopAppServer } from '../dist-electron/services/letta-runtime/native-host.js';
 
-for (const slowFork of [false, true]) test(
-  `native Agent keeps its scoped lease through ${slowFork ? 'a background launch receipt' : 'normal child completion'}`,
+for (const mode of ['fork', 'slow-fork', 'isolated']) test(
+  `native Agent keeps its scoped lease through ${mode} child completion`,
   { timeout: 45000 }, async () => {
+  const isolated = mode === 'isolated', slowFork = mode === 'slow-fork';
   const agentId = 'agent-11111111-1111-4111-8111-111111111111';
   const parent = 'conv-22222222-2222-4222-8222-222222222222';
   const child = 'conv-44444444-4444-4444-8444-444444444444';
   const run = 'run-33333333-3333-4333-8333-333333333333';
   const childRun = 'run-55555555-5555-4555-8555-555555555555';
   const model = 'openai/gpt-4.1';
-  const conversation = (id) => ({ id, agent_id: agentId, model, created_at: new Date().toISOString() });
+  const childModel = 'openai/gpt-4.1-mini';
+  const parentOnlyText = 'Fixture parent-only context marker';
+  const conversation = (id) => ({
+    id, created_at: new Date().toISOString(),
+    ...(isolated && id === child
+      ? { agent_id: null, parent_agent_id: agentId, is_subagent: true, model: childModel, context_window_limit: 32000 }
+      : { agent_id: agentId, model }),
+  });
   const agent = {
     id: agentId, name: 'Synthetic fixture', agent_type: 'letta_v1_agent', model,
     system: 'Offline fixture', tags: [], tools: [], tool_rules: [], memory: { blocks: [] },
@@ -27,10 +35,13 @@ for (const slowFork of [false, true]) test(
     embedding_config: { embedding_model: 'fixture', embedding_endpoint_type: 'openai', embedding_dim: 1536 },
   };
   const forks = [];
+  const detachedCreates = [];
   let ownedToolStarted = false;
   let toolOwnedWhenChildReported = false;
   let childReported = false;
   let childInputs = 0;
+  let isolatedInput;
+  let filteredChildDeltas = 0;
   let parentInputs = 0;
   const { promise: childSubmitted, resolve: recordChildInput } = Promise.withResolvers();
   const { promise: parentContinued, resolve: recordParentContinuation } = Promise.withResolvers();
@@ -46,6 +57,13 @@ for (const slowFork of [false, true]) test(
     let raw = '';
     for await (const chunk of req) raw += chunk;
     const body = raw ? JSON.parse(raw) : {};
+    if (req.method === 'GET' && pathname === '/v1/models') {
+      return json([model, childModel].map(handle => ({ handle, name: handle.split('/')[1], provider_type: 'openai', max_context_window: 32000 })));
+    }
+    if (req.method === 'POST' && pathname === '/v1/conversations/ephemeral') {
+      detachedCreates.push(body);
+      return json(conversation(child));
+    }
     if (req.method === 'POST' && pathname === `/v1/conversations/${parent}/fork`) {
       forks.push({ query: Object.fromEntries(searchParams), body });
       if (slowFork) await forkReady;
@@ -53,6 +71,7 @@ for (const slowFork of [false, true]) test(
     }
     if (req.method === 'POST' && pathname === `/v1/conversations/${child}/messages`) {
       childInputs++;
+      if (isolated) isolatedInput = body;
       recordChildInput();
       await answerChild;
       if (res.destroyed) return;
@@ -73,7 +92,10 @@ for (const slowFork of [false, true]) test(
         id: 'fixture-agent-call', message_type: 'approval_request_message', run_id: run,
         tool_call: {
           tool_call_id: 'fixture-agent-call', name: tool.name,
-          arguments: JSON.stringify({ title: 'Offline child', task: 'Reply without tools.', fork_context: true }),
+          arguments: JSON.stringify({
+            title: 'Offline child', task: 'Reply without tools.', fork_context: !isolated,
+            ...(isolated && { model: childModel }),
+          }),
         },
       });
       else {
@@ -87,7 +109,7 @@ for (const slowFork of [false, true]) test(
     if (pathname === `/v1/conversations/${parent}`) return json(conversation(parent));
     if (pathname === `/v1/conversations/${child}`) return json(conversation(child));
     if (pathname === `/v1/runs/${run}`) return json({ id: run, agent_id: agentId, conversation_id: parent, status: 'completed' });
-    if (pathname === `/v1/runs/${childRun}`) return json({ id: childRun, agent_id: agentId, conversation_id: child, status: 'completed' });
+    if (pathname === `/v1/runs/${childRun}`) return json({ id: childRun, agent_id: isolated ? null : agentId, conversation_id: child, status: 'completed' });
     if (pathname.endsWith('/fork-context')) return json({ payload: 'Synthetic context', has_summary: false, included_message_count: 1, omitted_message_count: 0 });
     if (pathname.endsWith('/recompile')) return json('Fixture');
     return json([]);
@@ -121,13 +143,14 @@ for (const slowFork of [false, true]) test(
     options.controls.incoming = (text) => {
       const frame = JSON.parse(text);
       const result = original(text);
+      if (result === null && frame.delta?.run_id === childRun) filteredChildDeltas++;
       if (frame.runtime?.conversation_id !== parent || frame.runtime?.agent_id !== agentId) return result;
       if (frame.type === 'turn_finished' && frame.run_id === run && frame.stop_reason === 'end_turn') recordParentTerminal();
       if (frame.type === 'stream_delta' && frame.delta?.message_type === 'client_tool_start' &&
           frame.delta.tool_name === 'Agent' && frame.delta.tool_call_id === 'fixture-agent-call' &&
           frame.delta.run_id === run && options.controls.ownedRuns.has(run)) ownedToolStarted = true;
       if (frame.type === 'update_subagent_state' && frame.subagents?.some((entry) =>
-        entry.conversation_id === child && entry.agent_id === agentId &&
+        entry.conversation_id === child && entry.agent_id === (isolated ? null : agentId) &&
         entry.parent_conversation_id === parent && entry.parent_agent_id === agentId &&
         entry.tool_call_id === 'fixture-agent-call',
       )) {
@@ -140,7 +163,7 @@ for (const slowFork of [false, true]) test(
   } });
   let timer, result, consumer;
   try {
-    await session.send('Run the native Agent fixture.');
+    await session.send(`Run the native Agent fixture. ${parentOnlyText}`);
     consumer = (async () => {
       for await (const event of session.stream()) if (event.type === 'result') result = event;
     })();
@@ -160,10 +183,21 @@ for (const slowFork of [false, true]) test(
     finishChild();
     await Promise.race([consumer, deadline]);
     assert.equal(result?.success, true);
-    assert.deepEqual(forks, [{
+    assert.deepEqual(forks, isolated ? [] : [{
       query: { hidden: 'true' },
       body: { is_subagent: true, tags: ['launch_tool:dispatch'] },
     }]);
+    assert.equal(detachedCreates.length, isolated ? 1 : 0);
+    if (isolated) {
+      assert.equal(detachedCreates[0].model, childModel);
+      assert.equal(detachedCreates[0].parent_agent_id, agentId);
+      assert.equal(detachedCreates[0].is_subagent, true);
+      assert.equal(detachedCreates[0].agent_id, undefined);
+      assert.match(JSON.stringify(isolatedInput.messages), /Reply without tools\./);
+      assert.ok(!JSON.stringify(isolatedInput.messages).includes(parentOnlyText));
+      assert.ok(filteredChildDeltas > 0, 'detached run deltas must not reach the parent SDK');
+      assert.deepEqual(result.runIds, [run]);
+    }
     assert.equal(childInputs, 1);
     assert.ok(childReported, 'App Server did not report the child under the parent scope');
     assert.ok(toolOwnedWhenChildReported, 'Child snapshot must correlate with the native Agent call in the owned run');
@@ -181,8 +215,12 @@ for (const slowFork of [false, true]) test(
     finishFork();
     finishChild();
     try {
-      await session.abort();
-      await pool.shutdown();
+      try {
+        await session.abort();
+      } finally {
+        await session.detachLocal();
+        await pool.shutdown();
+      }
     } finally {
       api.closeAllConnections();
       await new Promise((resolve) => api.close(resolve));
