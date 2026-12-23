@@ -26,16 +26,6 @@ export interface ApiEndpoint {
   }>;
   example?: string;
   examples?: string[];
-  searchSyntax?: {
-    format: string;
-    combineWithAND: string;
-    combineWithOR: string;
-    exactPhrase: string;
-  };
-  supportedParameters?: Array<{
-    name: string;
-    description: string;
-  }>;
 }
 
 /**
@@ -62,80 +52,6 @@ export interface OAuthCallbackQuery {
 export interface OAuthTokenResponse {
   access_token: string;
   refresh_token: string;
-}
-
-/**
- * Fetch emails query parameters
- */
-export interface FetchEmailsQuery {
-  accountId?: string;
-  folderId?: string | number;
-  start?: number;
-  limit?: number;
-  status?: string;
-  flagid?: number;
-  labelid?: string | number;
-  threadId?: string | number;
-  sortBy?: string;
-  sortOrder?: boolean;
-  includeTo?: boolean;
-  includeSent?: boolean;
-  includeArchive?: boolean;
-  attachedMails?: boolean;
-  inlinedMails?: boolean;
-  flaggedMails?: boolean;
-  respondedMails?: boolean;
-  threadedMails?: boolean;
-}
-
-/**
- * Fetch email by ID query parameters
- */
-export interface FetchEmailByIdQuery {
-  accountId?: string;
-  folderId?: string;
-  messageId?: string;
-}
-
-/**
- * Download attachment query parameters
- */
-export interface DownloadAttachmentQuery {
-  accountId?: string;
-  folderId?: string;
-  messageId?: string;
-  agentId?: string;
-}
-
-/**
- * Upload to agent query parameters
- */
-export interface UploadToAgentQuery {
-  accountId?: string;
-  folderId?: string;
-  messageId?: string;
-  agentId?: string;
-}
-
-/**
- * Search emails query parameters
- */
-export interface SearchEmailsQuery {
-  accountId?: string;
-  searchKey?: string;
-  receivedTime?: number;
-  start?: number;
-  limit?: number;
-  includeto?: boolean;
-}
-
-/**
- * Processed emails query parameters
- */
-export interface ProcessedEmailsQuery {
-  accountId?: string;
-  folderId?: string;
-  messageId?: string;
 }
 
 /**

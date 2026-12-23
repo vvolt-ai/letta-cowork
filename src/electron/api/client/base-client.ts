@@ -296,19 +296,21 @@ export class BaseHttpClient {
   captureOwnedRequestScope() {
     const generation=this.authGeneration,baseUrl=this.baseUrl;
     const assertCurrent=()=>{if(this.authRetired||this.authGeneration!==generation||this.baseUrl!==baseUrl)throw Error('API_AUTH_STATE_CHANGED');};
-    const open=async(path:string,options:{method?:'GET'|'POST';body?:unknown;signal?:AbortSignal}={})=>{
+    type OwnedOptions = {method?:'GET'|'POST';body?:unknown;signal?:AbortSignal;executionGrant?:string};
+    const open=async(path:string,options:OwnedOptions={})=>{
       assertCurrent();options.signal?.throwIfAborted();
       if(!path.startsWith('/')||path.startsWith('//'))throw Error('INVALID_OWNED_API_PATH');
       const token=this.tokens?.accessToken;if(!token)throw Error('API_AUTH_REQUIRED');
       const multipart=options.body instanceof FormData;
       const response=await fetch(baseUrl.replace(/\/$/,'')+path,{method:options.method??'GET',redirect:'error',signal:options.signal,
-        headers:{Authorization:`Bearer ${token}`,...(multipart?{}:{'Content-Type':'application/json'})},body:options.body===undefined?undefined:multipart?options.body as FormData:JSON.stringify(options.body)});
+        headers:{Authorization:`Bearer ${token}`,...(multipart?{}:{'Content-Type':'application/json'}),
+          ...(options.executionGrant && ['/desktop-execution/v1/tools', '/desktop-execution/v1/children'].includes(path) ? {'x-vera-execution-grant': options.executionGrant} : {})},body:options.body===undefined?undefined:multipart?options.body as FormData:JSON.stringify(options.body)});
       try{assertCurrent();}catch(error){await response.body?.cancel().catch(()=>undefined);throw error;}
       if(!response.ok){await response.body?.cancel().catch(()=>undefined);throw Error(`OWNED_API_HTTP_${response.status}`);}
       return response;
     };
     return Object.freeze({apiBaseUrl:baseUrl,assertCurrent,open,
-      request:async<T>(path:string,options:{method?:'GET'|'POST';body?:unknown;signal?:AbortSignal}={})=>{const response=await open(path,options);const result=await response.json() as T;assertCurrent();return result;}});
+      request:async<T>(path:string,options:OwnedOptions={})=>{const response=await open(path,options);const result=await response.json() as T;assertCurrent();return result;}});
   }
 
   async request<T>(

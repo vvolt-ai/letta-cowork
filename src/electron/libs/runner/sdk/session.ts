@@ -37,6 +37,7 @@ import { redactRuntimeSecrets } from '../../../services/client-tools/runners/_sh
 import { PlanModeManager } from '../plan-mode/mode-manager.js';
 import { buildTurnReminders, createReminderState } from '../plan-mode/reminders.js';
 import { DesktopNativeControls } from './native-controls.js';
+import { filterDelegatedVeraCatalog, isDelegableDesktopTool, isDelegableVeraTool, localChildVeraGateway, veraGateways, type ChildVeraApi } from './child-tool-policy.js';
 import {delegatedToolNames} from './tool-grants.js';
 import {admittedNativeTools,authorizeNativeTool,usesNativeAuto} from './native-tools.js';
 import {ODOO_ATTACHMENT_TOOL} from '../../../services/client-tools/runners/_shared/attachmentApproval.js';
@@ -96,6 +97,8 @@ export interface DesktopSdkDependencies {
   /** Stop/drain receipt timeout only, never a model-turn deadline. */
   stopTimeoutMs?:number;
   runtimeActor?:()=>string;
+  captureVeraExecution?: () => ReturnType<ReturnType<typeof getVeraCoworkApiClient>['captureOwnedRequestScope']>;
+  localChildVeraApi?: ChildVeraApi;
   launch?: (options: DesktopNativeOptions) => Promise<DesktopNativeBinding>;
   acquire?: (options: DesktopPoolRequest) => Promise<DesktopNativeBinding>;
   open?: (
@@ -203,6 +206,7 @@ export class DesktopSdkSession {
   private readonly ctrl = new AbortController();
   private readonly reminderState = createReminderState();
   private readonly aliasPrefix = 'cowork_' + randomUUID().replace(/-/g, '').slice(0, 10) + '_';
+  private invokeManagedVera?: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<{ output: string; isError: boolean }>;
   private readonly aliases = new Map<string, string>();
   private nativeAuto = false;
   private readonly nativeNames = new Set<string>();
@@ -522,10 +526,138 @@ export class DesktopSdkSession {
       this.options.maxTurns,
       stage => this.timing.markOnce(stage),
     );
+    const ownedVera = this.scope.config.source === 'vera'
+      ? (this.dependencies.captureVeraExecution?.() ?? getVeraCoworkApiClient().captureOwnedRequestScope()) : undefined;
+    const localVera = this.scope.config.source === 'local'
+      ? (this.dependencies.localChildVeraApi ?? getVeraCoworkApiClient()) : undefined;
+    const localChildVera = localVera?.isAuthenticated() ? localVera : undefined;
+    const childAllows = (name: string) => isDelegableDesktopTool(name) &&
+      (!veraGateways.has(name) || Boolean(ownedVera || localChildVera));
+    const childDefinitions = () => this.enabledDefinitions().filter(tool => childAllows(tool.name));
+    const childAliases = tools.filter(tool => tool.label && childAllows(tool.label)).map(tool => tool.name);
+    const gateways = childAliases.map(alias => this.aliases.get(alias)!).filter(name => veraGateways.has(name));
+    const localGateways = new Map<string, ReturnType<typeof localChildVeraGateway>>();
+    this.controls.reportChildGateway(ownedVera ? 'managed' : localChildVera ? 'local_vera' : 'none', gateways.length);
+    let parentGrant: Promise<{ grant: string }> | undefined;
+    const grantFor = async (signal: AbortSignal) => {
+      this.checkOpen();
+      signal.throwIfAborted();
+      if (!ownedVera || !gateways.length) throw Error('SDK_MANAGED_VERA_GRANT_UNAVAILABLE');
+      parentGrant ??= ownedVera.request('/desktop-execution/v1/turns', {
+        method: 'POST', signal: this.ctrl.signal, body: { agentId: this._agentId,
+          conversationId: this._conversationId, connectionId: this.registryPinnedConnection, tools: gateways },
+      });
+      const { grant } = await waitForRead(parentGrant, signal);
+      if (typeof grant !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(grant)) throw Error('SDK_MANAGED_VERA_GRANT_INVALID');
+      this.checkOpen();
+      return grant;
+    };
+    if (ownedVera && gateways.length) this.invokeManagedVera = async (name, args, signal) => {
+      if (!gateways.includes(name)) throw Error('SDK_MANAGED_VERA_TOOL_NOT_GRANTED');
+      const grant = await grantFor(signal);
+      const result = await ownedVera.request<{ output: string; isError: boolean }>('/desktop-execution/v1/tools', {
+        method: 'POST', body: { name, args, conversationId: this._conversationId }, executionGrant: grant, signal,
+      });
+      return { ...result, output: result.output.replaceAll(grant, '[REDACTED]') };
+    };
+    const childActor = actor();
+    const childReceipts = new Map<string, { identity: string; work: ReturnType<typeof runChildTool> }>();
+    const runChildTool = async (
+      scope: { conversationId: string; agentId: string | null; managedGrant?: string },
+      call: { id: string; alias: string; input: unknown; signal: AbortSignal },
+    ) => {
+      const signal = AbortSignal.any([this.ctrl.signal, call.signal]);
+      const assertCurrent = () => {
+        this.checkOpen();
+        signal.throwIfAborted();
+        if (actor() !== childActor || this.controls!.nativeChildInputScope(scope.conversationId)?.agentId !== scope.agentId)
+          throw Error('SDK_CHILD_TOOL_SCOPE_CHANGED');
+      };
+      const output = (text: string, isError: boolean) => ({ content: [{ type: 'text' as const, text }], isError });
+      try {
+        assertCurrent();
+        const label = this.aliases.get(call.alias);
+        if (!label || !childAllows(label)) throw Error('SDK_CHILD_TOOL_NOT_GRANTED');
+        const operation = this.toolCatalog!.resolve(label, call.input, childDefinitions());
+        const approval = await this.requestPermission(operation.name, operation.args, signal);
+        assertCurrent();
+        if (approval.behavior !== 'allow') return output(approval.message ?? 'Child tool denied.', true);
+        const args = approval.updatedInput ?? operation.args;
+        if (operation.kind === 'discovery') {
+          this.toolCatalog!.resolve(label, args, childDefinitions());
+          return output(this.toolCatalog!.discovery(args, childDefinitions()), false);
+        }
+        this.toolCatalog!.validate(operation.name, args, childDefinitions());
+        const plan = this.planMode.checkPermission(operation.name, args);
+        if (plan.decision === 'deny') return output(plan.reason ?? 'Plan mode denied this tool.', true);
+        if (!veraGateways.has(operation.name)) {
+          const skillRead = operation.name === 'Skill' || operation.name === 'list_skills';
+          const result = await this.scheduler.run(operation.name, args, this.cwd, () => {
+            assertCurrent();
+            const currentPlan = this.planMode.checkPermission(operation.name, args);
+            if (currentPlan.decision === 'deny') throw Error(currentPlan.reason ?? 'Plan mode denied this tool.');
+            this.toolCatalog!.validate(operation.name, args, childDefinitions());
+            return runClientTool(operation.name, args, {
+              signal, agentId: skillRead ? this._agentId! : scope.agentId ?? undefined,
+              conversationId: scope.conversationId, workingDirectory: this.cwd, toolCallId: call.id,
+              agentMemory: skillRead ? this.memoryAccess : undefined,
+            });
+          });
+          assertCurrent();
+          return output(this.safe(result.output), result.isError);
+        }
+        if (operation.name === 'VeraMcpCallTool' &&
+            (typeof args.toolName !== 'string' || !isDelegableVeraTool(args.toolName)))
+          return output('SDK_CHILD_VERA_TOOL_NOT_GRANTED', true);
+        if (localChildVera) {
+          let run = localGateways.get(scope.conversationId);
+          if (!run) {
+            run = localChildVeraGateway(localChildVera, () => {
+              this.checkOpen();
+              if (actor() !== childActor || !localChildVera.isAuthenticated() ||
+                  this.controls!.nativeChildInputScope(scope.conversationId)?.agentId !== scope.agentId)
+                throw Error('SDK_CHILD_TOOL_SCOPE_CHANGED');
+            });
+            localGateways.set(scope.conversationId, run);
+          }
+          const result = await run(operation.name, args, signal);
+          assertCurrent();
+          return output(this.safe(result.output), result.isError);
+        }
+        if (!ownedVera || !scope.managedGrant) return output('A managed Vera child execution grant is required.', true);
+        const result = await ownedVera.request<{ output: string; isError: boolean }>('/desktop-execution/v1/tools', {
+          method: 'POST', body: { name: operation.name, args, conversationId: scope.conversationId },
+          executionGrant: scope.managedGrant, signal,
+        });
+        assertCurrent();
+        const filtered = operation.name === 'VeraMcpListTools' ? filterDelegatedVeraCatalog(result) : result;
+        return output(this.safe(filtered.output.replaceAll(scope.managedGrant, '[REDACTED]')), filtered.isError);
+      } catch (error) { return output(this.safe(error instanceof Error ? error.message : 'Child tool unavailable.'), true); }
+    };
+    this.controls.configureChildCallbacks(childAliases, (scope, call) => {
+      const key = JSON.stringify([scope.conversationId, call.id]);
+      const identity = json([call.alias, call.input]);
+      const previous = childReceipts.get(key);
+      if (previous?.identity === identity) return previous.work;
+      if (previous || childReceipts.size >= 512 || !call.id || call.id.length > 256)
+        return Promise.resolve({ content: [{ type: 'text', text: 'Child tool receipt is unavailable or conflicting.' }], isError: true });
+      const work = runChildTool(scope, call);
+      childReceipts.set(key, { identity, work });
+      this.work.add(work);
+      void work.finally(() => this.work.delete(work)).catch(() => undefined);
+      return work;
+    }, Boolean(ownedVera && gateways.length));
     const codexWorker = await actorCodexWorker(codexOwner);
     this.binding = await this.timing.measure('native_launch',()=>(this.dependencies.launch ?? this.dependencies.acquire ?? (request => desktopAppServers.acquire(request)))({
       scopeKey: this.scope!.key,
       controls: this.controls!,
+      ...(ownedVera && gateways.length ? {
+        createManagedChild: async (mode: 'fork' | 'isolated', request: Record<string, unknown>, signal: AbortSignal) =>
+          ownedVera.request<{ child: unknown; grant: string }>('/desktop-execution/v1/children', {
+            method: 'POST', signal, executionGrant: await grantFor(signal), body: { agentId: this._agentId, parentId: this._conversationId,
+              connectionId: this.registryPinnedConnection, mode, request, tools: gateways },
+          }),
+      } : {}),
       agentId: this._agentId!,
       conversationId: this._conversationId!,
       cwd: this.cwd,
@@ -720,7 +852,7 @@ export class DesktopSdkSession {
     void operation.finally(() => this.work.delete(operation)).catch(() => undefined);
     return operation;
   }
-  private async requestPermission(name: string, input: unknown): Promise<CanUseToolResponse> {
+  private async requestPermission(name: string, input: unknown, signal = this.ctrl.signal): Promise<CanUseToolResponse> {
     this.checkOpen();
     const plan = this.planMode.checkPermission(name, input as Record<string, unknown>);
     if (plan.decision === 'deny')
@@ -729,21 +861,21 @@ export class DesktopSdkSession {
       return { behavior: 'deny', message: 'Cowork approval policy is unavailable.' };
     let abort: () => void = () => undefined;
     const cancelled = new Promise<CanUseToolResponse>((resolve) => {
-      if (this.ctrl.signal.aborted) resolve({ behavior: 'deny', message: 'Cancelled.' });
+      if (signal.aborted) resolve({ behavior: 'deny', message: 'Cancelled.' });
       else {
         abort = () => resolve({ behavior: 'deny', message: 'Cancelled.' });
-        this.ctrl.signal.addEventListener('abort', abort, { once: true });
+        signal.addEventListener('abort', abort, { once: true });
       }
     });
     try {
       const result = await Promise.race([
-        this.options.canUseTool(name, input, this.ctrl.signal),
+        this.options.canUseTool(name, input, signal),
         cancelled,
       ]);
       this.checkOpen();
       return result;
     } finally {
-      this.ctrl.signal.removeEventListener('abort', abort);
+      signal.removeEventListener('abort', abort);
     }
   }
   private executeTool(id: string, alias: string, input: unknown, signal?: AbortSignal) {
@@ -821,6 +953,10 @@ export class DesktopSdkSession {
           const plan = this.planMode.checkPermission(name, args);
           if (plan.decision === 'deny') throw Error(plan.reason ?? 'Plan mode denied this tool.');
           if(this.aliases.get(alias)===DESKTOP_INVOKE)this.toolCatalog!.validate(name,args,this.enabledDefinitions());
+          if (this.invokeManagedVera && ['VeraMcpListTools', 'VeraMcpCallTool'].includes(name)) {
+            this.toolCatalog!.validate(name, args, this.enabledDefinitions());
+            return this.invokeManagedVera(name, args, executionSignal);
+          }
           return runClientTool(name, args, context);
         });
         return {

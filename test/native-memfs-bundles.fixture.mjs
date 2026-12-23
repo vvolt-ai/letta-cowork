@@ -32,7 +32,8 @@ export function cliVariants(){
  const version=JSON.parse(fs.readFileSync(path.join(path.dirname(cli),'package.json'),'utf8')).version;
  const prepared=safety.prepareSource(fs.readFileSync(cli,'utf8'),version);
  const start=prepared.indexOf(safety.START),end=prepared.indexOf(safety.END);
- let original=require('../scripts/native-codex-patch.cjs').restoreCodexPatch(prepared.slice(0,start)+safety.NEEDLE+prepared.slice(end+safety.END.length));
+ const unpatched=prepared.slice(0,start)+safety.NEEDLE+prepared.slice(end+safety.END.length);
+ const original=require('../scripts/native-child-tool-patch.cjs').restoreNativeChildToolPatch(require('../scripts/native-codex-patch.cjs').restoreCodexPatch(unpatched));
  if(!original.startsWith(NODE_HEADER)||sha(original)!==safety.STOCK_SHA256)throw Error('UNVERIFIED_FIXTURE_BASE');
  launcherVariants();
  // Node/Bun postinstall modifies only the wrapper; the SDK payload is identical.

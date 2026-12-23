@@ -13,6 +13,7 @@ export interface DesktopPoolRequest extends DesktopNativeOptions {
   controls: DesktopNativeControls;
   onWorkerActivity?: (event: OwnedWorkerActivity) => void;
   workerConnectionId?: string;
+  createManagedChild?: (mode: 'fork' | 'isolated', args: Record<string, unknown>, signal: AbortSignal) => Promise<{ child: unknown; grant: string }>;
 }
 interface RuntimeOwner { request: DesktopPoolRequest; released: boolean; }
 interface Host {
@@ -209,6 +210,46 @@ export class DesktopAppServerPool {
           startup = Promise.resolve().then(() => this.launch({...request, signal: controller.signal,
             onWorkerPacket: packet => progress.receive(packet),
             onWorkerProgressClosed: () => progress.close(),
+            childToolRequest: async (value, signal) => {
+              const data = value as { parentConversationId?: string; parentAgentId?: string } | null;
+              const matches = [...owners.values()].filter(owner => !owner.released &&
+                owner.request.conversationId === data?.parentConversationId && owner.request.agentId === data?.parentAgentId);
+              if (matches.length !== 1) throw Error('SDK_CHILD_TOOL_SCOPE_UNVERIFIED');
+              const { request: active } = matches[0];
+              const scopedSignal = AbortSignal.any([signal, active.signal]);
+              scopedSignal.throwIfAborted();
+              active.assertCurrent();
+              return active.controls.nativeChildToolRequest(value, scopedSignal);
+            },
+            beforeChildCreate: (path, bytes) => {
+              const fork = /\/conversations\/([^/]+)\/fork$/.exec(path)?.[1];
+              const data = JSON.parse(bytes.toString('utf8'));
+              if (data.is_subagent !== true) return;
+              const matches = [...owners.values()].filter(owner => !owner.released && !owner.request.signal.aborted &&
+                (fork ? owner.request.conversationId === fork : owner.request.agentId === data.parent_agent_id))
+                .flatMap(owner => owner.request.controls.pendingChildCreations(fork ? 'fork' : 'isolated').map(call => ({ owner, call })));
+              if (matches.length !== 1) throw Error('SDK_CHILD_CREATION_UNVERIFIED');
+              const { owner, call } = matches[0];
+              owner.request.assertCurrent();
+              owner.request.controls.assertExclusive();
+              call.creating = true;
+              const record = async (child: unknown, signal: AbortSignal, grant?: string) => {
+                const active = AbortSignal.any([signal, owner.request.signal]);
+                active.throwIfAborted();
+                owner.request.assertCurrent();
+                const cid = child && typeof child === 'object' && Reflect.get(child, 'id');
+                if (typeof cid !== 'string' || owner.released || releasedScopes.has(cid) ||
+                    this.runtimeOwners.has(runtimeKey({ ...owner.request, conversationId: cid })))
+                  throw Error('SDK_CHILD_CREATION_UNVERIFIED');
+                if (owner.request.createManagedChild && !grant) throw Error('SDK_CHILD_VERA_GRANT_MISSING');
+                await owner.request.controls.registerChildCreation(call, child, active, grant);
+                owner.request.assertCurrent();
+              };
+              return { record, ...(owner.request.createManagedChild ? {
+                create: (signal: AbortSignal) => owner.request.createManagedChild!(fork ? 'fork' : 'isolated', data,
+                  AbortSignal.any([signal, owner.request.signal])),
+              } : {}) };
+            },
             awaitRelayScope: async (method, path, signal) => {
               const cid = method === 'POST' && /\/conversations\/([^/]+)\/messages$/.exec(path)?.[1];
               if (!cid) return;

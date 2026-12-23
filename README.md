@@ -114,15 +114,10 @@ local settings/session files remain untouched; channel execution belongs to Vera
 
 ### Email Integration
 
-| Service | Description | Port | Documentation |
-|---------|-------------|------|----------------|
-| **Zoho Mail** | Email operations via local Express API | 4321 | [SKILL.md](skills/mails/SKILL.md) |
-
-The email server runs as a local OAuth callback handler for Zoho Mail. It provides:
-- Email fetching and search
-- **Fetch email by ID** - Get full email content by message ID
-- Attachment download
-- Multi-account support
+Agents use [Vera MCP](docs/vera-native-tool-access.md) with an authorized Zoho
+email channel for mailbox reads, attachments, and drafts. There is no local
+HTTP mailbox API or agent email sending. The existing desktop email UI and its
+local OAuth callback on port 4321 are separate.
 
 ### Agent Skills
 

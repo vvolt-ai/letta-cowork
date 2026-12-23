@@ -7,15 +7,10 @@ import { type BrowserWindow } from "electron";
 import express from "express";
 
 import { OAUTH_PORT } from "../helper.js";
-import { fetchAccountHandler, fetchFoldersHandler } from "./account-handlers.js";
-import { downloadAttachmentHandler, uploadToAgentHandler } from "./attachment-handlers.js";
 import { agentCapabilitiesHandler } from "./capabilities.js";
-import { draftEmailHandler, sendEmailHandler } from "./email-compose-handlers.js";
-import { fetchEmailsHandler, fetchEmailByIdHandler, searchEmailsHandler } from "./email-handlers.js";
 import { lettaConversationHandler, lettaMessagesHandler, lettaAgentHandler } from "./letta-handlers.js";
 import { neo4jExplainHandler, neo4jRunQueryHandler, neo4jRunReadQueryHandler } from './neo4j-handlers.js';
 import { oauthCallbackHandler } from "./oauth-handler.js";
-import { processedEmailsHandler } from "./processed-email-handlers.js";
 import { lettaRespondHandler } from "./respond-handler.js";
 
 /**
@@ -33,31 +28,8 @@ export function createExpressServer(mainWindow: BrowserWindow): express.Express 
   // ============================================
   api.get("/callback", oauthCallbackHandler);
 
-  // ============================================
-  // Account Endpoints
-  // ============================================
-  api.get("/fetchAccount", fetchAccountHandler);
-  api.get("/fetchFolders", fetchFoldersHandler);
-
-  // ============================================
-  // Email Endpoints
-  // ============================================
-  api.get("/fetchEmails", fetchEmailsHandler);
-  api.get("/fetchEmailById", fetchEmailByIdHandler);
-  api.get("/searchEmails", searchEmailsHandler);
-  api.post("/draftEmail", draftEmailHandler);
-  api.post("/sendEmail", sendEmailHandler);
-
-  // ============================================
-  // Attachment Endpoints
-  // ============================================
-  api.get("/downloadAttachment", downloadAttachmentHandler);
-  api.get("/uploadToAgent", uploadToAgentHandler);
-
-  // ============================================
-  // Processed Email Endpoints
-  // ============================================
-  api.get("/processedEmails", processedEmailsHandler);
+  // Mailbox operations are available to agents only through Vera Zoho channels.
+  // The callback above is for the desktop UI's existing OAuth flow.
 
   // ============================================
   // Letta API Endpoints

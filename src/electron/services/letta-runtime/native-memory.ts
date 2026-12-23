@@ -6,8 +6,8 @@ import type { AgentMemorySnapshot, SessionMemoryAccess, MemoryRevisionEvidence }
 // Exact 0.34.117 runtime payload. Upstream Node/Bun installs change only the
 // separate dist/letta.js wrapper. No prologue normalization or hash bypass.
 const PREPARED = new Set([
-  // Exact pinned payload with MemFS preservation AND the scoped Codex hook.
-  '5097dd1cddb7b5726bf7e78437ead331536bfc9507750fe1a6a9af13e8fafbe7',
+  // Exact pinned payload with MemFS preservation and scoped Codex/child hooks.
+  'a9e9f1797b1c8908358a731a7f2dcaed0dc153945d8ce7cd1a3b20c8304122e1',
 ]);
 const START = '/* COWORK_MEMFS_PRESERVE_V1_START */';
 const END = '/* COWORK_MEMFS_PRESERVE_V1_END */';

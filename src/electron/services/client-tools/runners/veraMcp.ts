@@ -79,7 +79,7 @@ function namespacedFetchOutput(output: string): string {
 const veraMcpListTools: ClientToolDefinition = {
   name: "VeraMcpListTools",
   description:
-    "Discover Vera tools by area/query; page with nextOffset. Use exact returned slugs/names/schemas. Listing grants no access; no match is not denial.",
+    "Discover Vera tools by area/query; page with nextOffset. For mailbox access, discover vera_list_channels under channels, then vera_list_email_accounts under email. Use the exact returned names and channel IDs. Listing grants no access; no match is not denial.",
   parameters: {
     type: "object",
     properties: {

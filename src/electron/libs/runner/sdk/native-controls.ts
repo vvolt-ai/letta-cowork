@@ -24,8 +24,11 @@ function nativeAgentLaunch(value: unknown): 'fork' | 'isolated' | 'unsupported' 
 }
 
 type NativeLaunchDecision = ReturnType<typeof nativeAgentLaunch>;
-type NativeCall = { runId: string; startedAt: number; mode: 'fork' | 'isolated'; launchFailed?: boolean; child?: NativeChild };
+type NativeCall = { runId: string; startedAt: number; mode: 'fork' | 'isolated'; launchFailed?: boolean; child?: NativeChild; creating?: boolean; registeredChild?: string; callbackHandle?: string; managedGrant?: string };
 const CHILD_STARTUP_TIMEOUT_MS = 90_000;
+type ChildCallback = (scope: { agentId: string | null; conversationId: string; managedGrant?: string }, call: {
+  id: string; alias: string; input: unknown; signal: AbortSignal;
+}) => Promise<{ content: unknown[]; isError: boolean }>;
 
 export class DesktopNativeControls {
   readonly messageId = randomUUID();
@@ -56,6 +59,19 @@ export class DesktopNativeControls {
   private readonly nativeAgentCalls = new Map<string, NativeCall>();
   private readonly nativeAgentApprovals = new Map<string, { runId: string; decision: NativeLaunchDecision }>();
   private readonly childDiagnostics = new Set<string>();
+  private childCallback?: ChildCallback;
+  private childAliases = new Set<string>();
+  private childTools: Frame[] = [];
+  private requireChildVeraGrant = true;
+  configureChildCallbacks(aliases: Iterable<string>, execute: ChildCallback, requireVeraGrant = true) {
+    if (this.submitted || this.childCallback) throw Error('SDK_CHILD_CALLBACK_POLICY_ALREADY_BOUND');
+    this.childAliases = new Set(aliases);
+    this.childCallback = execute;
+    this.requireChildVeraGrant = requireVeraGrant;
+  }
+  reportChildGateway(route: 'managed' | 'local_vera' | 'none', count: number) {
+    this.nativeChildDiagnostic(`${route}_gateway_${count}`);
+  }
   constructor(
     readonly agentId: string,
     readonly conversationId: string,
@@ -93,6 +109,8 @@ export class DesktopNativeControls {
           tool.timeout_ms = 300000;
         }
       this.aliases = aliases;
+      this.childTools = (m.external_tools ?? []).flatMap((group: Frame) =>
+        (group.tools ?? []).filter((tool: Frame) => this.childAliases.has(tool.name)).map((tool: Frame) => structuredClone(tool)));
       if (this.maxTurns !== undefined) {
         // Native step limits activate headless mode. Only exact callbacks may
         // pass that gate; actual user approval remains inside Cowork execution.
@@ -267,6 +285,7 @@ export class DesktopNativeControls {
         if (child.id === entry.subagent_id && child.conversationId === entry.conversation_id &&
             child.status !== 'completed' && child.status !== 'error') child.status = entry.status;
       } else if (!call.launchFailed && Date.now() - call.startedAt <= CHILD_STARTUP_TIMEOUT_MS &&
+          (!call.registeredChild || call.registeredChild === entry.conversation_id) &&
           ![...this.nativeAgentCalls.values()].some(other => other.child?.conversationId === entry.conversation_id)) {
         call.child = { id: entry.subagent_id, conversationId: entry.conversation_id, agentId: childAgentId, status: entry.status, submitted: false };
         this.nativeChildDiagnostic('verified_child');
@@ -278,6 +297,48 @@ export class DesktopNativeControls {
     this.childDiagnostics.add(reason);
     // Fixed labels only. No raw frames, IDs, prompts, arguments or exceptions.
     console.info('[sdk-native-child] ' + JSON.stringify({ reason }));
+  }
+  pendingChildCreations(mode: NativeCall['mode']) {
+    return [...this.nativeAgentCalls.values()].filter(call => call.mode === mode && !call.child &&
+      !call.creating && !call.launchFailed && Date.now() - call.startedAt <= CHILD_STARTUP_TIMEOUT_MS);
+  }
+  async registerChildCreation(call: NativeCall, value: unknown, signal: AbortSignal, grant?: string) {
+    this.assertExclusive();
+    if (!call.creating || call.launchFailed || call.registeredChild || !value || typeof value !== 'object')
+      throw Error('SDK_CHILD_CREATION_UNVERIFIED');
+    const receipt = value as Frame;
+    const cid = receipt.id;
+    const agentId = call.mode === 'fork' ? this.agentId : null;
+    if (typeof cid !== 'string' || !/^conv-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(cid) ||
+        cid === this.conversationId || receipt.agent_id !== agentId ||
+        (agentId === null && (receipt.parent_agent_id !== this.agentId || receipt.is_subagent !== true)))
+      throw Error('SDK_CHILD_CREATION_UNVERIFIED');
+    if (this.requireChildVeraGrant && this.childTools.length && (typeof grant !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(grant)))
+      throw Error('SDK_CHILD_VERA_GRANT_INVALID');
+    signal.throwIfAborted();
+    call.registeredChild = cid;
+    call.callbackHandle = randomUUID();
+    call.managedGrant = grant;
+  }
+  async nativeChildToolRequest(value: unknown, signal: AbortSignal) {
+    this.assertExclusive();
+    signal.throwIfAborted();
+    const request = value as Frame | null;
+    const cid = request?.conversationId;
+    const call = typeof cid === 'string' && [...this.nativeAgentCalls.values()].find(candidate =>
+      candidate.registeredChild === cid && candidate.callbackHandle && !candidate.launchFailed &&
+      candidate.child?.status !== 'completed' && candidate.child?.status !== 'error');
+    if (!request || !call || !this.childCallback || request.parentAgentId !== this.agentId ||
+        request.parentConversationId !== this.conversationId) throw Error('SDK_CHILD_TOOL_SCOPE_UNVERIFIED');
+    if (request.kind === 'catalog') {
+      this.nativeChildDiagnostic(this.childTools.length ? 'callback_catalog_served' : 'callback_catalog_empty');
+      return { tools: this.childTools, handle: call.callbackHandle };
+    }
+    const scope = this.nativeChildInputScope(cid);
+    if (request.kind !== 'invoke' || request.handle !== call.callbackHandle || !scope || !call.child?.submitted ||
+        !this.childAliases.has(request.alias) || typeof request.id !== 'string' || !request.id || request.id.length > 256)
+      throw Error('SDK_CHILD_TOOL_SCOPE_UNVERIFIED');
+    return this.childCallback({ ...scope, conversationId: cid, managedGrant: call.managedGrant }, { id: request.id, alias: request.alias, input: request.input, signal });
   }
   nativeChildInputScope(conversationId: string): { agentId: string | null } | undefined {
     for (const { child } of this.nativeAgentCalls.values()) {

@@ -14,12 +14,6 @@ export type {
   AgentCapabilitiesResponse,
   OAuthCallbackQuery,
   OAuthTokenResponse,
-  FetchEmailsQuery,
-  FetchEmailByIdQuery,
-  DownloadAttachmentQuery,
-  UploadToAgentQuery,
-  SearchEmailsQuery,
-  ProcessedEmailsQuery,
   LettaConversationQuery,
   LettaMessagesQuery,
 } from "./types.js";
@@ -29,10 +23,6 @@ export { SERVER_CONFIG, getServerPort, getServerBaseUrl } from "./config.js";
 
 // Re-export handlers for testing
 export { oauthCallbackHandler } from "./oauth-handler.js";
-export { fetchEmailsHandler, fetchEmailByIdHandler, searchEmailsHandler } from "./email-handlers.js";
-export { fetchAccountHandler, fetchFoldersHandler } from "./account-handlers.js";
-export { downloadAttachmentHandler, uploadToAgentHandler } from "./attachment-handlers.js";
-export { processedEmailsHandler } from "./processed-email-handlers.js";
 export { lettaConversationHandler, lettaMessagesHandler, lettaAgentHandler } from "./letta-handlers.js";
 export { lettaRespondHandler } from "./respond-handler.js";
 export { neo4jRunQueryHandler, neo4jRunReadQueryHandler, neo4jExplainHandler } from './neo4j-handlers.js';

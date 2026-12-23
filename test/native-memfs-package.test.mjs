@@ -34,3 +34,21 @@ test('unknown launcher contents are rejected, not normalized into a trusted body
  assert.throws(()=>safety.prepareSource(BUN_HEADER+source.slice(NODE_HEADER.length),safety.VERSION),/FINGERPRINT/);
  assert.throws(()=>safety.prepareSource(source.replaceAll('\n','\r\n'),safety.VERSION),/FINGERPRINT/);
 });
+
+test('the pinned child spawn hook strips agent secrets but preserves the scoped relay', () => {
+ const prepared=safety.prepareSource(cliVariants().node,safety.VERSION);
+ const marker='/* COWORK_CHILD_ENV_V1_START */';
+ assert.ok(prepared.includes(marker));
+ const hook=prepared.slice(prepared.indexOf(marker)+marker.length,prepared.indexOf('/* COWORK_CHILD_ENV_V1_END */'));
+ for(const enabled of ['1',undefined]) {
+  const childEnv={COWORK_NATIVE_CHILD_TOOLS:enabled,COWORK_RUNTIME_SECRET_NAMES:'FIXTURE_APP_TOKEN,FIXTURE_SECOND_TOKEN',
+   FIXTURE_APP_TOKEN:'fixture-first',FIXTURE_SECOND_TOKEN:'fixture-second',LETTA_API_KEY:'fixture-relay',
+   LETTA_BASE_URL:'http://127.0.0.1:1234',RUNTIME_ALLOWED_TOOLS:'stale'};
+  vm.runInNewContext(hook,{childEnv,RUNTIME_ALLOWED_TOOLS_ENV:'RUNTIME_ALLOWED_TOOLS'});
+  assert.equal(childEnv.FIXTURE_APP_TOKEN,enabled?undefined:'fixture-first');
+  assert.equal(childEnv.FIXTURE_SECOND_TOKEN,enabled?undefined:'fixture-second');
+  assert.equal(childEnv.LETTA_API_KEY,'fixture-relay');
+  assert.equal(childEnv.LETTA_BASE_URL,'http://127.0.0.1:1234');
+  assert.equal(childEnv.RUNTIME_ALLOWED_TOOLS,undefined);
+ }
+});

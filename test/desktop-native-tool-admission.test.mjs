@@ -7,6 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {admittedNativeTools,authorizeNativeTool} from '../dist-electron/libs/runner/sdk/native-tools.js';
 import {delegatedToolNames} from '../dist-electron/libs/runner/sdk/tool-grants.js';
 import {DesktopNativeControls} from '../dist-electron/libs/runner/sdk/native-controls.js';
+import {localChildVeraGateway} from '../dist-electron/libs/runner/sdk/child-tool-policy.js';
 import {DesktopSdkSession} from '../dist-electron/libs/runner/sdk/session.js';
 import {createCanUseToolHandler} from '../dist-electron/libs/runner/permission-handler.js';
 
@@ -54,6 +55,48 @@ test('headless budget manifest remains exact external aliases and refuses unackn
  const ack=JSON.parse(c.incoming(JSON.stringify({type:'runtime_start_response',success:true,runtime:{agent_id:A,conversation_id:C},execution_settings:{...outgoing.execution_settings,allowed_tools:['cowork_read','Read','Bash']}})));
  assert.equal(ack.success,false);assert.match(ack.error,/BUDGET_NOT_ACKNOWLEDGED/);
  assert.throws(()=>c.assertExclusive(),/BUDGET_NOT_ACKNOWLEDGED/);
+});
+
+test('a child creation receipt cannot register Vera callbacks without an opaque grant', async () => {
+ const parent='conv-'+randomUUID(), child='conv-'+randomUUID();
+ const controls=new DesktopNativeControls(A,parent);
+ const name='cowork_fixture_VeraMcpListTools_0';
+ controls.configureChildCallbacks([name],async()=>assert.fail('catalog lookup must not invoke a tool'));
+ controls.outgoing(JSON.stringify({type:'runtime_start',agent_id:A,conversation_id:parent,external_tools:[{tools:[{name}]}]}));
+ const receipt={id:child,agent_id:A};
+ const call={runId:'fixture-run',startedAt:Date.now(),mode:'fork',creating:true};
+ const signal=new AbortController().signal;
+ for(const grant of [undefined, '', 'not a grant', 'a'.repeat(4097)])
+  await assert.rejects(controls.registerChildCreation(call,receipt,signal,grant),/SDK_CHILD_VERA_GRANT_INVALID/);
+ assert.equal(call.registeredChild,undefined,'a rejected grant did not register the child');
+ await controls.registerChildCreation(call,receipt,signal,'fixture-opaque-grant');
+ assert.equal(call.registeredChild,child);
+});
+
+test('local child Vera delegation pins discovered native and configured routes without recursive delegation', async () => {
+ let dispatches=0, current=true;
+ const api={
+  mcpFetchVisibleTools:async()=>({isError:false,output:JSON.stringify({tools:[
+   {toolName:'vera_list_email_accounts',serverSlug:'vera_native',annotations:{readOnlyHint:true}},
+   {toolName:'vera_delete_email',serverSlug:'vera_native',annotations:{readOnlyHint:true}},
+   {toolName:'vera_execute_agent_on_server',serverSlug:'vera_native'},
+   {toolName:'odoo_search',serverSlug:'verivolt_prod'},
+  ]})}),
+  mcpInvokeVisibleTool:async()=>{dispatches++;return {isError:false,output:'synthetic'};},
+ };
+ const run=localChildVeraGateway(api,()=>{if(!current)throw Error('scope changed');});
+ const signal=new AbortController().signal;
+ const invoke=toolName=>run('VeraMcpCallTool',{toolName},signal);
+ assert.equal((await invoke('vera_list_email_accounts')).isError,true);
+ const list=JSON.parse((await run('VeraMcpListTools',{area:'email'},signal)).output);
+ assert.deepEqual(list.tools.map(t=>t.toolName),['vera_list_email_accounts','verivolt_prod__odoo_search']);
+ for(const name of ['vera_delete_email','vera_execute_agent_on_server','fixture__vera_list_email_accounts','other__odoo_search'])
+  assert.equal((await invoke(name)).isError,true);
+ assert.equal((await invoke('vera_list_email_accounts')).isError,false);
+ assert.equal((await invoke('verivolt_prod__odoo_search')).isError,false);
+ current=false;
+ await assert.rejects(invoke('vera_list_email_accounts'),/scope changed/);
+ assert.equal(dispatches,2);
 });
 
 async function sessionFixture(options,use,expectedFailure){

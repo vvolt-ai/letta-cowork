@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
 const {applyCodexPatch,restoreCodexPatch} = require('./native-codex-patch.cjs');
+const {applyNativeChildToolPatch,restoreNativeChildToolPatch} = require('./native-child-tool-patch.cjs');
 const VERSION = '0.34.117';
 const STOCK_SHA256 = 'c1de8796e231630daf8ce640bd0ae01ebc2bd65fb22cba7daefe6479f851794a';
 // Upstream now patches dist/letta.js, not the exported runtime payload.
@@ -16,7 +17,7 @@ const VALUE = 'if (process.env.VERA_MANAGED_MEMFS_PRESERVE !== "1") await remove
 const hash = text => createHash('sha256').update(text).digest('hex');
 function prepareSource(source, version) {
   if (version !== VERSION) throw Error('MEMFS_SAFETY_UNSUPPORTED_CODE_VERSION');
-  source = restoreCodexPatch(source);
+  source = restoreNativeChildToolPatch(restoreCodexPatch(source));
   let original = source;
   const start = source.indexOf(START), end = source.indexOf(END);
   if (start >= 0 || end >= 0) {
@@ -26,7 +27,7 @@ function prepareSource(source, version) {
   }
   const observed = hash(original), sites = original.split(NEEDLE).length - 1;
   if (!STOCK_SHA256S.includes(observed) || sites !== 1) throw Error('MEMFS_SAFETY_BUNDLE_FINGERPRINT_MISMATCH: version='+version+' sha256='+observed+' refusalSites='+sites+'; expected a pinned Node or upstream Bun launcher bundle.');
-  return applyCodexPatch(original.replace(NEEDLE, START+'\n'+VALUE+'\n'+END));
+  return applyNativeChildToolPatch(applyCodexPatch(original.replace(NEEDLE, START+'\n'+VALUE+'\n'+END)));
 }
 function main() {
   const cli = require.resolve('@letta-ai/letta-code', {paths:[path.join(__dirname,'..')]});

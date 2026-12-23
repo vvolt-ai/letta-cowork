@@ -243,18 +243,11 @@ If ALL routed sessions succeed → mark-as-read in Zoho + persist ID
 
 **Current state:** Polling-based, renderer-driven, localStorage-backed. **Not yet:** durable queue, retry engine, dead-letter inbox.
 
-### Email Endpoints (local Express on `:4321`)
+### Agent email access
 
-| Endpoint | Purpose |
-|---|---|
-| `GET /connect` `/callback` | Zoho OAuth |
-| `GET /fetchAccount` | List Zoho accounts |
-| `GET /fetchFolders` | List folders |
-| `GET /fetchEmails` | Paginated email list |
-| `GET /fetchEmailById` | Full email content |
-| `GET /searchEmails` | Search by query |
-| `GET /downloadAttachment` | Download + upload attachments (PDFs → markdown) |
-| `POST /neo4j/runReadQuery` | Execute Neo4j read |
+Agents use [Vera MCP](docs/vera-native-tool-access.md) with an authorized Zoho
+email channel. The local Express mailbox proxy is retired; `GET /callback` on
+port 4321 remains for the desktop UI's OAuth flow.
 
 ---
 

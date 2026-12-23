@@ -26,6 +26,16 @@ Use exact returned `toolName`/schema. Native names are unprefixed `vera_*`; gove
 
 Native invocation rechecks the current catalog before one call. No arbitrary base URL, token, user/organization override or alternate-principal fallback is accepted. Login/logout/server changes invalidate pending responses; same-identity token refresh remains supported. Native and configured tool calls disable automatic authentication replay and reject redirects. A transport error after submission is **unconfirmed**, not safe to retry. Inspect the original operation receipt, especially for sends, writes and remote execution. Cancellation of an HTTP read does not prove a remote process stopped.
 
+## Zoho email channels
+
+Discover `vera_list_channels` in `channels`, then `vera_list_email_accounts` in
+`email`. Use the exact discovered tool name and accessible channel ID. The same
+gateway applies whether the Cowork model connection is local or Vera-managed.
+The desktop-local HTTP mailbox proxy is retired. Port 4321 still handles the
+desktop UI's OAuth callback; it is not an alternative mailbox route. If an older
+`email-processing` skill copy mentions a desktop-local fallback, do not use it.
+Keep email draft-only.
+
 ## What an unavailable result means
 
 Discovery includes `catalogs`, `searchedCatalogs`, `coverage` and pagination. A configured-catalog page may be partial; continue using that catalog's returned cursor/offset rather than assuming a globally complete inventory.

@@ -34,6 +34,11 @@ export interface DesktopNativeOptions {
   authorizeCancellation?: (agentId: string, runIds: readonly string[]) => boolean;
   awaitRelayScope?: (method: string, path: string, signal: AbortSignal) => Promise<void>;
   authorizeRelayRequest?: (method: string, path: string, bytes: Buffer) => void;
+  beforeChildCreate?: (path: string, bytes: Buffer) => {
+    create?: (signal: AbortSignal) => Promise<{ child: unknown; grant: string }>;
+    record(child: unknown, signal: AbortSignal, grant?: string): Promise<void>;
+  } | undefined;
+  childToolRequest?: (value: unknown, signal: AbortSignal) => Promise<unknown>;
   signal: AbortSignal;
   executablePath?: string;
   cliPath?: string;
@@ -141,13 +146,16 @@ export function desktopNativeEnvironment(
   ]) {
     if (process.env[key]) env[key] = process.env[key];
   }
+  const scopedRuntime = snapshotNativeRuntimeEnv(runtimeEnv);
   return {
     ...env,
-    ...snapshotNativeRuntimeEnv(runtimeEnv),
+    ...scopedRuntime,
     HOME: home,
     USERPROFILE: home,
     ELECTRON_RUN_AS_NODE: '1',
     LETTA_DISABLE_CRON_SCHEDULER: '1',
+    COWORK_NATIVE_CHILD_TOOLS: '1',
+    COWORK_RUNTIME_SECRET_NAMES: Object.keys(scopedRuntime).join(','),
     LETTA_BASE_URL: providerURL,
     LETTA_MEMFS_BASE_URL: providerURL,
     ...(memoryEnabled ? { VERA_MANAGED_MEMFS_PRESERVE: '1' } : {}),
@@ -290,6 +298,23 @@ export async function startDesktopAppServer(
         return;
       }
       options.assertCurrent();
+      if (path === '/_cowork/child-tool') {
+        if (method !== 'POST' || !options.childToolRequest || req.headers.authorization !== `Bearer ${relayToken}`) {
+          res.writeHead(403).end();
+          return;
+        }
+        let bytes = 0;
+        const parts: Buffer[] = [];
+        for await (const chunk of req) {
+          bytes += chunk.length;
+          if (bytes > 1024 * 1024) throw Error('SDK_RELAY_REQUEST_TOO_LARGE');
+          parts.push(Buffer.from(chunk));
+        }
+        const result = await options.childToolRequest(JSON.parse(Buffer.concat(parts).toString('utf8')), ctrl.signal);
+        ctrl.signal.throwIfAborted();
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(result));
+        return;
+      }
       const decoded = decodeURIComponent(path);
       if (
         !path.startsWith('/') ||
@@ -315,6 +340,19 @@ export async function startDesktopAppServer(
       if (options.awaitRelayScope) await options.awaitRelayScope(method, target.pathname, ctrl.signal);
       ctrl.signal.throwIfAborted();
       if (options.authorizeRelayRequest) options.authorizeRelayRequest(method, target.pathname, Buffer.concat(chunks));
+      const registerChild = method === 'POST' && options.beforeChildCreate &&
+        /\/conversations\/(?:ephemeral|[^/]+\/fork)$/.test(target.pathname)
+        ? options.beforeChildCreate(target.pathname, Buffer.concat(chunks)) : undefined;
+      if (registerChild?.create) {
+        // The server creates the child and binds its grant in the same request.
+        // Only the provider receipt is visible to the native process.
+        const created = await registerChild.create(ctrl.signal);
+        await registerChild.record(created.child, ctrl.signal, created.grant);
+        options.assertCurrent();
+        ctrl.signal.throwIfAborted();
+        res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(JSON.stringify(created.child));
+        return;
+      }
       if (!options.authorizeRelayRequest && req.method === 'POST' && /\/messages$/.test(target.pathname) && options.signal.aborted)
         throw Error('SDK_NEW_MODEL_INPUT_AFTER_STOP_DENIED');
       if (!options.authorizeRelayRequest && /\/cancel$/.test(target.pathname)) {
@@ -363,6 +401,28 @@ export async function startDesktopAppServer(
       for (const key of ['content-type', 'cache-control']) {
         const value = response.headers.get(key);
         if (value) out[key] = value;
+      }
+      if (registerChild && response.ok) {
+        // Record the exact provider receipt before the launcher can start a
+        // subprocess or select its first tool catalog.
+        const reader = response.body?.getReader();
+        const chunks: Uint8Array[] = [];
+        let size = 0;
+        try {
+          if (reader) for (;;) {
+            const item = await reader.read();
+            if (item.done) break;
+            size += item.value.length;
+            if (size > 1024 * 1024) throw Error('SDK_RELAY_REQUEST_TOO_LARGE');
+            chunks.push(item.value);
+          }
+        } finally { await reader?.cancel().catch(() => undefined); }
+        const receipt = Buffer.concat(chunks);
+        await registerChild.record(JSON.parse(receipt.toString('utf8')), ctrl.signal);
+        ctrl.signal.throwIfAborted();
+        options.assertCurrent();
+        res.writeHead(response.status, out).end(receipt);
+        return;
       }
       res.writeHead(response.status, out);
       phase = 'response_stream';

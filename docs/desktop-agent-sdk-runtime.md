@@ -367,6 +367,44 @@ The existing primary/shared checkout access, AgentMemory tool, memory dialog, sc
 
 Cowork tools retain trusted agent/conversation/account/CWD context, runtime secrets, patches, extensions and explicit remote routing. Children cannot recursively call Task/Agent or widen their parent's tool subset. Different-agent children do not inherit the parent's secret environment. Existing blocking-only Task behavior and its concurrency/time limits remain.
 
+The native `Agent` launch path is separate from that older managed-child path.
+On pinned 0.34.117 it launches a separate CLI process; the parent App Server's
+callbacks are not a child tool catalog. For Vera-managed sessions, Electron
+obtains a parent grant from Vera and has Vera create the exact fork or detached
+child and bind an expiring child grant. The native process receives only the
+provider creation receipt. Its first input is built after it retrieves the
+child's admitted Cowork definitions through the authenticated loopback relay.
+Desktop discovery and dispatch share the same filtered parent tool catalog. The
+child can load skills through the parent's approved project, bundled, and memory
+skill roots when those tools are enabled. Skill text is not a tool or credential
+grant. The child does not inherit approvals, recursive delegation, direct memory
+administration, or Electron tools that launch an unscoped subprocess.
+
+A local Letta model connection is not a managed Vera registry target. When the
+parent is signed in to Vera and has the Vera gateway tools, Cowork brokers the
+child's allowed native, governed graph, and configured MCP calls through the same
+Vera sign-in and exact discovered tool name, without switching model providers.
+Vera still checks each resource and operation. Owner-only operations such as
+recursive execution, raw remote/sandbox execution and email delivery are excluded.
+Without the Vera sign-in and parent gateway, the local child gets no Vera tools.
+
+Raw agent runtime secrets are removed before the native child process starts.
+Credential-backed Vera tools resolve their credentials in the existing broker.
+A shell-only helper that needs a secret (for example the Tracker helper) needs
+its own scoped execution route; loading the skill is not a substitute.
+
+For a mailbox check, discover `vera_list_channels` and `vera_list_email_accounts`
+through `VeraMcpListTools`, then invoke the exact returned names through
+`VeraMcpCallTool` using an accessible email channel ID. Missing gateway tools
+mean the child could not make the request; they do not indicate a Zoho denial.
+
+Electron keeps both grants outside the native process and renderer. A child call
+uses its own conversation, approval decision, cancellation signal and receipt
+key. Stopping local work does not prove an accepted external action stopped.
+Missing endpoints, stale grants and account changes fail closed without switching
+routes or replaying a possibly executed call. Roll out the Vera server endpoints
+before distributing a Desktop build that uses them.
+
 ## Startup latency and request-local profiling
 
 Source update2026-10-29: low-risk first wave, not a claim about production latency. Canonical conversation/agent/account validation still happens before setup. An explicitly requested model equal to the retrieved conversation model causes no redundant PATCH/confirmation read; real changes retain update+readback validation.
