@@ -158,7 +158,7 @@ export const bashTool: ClientToolDefinition = {
             run_in_background: {
                 type: "boolean",
                 description:
-                    "Set to true to run this command in the background. Use TaskOutput to read the output later.",
+                    "Set to true to run this command in the background. Use BashOutput to read the output later.",
             },
         },
         required: ["command", "description"],

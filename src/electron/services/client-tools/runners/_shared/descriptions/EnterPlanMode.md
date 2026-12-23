@@ -17,7 +17,7 @@ You can also enter plan mode proactively when:
 
 ## Rules while in plan mode
 
-- READ-ONLY tools are allowed: Read, Glob, Grep, LS, ViewImage, TodoWrite, Skill, BashOutput, TaskOutput
+- READ-ONLY tools are allowed: Read, Glob, Grep, LS, ViewImage, TodoWrite, Skill, BashOutput
 - WRITE tools (Write, Edit, MultiEdit, ApplyPatch) are allowed ONLY targeting your assigned plan file
 - Bash is allowed only for read-only commands (ls, cat, grep, git status, etc.)
 - Task is NOT allowed — finish your plan first, then exit, then dispatch

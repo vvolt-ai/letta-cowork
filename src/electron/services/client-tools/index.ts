@@ -64,15 +64,15 @@ function register(def: ClientToolDefinition): void {
 //   BashOutput, KillBash, EnterPlanMode, ExitPlanMode,
 //   Task/TaskOutput/TaskStop, ViewImage, Memory/MemoryApplyPatch,
 //   MessageChannel, ReadLSP.
+// Delegation is native-only; legacy launch/output/stop definitions aren't registered.
+const LEGACY_DELEGATION_TOOLS = new Set(['Task', 'TaskOutput', 'TaskStop']);
 register(bashTool);
 register(setWorkingDirectoryTool);
 register(wakeTool);
 register(agentMemoryTool);
-for (const tool of lettaCodeTools) register(tool);
-// Upstream renamed the wire-facing Task to Agent. Preserve Task for replay;
-// both names use exactly the same executor and no-model-override schema.
-const delegatedTaskTool = registry.get("Task");
-if (delegatedTaskTool) register({ ...delegatedTaskTool, name: "Agent" });
+for (const tool of lettaCodeTools) {
+    if (!LEGACY_DELEGATION_TOOLS.has(tool.name)) register(tool);
+}
 register(skillTool);
 register(listSkillsTool);
 for (const tool of productivityTools) register(tool);
@@ -111,7 +111,7 @@ const NATIVE_AUTO_REPLACEMENTS = new Set([
     'Bash', 'Agent', 'SetWorkingDirectory',
 ]);
 export function getClientToolsForWire(options?: { nativeAuto?: boolean }): ClientToolWireDef[] {
-    return Array.from(registry.values()).filter(tool => !options?.nativeAuto || !NATIVE_AUTO_REPLACEMENTS.has(tool.name)).map((t) => ({
+    return Array.from(registry.values()).filter(tool => !LEGACY_DELEGATION_TOOLS.has(tool.name) && (!options?.nativeAuto || !NATIVE_AUTO_REPLACEMENTS.has(tool.name))).map((t) => ({
         name: t.name,
         description: t.description,
         parameters: t.parameters,
