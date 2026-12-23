@@ -6,13 +6,26 @@ export function isChatReasoningEffort(value: unknown): value is ChatReasoningEff
     value === 'high' || value === 'xhigh' || value === 'max';
 }
 
-/** These are fields consumed by Letta Code's available-models catalog. No provider or model-name inference. */
-export function advertisedReasoningEfforts(model: unknown): ChatReasoningEffort[] {
-  const record = model as { reasoning_capabilities?: { supported_efforts?: unknown }; reasoning_levels?: unknown } | null;
+const GPT_6_2_SOL_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+
+/** Shared by the model picker and the runtime check for the selected handle. */
+export function supportedReasoningEfforts(model: unknown): ChatReasoningEffort[] {
+  const record = model as {
+    handle?: string;
+    name?: string;
+    reasoning_capabilities?: { supported_efforts?: unknown };
+    reasoning_levels?: unknown;
+  } | null;
   if (!record || typeof record !== 'object') return [];
   const supported = record.reasoning_capabilities?.supported_efforts;
   const levels = Array.isArray(supported) ? supported : record.reasoning_levels;
-  return Array.isArray(levels) ? [...new Set(levels.filter(isChatReasoningEffort))] : [];
+  if (Array.isArray(levels)) return [...new Set(levels.filter(isChatReasoningEffort))];
+
+  // Some BYOK catalogs omit tier metadata for this exact model. Match its ID,
+  // not the display label or a model family, and never override an explicit list.
+  const handle = record.handle?.trim() || record.name;
+  const modelId = handle?.slice(handle.lastIndexOf('/') + 1);
+  return modelId === 'gpt-6.2-sol' ? [...GPT_6_2_SOL_EFFORTS] : [];
 }
 
 export function readReasoningEffort(settings: unknown): unknown {

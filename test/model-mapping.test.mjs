@@ -36,9 +36,20 @@ test('falls back to name for older servers without model handles', () => {
   assert.equal(model.name, 'legacy-model');
 });
 
-test('uses only the model tiers advertised by Letta, in the same order', () => {
+test('preserves the tiers advertised by Letta in the same order', () => {
   const model = mapLettaModel({ name: 'fixture', provider_type: 'chatgpt_oauth', reasoning_capabilities: { supported_efforts: ['medium', 'high', 'xhigh', 'max'] }, reasoning_levels: ['low'] });
   assert.deepEqual(model.reasoningEfforts, ['medium', 'high', 'xhigh', 'max']);
   assert.deepEqual(mapLettaModel({ name: 'fixture', reasoning_levels: ['none', 'minimal', 'medium', 'invalid'] }).reasoningEfforts, ['none', 'minimal', 'medium']);
   assert.equal(mapLettaModel({ name: 'fixture', provider_type: 'openai', reasoning_effort: 'medium' }).reasoningEfforts, undefined);
+});
+
+test('supplies the five GPT-6.2 Sol tiers only when the exact model has no advertised tier list', () => {
+  const sol = { handle: 'fixture-byok/gpt-6.2-sol', name: 'gpt-6.2-sol', provider_category: 'byok' };
+  const expected = ['low', 'medium', 'high', 'xhigh', 'max'];
+  assert.deepEqual(mapLettaModel(sol).reasoningEfforts, expected);
+  assert.deepEqual(mapLettaModel({ name: sol.name }).reasoningEfforts, expected);
+  assert.deepEqual(mapLettaModel({ ...sol, reasoning_levels: ['high'] }).reasoningEfforts, ['high']);
+  assert.equal(mapLettaModel({ ...sol, reasoning_capabilities: { supported_efforts: [] } }).reasoningEfforts, undefined);
+  assert.equal(mapLettaModel({ ...sol, handle: 'fixture-byok/gpt-6.2-sol-preview' }).reasoningEfforts, undefined);
+  assert.equal(mapLettaModel({ name: 'other-model', display_name: 'gpt-6.2-sol' }).reasoningEfforts, undefined);
 });

@@ -71,8 +71,10 @@ The new card does not implement finer native-initialization telemetry. Existing 
 
 ### Composer model and effort
 
-The effort menu shows only the tiers Letta advertises for the exact selected
-model, including Extra High and Max when available. **Keep current effort** does
+The effort menu uses the tiers Letta advertises for the exact selected model.
+If the catalog omits an effort list for `gpt-6.2-sol`, Cowork offers Low, Medium,
+High, Extra High, and Max. An explicitly advertised list takes precedence in
+both the menu and runtime validation. **Keep current effort** does
 not make an effort override. The **Reasoning** toggle still only controls
 activity display. Cowork sends the selection through Letta's native app-server
 protocol and verifies the settings on the named conversation before sending the

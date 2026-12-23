@@ -14,7 +14,7 @@ import {
 } from '@letta-ai/letta-agent-sdk';
 import type { Letta } from '@letta-ai/letta-client';
 import type { ChatReasoningEffort } from '../../../../shared/chat-reasoning-effort.js';
-import { advertisedReasoningEfforts, applyConversationEffort, isChatReasoningEffort, readReasoningEffort } from './reasoning-effort.js';
+import { applyConversationEffort, isChatReasoningEffort, readReasoningEffort, supportedReasoningEfforts } from './reasoning-effort.js';
 import { getVeraCoworkApiClient } from '../../../api/index.js';
 import {
   createLettaRuntimeClient,
@@ -635,7 +635,7 @@ export class DesktopSdkSession {
       const available = await readWithDeadline((signal) => this.scope!.client.models.list({}, { signal }),
         this.ctrl.signal, 15000, 'SDK_MODEL_EFFORT_CATALOG_TIMEOUT');
       this.checkOpen();
-      if (!available.some((entry) => entry.handle === model && advertisedReasoningEfforts(entry).includes(reasoningEffort)))
+      if (!available.some((entry) => entry.handle === model && supportedReasoningEfforts(entry).includes(reasoningEffort)))
         throw Error('SDK_MODEL_EFFORT_NOT_ADVERTISED');
       await this.timing.measure('model_update', () => applyConversationEffort(
         this.native!, this.controls!.scope, model, reasoningEffort, conversation.context_window_limit,

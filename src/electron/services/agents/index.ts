@@ -4,7 +4,7 @@ import { loadFavoriteAgents } from './favorite-agents.js';
 import { getVeraCoworkApiClient } from "../../api/index.js";
 import { createLettaRuntimeClient, getLettaRuntimeConfig, veraRuntimeActorIdentity } from "../letta-runtime/index.js";
 import { discoverRegisteredLettaAgents, requireLettaRegistryTarget } from './provider-registry.js';
-import { advertisedReasoningEfforts } from '../../libs/runner/sdk/reasoning-effort.js';
+import { supportedReasoningEfforts } from '../../libs/runner/sdk/reasoning-effort.js';
 import type { ChatReasoningEffort } from '../../../shared/chat-reasoning-effort.js';
 
 export interface LettaConnection {
@@ -312,7 +312,7 @@ export function mapLettaModel(model: Letta.Model): LettaModel {
     provider_category?: "base" | "byok" | null;
   };
   const handle = raw.handle?.trim() || raw.name;
-  const reasoningEfforts = advertisedReasoningEfforts(raw);
+  const reasoningEfforts = supportedReasoningEfforts(raw);
 
   return {
     // The API's `name` is only the provider-local model name (for example,
