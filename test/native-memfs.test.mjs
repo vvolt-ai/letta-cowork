@@ -97,8 +97,8 @@ test('an unanswered native memory preparation times out without blocking the nex
 });
 test('runtime verifies both pinned launcher variants and rejects tampered bytes',async()=>{
  const root=await fs.mkdtemp(join(tmpdir(),'cowork-memfs-launcher-'));const cli=join(root,'letta.js');
- try{await fs.writeFile(join(root,'package.json'),JSON.stringify({version:'0.34.110'}));
- for(const source of Object.values(cliVariants())){const prepared=safety.prepareSource(source,'0.34.110');await fs.writeFile(cli,prepared);await assertNativeMemoryPrepared(cli);await fs.writeFile(cli,prepared+'unexpected');await assert.rejects(assertNativeMemoryPrepared(cli),/FINGERPRINT/);}
+ try{await fs.writeFile(join(root,'package.json'),JSON.stringify({version:safety.VERSION}));
+ for(const source of Object.values(cliVariants())){const prepared=safety.prepareSource(source,safety.VERSION);await fs.writeFile(cli,prepared);await assertNativeMemoryPrepared(cli);await fs.writeFile(cli,prepared+'unexpected');await assert.rejects(assertNativeMemoryPrepared(cli),/FINGERPRINT/);}
  }finally{await fs.rm(root,{recursive:true,force:true});}
 });
 test('memory-on and memory-off hosts have distinct boundaries and the preservation environment is explicit',()=>{
@@ -107,7 +107,7 @@ test('memory-on and memory-off hosts have distinct boundaries and the preservati
  assert.equal(desktopNativeEnvironment('/fixture','http://127.0.0.1:1','fixture',true).VERA_MANAGED_MEMFS_PRESERVE,'1');assert.equal(desktopNativeEnvironment('/fixture','http://127.0.0.1:1','fixture').VERA_MANAGED_MEMFS_PRESERVE,undefined);
 });
 test('version-pinned preservation patch leaves refusal marking intact and rejects drift',async()=>{
- const cli=require.resolve('@letta-ai/letta-code'),source=await fs.readFile(cli,'utf8');assert.equal(safety.prepareSource(source,'0.34.110'),source);assert.throws(()=>safety.prepareSource(source+'drift','0.34.110'),/FINGERPRINT/);assert.throws(()=>safety.prepareSource(source,'0.0.0'),/VERSION/);
+ const cli=require.resolve('@letta-ai/letta-code'),source=await fs.readFile(cli,'utf8');assert.equal(safety.prepareSource(source,safety.VERSION),source);assert.throws(()=>safety.prepareSource(source+'drift',safety.VERSION),/FINGERPRINT/);assert.throws(()=>safety.prepareSource(source,'0.0.0'),/VERSION/);
  const guard=source.slice(source.indexOf(safety.START)+safety.START.length,source.indexOf(safety.END));let deletions=0,unavailable=false;
  await vm.runInNewContext('(async()=>{'+guard+';markMemoryUnavailable(agentId);})()',{process:{env:{VERA_MANAGED_MEMFS_PRESERVE:'1'}},agentId:A,err:Error('HTTP 403'),removeRefusedCheckout:async()=>{deletions++;},markMemoryUnavailable:()=>{unavailable=true;}});
  assert.equal(deletions,0);assert.equal(unavailable,true);

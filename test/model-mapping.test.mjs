@@ -35,3 +35,10 @@ test('falls back to name for older servers without model handles', () => {
 
   assert.equal(model.name, 'legacy-model');
 });
+
+test('uses only the model tiers advertised by Letta, in the same order', () => {
+  const model = mapLettaModel({ name: 'fixture', provider_type: 'chatgpt_oauth', reasoning_capabilities: { supported_efforts: ['medium', 'high', 'xhigh', 'max'] }, reasoning_levels: ['low'] });
+  assert.deepEqual(model.reasoningEfforts, ['medium', 'high', 'xhigh', 'max']);
+  assert.deepEqual(mapLettaModel({ name: 'fixture', reasoning_levels: ['none', 'minimal', 'medium', 'invalid'] }).reasoningEfforts, ['none', 'minimal', 'medium']);
+  assert.equal(mapLettaModel({ name: 'fixture', provider_type: 'openai', reasoning_effort: 'medium' }).reasoningEfforts, undefined);
+});

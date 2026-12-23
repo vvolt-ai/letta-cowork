@@ -131,6 +131,8 @@ export class ProviderDispatchedSession implements RunnerAgentSession {
       this.target.agentId !== this.settings.agentId
     )
       throw Error('AGENT_SESSION_OWNER_CHANGED');
+    if (this.settings.reasoningEffort !== undefined && this.target.runtime?.desktopTransport !== 'letta-native')
+      throw Error('SDK_MODEL_EFFORT_UNSUPPORTED_TRANSPORT');
     this.delegate = this.factories.create({
       target: this.target,
       settings: this.settings,

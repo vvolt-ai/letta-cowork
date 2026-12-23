@@ -1,5 +1,25 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-23
+
+Exact Letta Code **0.34.117** / Agent SDK **0.8.111** replace 0.34.110 / 0.8.104.
+The SDK peer requires Code `>=0.34.117 <0.35.0`. Bun lock changes are limited to
+the two package records and pins. Direct Letta Client 1.12.1 and Node engines
+are unchanged. Published tarball integrity and source tags match Code
+`46f561cd6711cdc8222be509e1bc80c8ecb77c9c` and SDK
+`1f8086c9d3ef3a3897d69440eba52227569439fa`.
+
+Stock payload SHA-256: `c1de8796e231630daf8ce640bd0ae01ebc2bd65fb22cba7daefe6479f851794a`.
+Prepared payload SHA-256: `5097dd1cddb7b5726bf7e78437ead331536bfc9507750fe1a6a9af13e8fafbe7`.
+All existing MemFS/Codex patch anchors still match exactly once. See the
+[runtime contract](desktop-agent-sdk-runtime.md#current-pair--2026-12-23-activation-separate)
+for changes and product limits. Installing dependencies does not restart Cowork.
+
+Electron/renderer build and the composer browser fixtures passed. The staged
+runtime passed 88 focused Node tests, including MemFS readiness and startup.
+The wider UI suite still has the pre-existing schedule-picker source assertion
+failure; no broader clean-suite result is claimed.
+
 ## Paired runtime upgrade — 2026-12-20
 
 Exact Letta Code **0.34.110** and Agent SDK **0.8.104** replace 0.34.105 and

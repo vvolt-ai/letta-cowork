@@ -10,6 +10,7 @@ import {isPromptTurnRunning,markStopRequested,requestConversationStop} from '../
 import { sendProgress } from '../../../../../utils/send-progress';
 import { sendPrompt } from '../../../../../utils/send-prompt';
 import { generateSessionTitle } from "../../../../../utils/session";
+import type { ChatReasoningEffort } from '../../../../../../shared/chat-reasoning-effort';
 
 import type { ChatAttachment, ClientEvent, MessageContentItem } from "../../../../../types";
 
@@ -19,6 +20,7 @@ export interface SendMessageOptions {
   text?: string;
   content?: MessageContentItem[];
   attachments?: ChatAttachment[];
+  reasoningEffort?: ChatReasoningEffort;
 }
 
 export interface UsePromptActionsOptions {
@@ -36,7 +38,6 @@ export interface UsePromptActionsResult {
   handleStopAndResend: (options?: SendMessageOptions) => Promise<void>;
   handleStop: () => void;
   handleSlashCommand: (rawPrompt: string) => Promise<boolean>;
-  handleStartFromModal: () => void;
 }
 
 export function usePromptActions(
@@ -98,6 +99,7 @@ export function usePromptActions(
             allowedTools: DEFAULT_ALLOWED_TOOLS,
             agentId: newConversationAgentId.trim() || undefined,
             model: requestModel,
+            reasoningEffort: options?.reasoningEffort,
             permissionMode,
           },
         }, scope);
@@ -119,6 +121,7 @@ export function usePromptActions(
             agentId: activeSession?.agentId,
             lettaConnectionId: activeSession?.lettaConnectionId ?? "",
             model: requestModel,
+            reasoningEffort: options?.reasoningEffort,
             permissionMode,
           },
         }, scope);
@@ -173,6 +176,7 @@ export function usePromptActions(
           agentId: activeSession?.agentId,
           lettaConnectionId: activeSession?.lettaConnectionId ?? "",
           model: requestModel,
+          reasoningEffort: options?.reasoningEffort,
           permissionMode,
         },
       }, scope);
@@ -211,6 +215,7 @@ export function usePromptActions(
           agentId: activeSession?.agentId,
           lettaConnectionId: activeSession?.lettaConnectionId ?? "",
           model: requestModel,
+          reasoningEffort: options?.reasoningEffort,
           permissionMode,
         },
       }, scope);
@@ -230,14 +235,6 @@ export function usePromptActions(
     setPrompt,
     appendCliResult,
   });
-
-  const handleStartFromModal = useCallback(() => {
-    if (!cwd.trim()) {
-      setGlobalError("Working Directory is required to start a session.");
-      return;
-    }
-    handleSend();
-  }, [cwd, handleSend, setGlobalError]);
 
   useEffect(() => {
     if (!pendingStart) {
@@ -282,6 +279,5 @@ export function usePromptActions(
     handleStopAndResend,
     handleStop,
     handleSlashCommand,
-    handleStartFromModal,
   };
 }

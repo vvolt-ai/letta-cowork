@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdir} from 'node:fs/promises';
+import {mkdtemp} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {chromium} from 'playwright';
 const origin='http://127.0.0.1:5198';
-const server=spawn('bun',['run','dev:react','--host','127.0.0.1','--port','5198','--strictPort'],{detached:true,stdio:['ignore','pipe','pipe']});
+const screenshots=await mkdtemp(join(tmpdir(),'cowork-prompt-controls-'));
+const server=spawn('bun',['run','dev:react','--host','127.0.0.1','--port','5198','--strictPort','--bypass-lock'],{detached:true,stdio:['ignore','pipe','pipe']});
 let output='',browser;server.stdout.on('data',x=>output+=x);server.stderr.on('data',x=>output+=x);
 try{
  let ready=false;for(let i=0;i<100;i++){if(server.exitCode!==null)throw Error(output.slice(-1000));try{const r=await fetch(origin+'/test/prompt-controls.fixture.html');if(r.ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,100));}assert(ready);
@@ -20,7 +23,7 @@ try{
  assert(Math.abs(modelBox.y-reasoningBox.y)<12);
  assert.equal(await model.evaluate(el=>Boolean(el.closest('.promptControls'))),true);
  assert.equal(await page.locator('textarea').evaluate(el=>Boolean(el.closest('.promptControls'))),false);
- const prompt=page.getByPlaceholder('Ask Vera anything…');
+ const prompt=page.getByRole('textbox',{name:'Message',exact:true});
  // Count real synchronous storage writes and layout measurements on the input path.
  await prompt.evaluate(el=>{
    window.typingMetrics={writes:0,measurements:0};
@@ -36,10 +39,10 @@ try{
  assert(typingMetrics.measurements>0 && typingMetrics.measurements<='Typing should stay responsive'.length,'at most one resize measurement per keystroke');
  await prompt.fill('line\n'.repeat(30));await page.waitForTimeout(100);
  assert.equal(await prompt.evaluate(el=>el.style.overflowY),'auto');
- assert.equal(await prompt.evaluate(el=>parseFloat(el.style.height)),252);
+ assert.equal(await prompt.evaluate(el=>parseFloat(el.style.height)),168);
  await prompt.fill('Keep this draft while controls change');await page.waitForTimeout(100);
  assert.equal(await prompt.evaluate(el=>el.style.overflowY),'hidden');
- assert(await prompt.evaluate(el=>parseFloat(el.style.height)<252));
+ assert(await prompt.evaluate(el=>parseFloat(el.style.height)<168));
  await reasoning.click();assert.equal(await reasoning.getAttribute('aria-pressed'),'false');await reasoning.click();
  await permission.selectOption('standard');assert.equal((await page.evaluate(()=>window.promptFixture.snapshot())).permission,'standard');await permission.selectOption('unrestricted');
  assert((await page.evaluate(()=>window.typingMetrics.writes))>0,'actual preference changes must still persist');
@@ -53,7 +56,7 @@ try{
  assert.equal((await page.evaluate(()=>window.promptFixture.snapshot())).model,'EngineeringChatGPT/gpt-6.1-sol');
  assert.equal(await model.getAttribute('aria-expanded'),'false');assert.equal(await prompt.inputValue(),'Keep this draft while controls change');
  await model.click();assert.equal(await engineering.getAttribute('aria-expanded'),'true');assert.equal(await personal.getAttribute('aria-expanded'),'false');
- await mkdir('test-results/prompt-controls',{recursive:true});await page.screenshot({path:'test-results/prompt-controls/account-groups.png',fullPage:true});
+ await page.screenshot({path:join(screenshots,'account-groups.png'),fullPage:true});
  await personal.click();assert.equal(await personal.getAttribute('aria-expanded'),'true');await engineering.click();assert.equal(await engineering.getAttribute('aria-expanded'),'false');
  const search=page.getByPlaceholder('Search models or accounts');await search.fill('Fixture model B');assert.equal(await engineering.getAttribute('aria-expanded'),'true');assert.equal(await personal.count(),0);
  await search.press('Enter');assert.equal((await page.evaluate(()=>window.promptFixture.snapshot())).model,'EngineeringChatGPT/gpt-6.1-sol');
@@ -62,16 +65,33 @@ try{
  await page.getByRole('tab',{name:/Hosted/}).click();assert.equal(await engineering.count(),0);await page.getByRole('option').filter({hasText:'Fixture model A'}).click();assert.equal((await page.evaluate(()=>window.promptFixture.snapshot())).model,'fixture/model-a');
  assert.equal(await prompt.inputValue(),'Keep this draft while controls change');
  await model.click();await page.keyboard.press('Escape');assert.equal(await page.getByRole('region',{name:'Available models'}).count(),0);
- await mkdir('test-results/prompt-controls',{recursive:true});await page.screenshot({path:'test-results/prompt-controls/wide.png',fullPage:true});
+ await page.screenshot({path:join(screenshots,'wide.png'),fullPage:true});
  for(const width of [600,380,320]){
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
   await model.click();const box=await page.getByRole('region',{name:'Available models'}).boundingBox();assert(box.x>=-1);assert(box.x+box.width<=width+1);await page.keyboard.press('Escape');
  }
- await page.screenshot({path:'test-results/prompt-controls/narrow.png',fullPage:true});
+ await page.screenshot({path:join(screenshots,'narrow.png'),fullPage:true});
  await page.setViewportSize({width:1440,height:900});await page.goto(origin+'/test/prompt-controls.fixture.html?panel');await model.waitFor();await model.click();
  const menu=await page.getByRole('region',{name:'Available models'}).boundingBox();assert(menu.x>=-1);assert(menu.x+menu.width<=1441);
  await page.keyboard.press('Escape');
  assert.deepEqual(await page.evaluate(()=>window.promptFixture.snapshot().calls),[]);assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
- console.log(JSON.stringify({fixtureOnly:true,verified:['Full access left; Reasoning then model right','real PromptInput controls below input','reasoning and model state unchanged','permission selection retained','draft preserved','upward menu in viewport at wide/narrow/fullWidth sizes','Escape closes menu','distinct account groups with counts and selected-account expansion','expand/collapse and account/model search','same-provider account handle preservation','Hosted/BYOK grouping','no model/provider/IPC sends']}));
+ const effort=page.getByRole('combobox',{name:'Reasoning effort',exact:true});
+ assert.equal(await effort.isDisabled(),true);
+ await model.click();await search.fill('Personal model Sol');await search.press('Enter');
+ await effort.locator('option[value="medium"]').waitFor({state:'attached'});
+ assert.deepEqual(await effort.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','medium']);
+ await model.click();await search.fill('Fixture model B');await search.press('Enter');
+ assert.deepEqual(await effort.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','low','medium','high','xhigh','max']);
+ await effort.selectOption({label:'Extra High'});await effort.selectOption({label:'Max'});
+ assert.equal(await reasoning.getAttribute('aria-pressed'),'true','effort does not change the activity display preference');
+ await prompt.fill('Use max effort on the fixture');await prompt.press('Enter');
+ await page.waitForFunction(()=>window.promptFixture.snapshot().calls.length===1);
+ const submitted=await page.evaluate(()=>window.promptFixture.submission(0));
+ assert.equal(submitted.payload.reasoningEffort,'max');assert.equal(submitted.payload.model,'EngineeringChatGPT/gpt-6.1-sol');
+ await page.evaluate(()=>window.promptFixture.receipt(0,'accepted'));
+ await model.click();assert.equal(await page.getByRole('tab',{name:/Recent/}).count(),0);
+ assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('cowork:recent-models:'))),false);
+ assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
+ console.log(JSON.stringify({fixtureOnly:true,verified:['layout across wide/narrow/fullWidth sizes','drafts and permission controls','Hosted/BYOK groups and search','catalog-specific steps and exact Max payload','no local model history or live requests']}));
 }finally{await browser?.close();try{process.kill(-server.pid,'SIGTERM');}catch{server.kill('SIGTERM');}}

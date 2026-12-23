@@ -78,7 +78,26 @@ After a separately authorized app restart/new session, check only
 for an authorized read-only count. No real credentials, production reads, memory
 cleanup, restart, commit, push or deployment are part of the source tests.
 
-## Current pair — 2026-12-20 (activation separate)
+## Current pair — 2026-12-23 (activation separate)
+
+Cowork pins Letta Code **0.34.117** and Agent SDK **0.8.111**. The native
+handshake, pool identity and bundle fingerprints have moved together. See the
+[release delta](https://github.com/letta-ai/letta-code/compare/v0.34.110...v0.34.117).
+
+- **Native only:** permission/trust checks and nested script scope fixes run
+  where Cowork delegates to Letta. Organization file restrictions supplied by
+  Letta's connected-computer registration are not a policy feed for Cowork's
+  local app server or for tools executed through Cowork/Vera callbacks.
+- **Intentionally restricted:** Cowork registers external desktop callbacks
+  with `auto_background: false`. The upstream background-after-cancel fix does
+  not turn those callbacks into detached jobs. Native child activity is still
+  displayed only for verified parent/child ownership; the version does not add
+  a Cowork reconnect or browser takeover UI.
+- **Unchanged:** no supported SDK Recent-model history. The SDK convenience
+  effort type still omits `max`; Cowork retains the scoped native command for
+  catalog-advertised tiers. No local Recent tracker.
+
+## Previous pair — 2026-12-20 (historical receipt)
 
 Cowork pins Letta Code **0.34.110** and Agent SDK **0.8.104**. The SDK requires
 Code `>=0.34.110 <0.35.0`; the direct Letta client remains **1.12.1**. The strict

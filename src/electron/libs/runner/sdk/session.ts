@@ -13,6 +13,8 @@ import {
   type AnyAgentTool,
 } from '@letta-ai/letta-agent-sdk';
 import type { Letta } from '@letta-ai/letta-client';
+import type { ChatReasoningEffort } from '../../../../shared/chat-reasoning-effort.js';
+import { advertisedReasoningEfforts, applyConversationEffort, isChatReasoningEffort, readReasoningEffort } from './reasoning-effort.js';
 import { getVeraCoworkApiClient } from '../../../api/index.js';
 import {
   createLettaRuntimeClient,
@@ -67,6 +69,7 @@ export interface DesktopSdkSessionOptions {
   conversationId?: string;
   cwd?: string;
   model?: string;
+  reasoningEffort?: ChatReasoningEffort;
   lettaConnectionId?: string;
   permissionMode?: 'standard' | 'acceptEdits' | 'unrestricted' | 'strict';
   canUseTool?: (name: string, input: unknown, signal?: AbortSignal) => Promise<CanUseToolResponse>;
@@ -147,7 +150,7 @@ async function openSdk(
     if (
       info.backend !== 'api' ||
       info.protocol_version !== 1 ||
-      info.letta_code_version !== '0.34.110' ||
+      info.letta_code_version !== '0.34.117' ||
       !info.capabilities.runtime_start
     )
       throw Error('SDK_NATIVE_HOST_INCOMPATIBLE');
@@ -448,6 +451,9 @@ export class DesktopSdkSession {
   private async initializeOnce(): Promise<SDKInitMessage> {
     const codexOwner = actor();
     this.checkOpen();
+    const { model, reasoningEffort } = this.options;
+    if (reasoningEffort !== undefined && (!isChatReasoningEffort(reasoningEffort) || !model?.includes('/') || this.options.memoryDisabled))
+      throw Error('SDK_MODEL_EFFORT_UNSUPPORTED_SETTINGS');
     this.scope = this.options.scope ?? captureDesktopSdkScope(this.options.lettaConnectionId);
     this.scheduler = schedulers.get(this.scope) ?? new SdkToolScheduler();
     schedulers.set(this.scope, this.scheduler);
@@ -462,7 +468,7 @@ export class DesktopSdkSession {
     if (!this._conversationId) {
       const created = await this.timing.measure('conversation_create',()=>client.conversations.create({
         agent_id: this._agentId!,
-        ...(this.options.model ? { model: this.options.model } : {}),
+        ...(this.options.model && reasoningEffort === undefined ? { model: this.options.model } : {}),
       }));
       this._conversationId = created.id;
     }
@@ -472,12 +478,14 @@ export class DesktopSdkSession {
       throw Error('SDK_CONVERSATION_AGENT_MISMATCH');
     this._agentId = conversation.agent_id;
     if (!this._agentId) throw Error('SDK_CANONICAL_AGENT_REQUIRED');
+    if (reasoningEffort !== undefined && (this._conversationId === 'default' || this._conversationId === this._agentId || conversation.id !== this._conversationId))
+      throw Error('SDK_MODEL_EFFORT_REQUIRES_NAMED_CONVERSATION');
     if (this._agentId !== admittedAgentId) await this.admitRegistryTarget();
     this.model = this.options.model ?? conversation.model ?? '';
     this.checkOpen();
     this.ownerKey = this.scope.key + ':' + this._conversationId;
     await this.claimConversationOwner();
-    if (this.options.model&&this.options.model!==conversation.model) {
+    if (reasoningEffort === undefined && this.options.model&&this.options.model!==conversation.model) {
       await this.timing.measure('model_update',()=>client.conversations.update(this._conversationId!, { model: this.options.model }));
       this.checkOpen();
       const confirmed = await this.timing.measure('model_confirm',()=>this.readConversation('SDK_CONVERSATION_CONFIRMATION_TIMEOUT'));
@@ -622,6 +630,23 @@ export class DesktopSdkSession {
     this.checkOpen();
     if (ready.agentId !== this._agentId || ready.conversationId !== this._conversationId)
       throw Error('SDK_RUNTIME_IDENTITY_MISMATCH');
+    if (reasoningEffort !== undefined && model && (conversation.model !== model || readReasoningEffort(conversation.model_settings) !== reasoningEffort)) {
+      this.controls!.assertExclusive();
+      const available = await readWithDeadline((signal) => this.scope!.client.models.list({}, { signal }),
+        this.ctrl.signal, 15000, 'SDK_MODEL_EFFORT_CATALOG_TIMEOUT');
+      this.checkOpen();
+      if (!available.some((entry) => entry.handle === model && advertisedReasoningEfforts(entry).includes(reasoningEffort)))
+        throw Error('SDK_MODEL_EFFORT_NOT_ADVERTISED');
+      await this.timing.measure('model_update', () => applyConversationEffort(
+        this.native!, this.controls!.scope, model, reasoningEffort, conversation.context_window_limit,
+        () => { this.checkOpen(); this.controls!.assertExclusive(); }, async () => {
+          const confirmed = await this.timing.measure('model_confirm', () => this.readConversation('SDK_CONVERSATION_CONFIRMATION_TIMEOUT'));
+          return confirmed.id === this._conversationId && confirmed.agent_id === this._agentId &&
+            confirmed.model === model && readReasoningEffort(confirmed.model_settings) === reasoningEffort;
+        },
+      ));
+      this.checkOpen();
+    }
     let nativeMemoryVerified = false;
     if (this.options.memoryDisabled !== true) {
       if (!this.binding.memoryDirectory) throw Error('SDK_MEMFS_NOT_LOADED');

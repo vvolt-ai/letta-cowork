@@ -694,7 +694,6 @@ export interface AppState {
   pendingStart: boolean;
   globalError: string | null;
   sessionsLoaded: boolean;
-  showStartModal: boolean;
   historyRequested: Set<string>;
   coworkSettings: CoworkSettings;
   selectedModel: string;
@@ -718,7 +717,6 @@ export interface AppState {
   setCwd: (cwd: string) => void;
   setPendingStart: (pending: boolean) => void;
   setGlobalError: (error: string | null) => void;
-  setShowStartModal: (show: boolean) => void;
   setActiveSessionId: (id: string | null, fetchHistory?: boolean) => void;
   openExistingConversation: (conversation: ExistingConversationSelection, options?: { activate?: boolean }) => void;
   renameSession: (sessionId: string, title: string) => void;
@@ -769,7 +767,6 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
   pendingStart: false,
   globalError: null,
   sessionsLoaded: false,
-  showStartModal: false,
   historyRequested: new Set(),
   coworkSettings: {
     showWhatsApp: true,
@@ -801,7 +798,6 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
       pendingStart: false,
       globalError: null,
       sessionsLoaded: false,
-      showStartModal: false,
       historyRequested: new Set(),
       newConversationAgentId: "",
           rejectedModels: [],
@@ -871,14 +867,13 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
       const remainder = unchanged ? '' : currentDraft;
       composerDrafts[scope] = '';
       composerDrafts[`chat:${startedSessionId}`] = remainder;
-      return { composerDrafts, activeSessionId: startedSessionId, prompt: remainder, pendingStart: false, showStartModal: false };
+      return { composerDrafts, activeSessionId: startedSessionId, prompt: remainder, pendingStart: false };
     }
     return { composerDrafts, ...(unchanged && currentScope === scope ? { prompt: '' } : {}), ...(scope.startsWith('new:') && startedSessionId ? {pendingStart:false} : {}) };
   }),
   setCwd: (cwd) => set({ cwd }),
   setPendingStart: (pendingStart) => set({ pendingStart }),
   setGlobalError: (globalError) => set({ globalError }),
-  setShowStartModal: (showStartModal) => set({ showStartModal }),
   setActiveSessionId: (id, fetchHistory = true) => {
     // NOTE: Do NOT stop running sessions on conversation switch.
     // Background sessions should continue running while the user browses other conversations.
@@ -1167,7 +1162,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           };
         }
 
-        set({ sessions: nextSessions, sessionsLoaded: true, showStartModal: event.payload.sessions.length === 0 });
+        set({ sessions: nextSessions, sessionsLoaded: true });
 
         if (event.payload.sessions.length === 0) {
           get().setActiveSessionId(null);
@@ -1422,11 +1417,10 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
             // Consume the new-chat draft only once startup is confirmed.
             get().setPrompt("");
             get().setActiveSessionId(sessionId);
-            set({ pendingStart: false, showStartModal: false, prompt: "", globalError: null });
+            set({ pendingStart: false, prompt: "", globalError: null });
           } else {
             set({
               pendingStart: false,
-              showStartModal: true,
               ...(status === "error" ? { globalError: resolvedError ?? "Failed to start session." } : {}),
             });
           }
@@ -1440,7 +1434,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           rootState.globalError?.includes("Failed to start session")
         ) {
           get().setActiveSessionId(sessionId);
-          set({ showStartModal: false, prompt: "", globalError: null });
+          set({ prompt: "", globalError: null });
         }
         break;
       }
@@ -1455,7 +1449,6 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         const nextHistoryRequested = new Set(state.historyRequested);
         nextHistoryRequested.delete(sessionId);
 
-        const hasRemaining = Object.keys(nextSessions).length > 0;
         const composerDrafts = { ...state.composerDrafts };
         delete composerDrafts[`chat:${sessionId}`];
         if (state.activeSessionId === sessionId) get().setPrompt("");
@@ -1464,7 +1457,6 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
           composerDrafts,
           sessions: nextSessions,
           historyRequested: nextHistoryRequested,
-          showStartModal: !hasRemaining,
         });
 
         if (state.activeSessionId === sessionId) {
@@ -1859,7 +1851,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
       }
 
       case "runner.error": {
-        set(state=>({ globalError: state.globalError===sessionErrorMessage('SDK_STOP_NOT_VERIFIED')?state.globalError:sessionErrorMessage(event.payload.message), pendingStart: false, showStartModal: true }));
+        set(state=>({ globalError: state.globalError===sessionErrorMessage('SDK_STOP_NOT_VERIFIED')?state.globalError:sessionErrorMessage(event.payload.message), pendingStart: false }));
         break;
       }
 

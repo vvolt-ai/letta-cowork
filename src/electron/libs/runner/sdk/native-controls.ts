@@ -104,6 +104,8 @@ export class DesktopNativeControls {
         };
       }
     }
+    if (m.type === 'update_model' && (!this.same(m) || this.submitted))
+      throw Error('SDK_MODEL_EFFORT_SCOPE_NOT_CONFIRMED');
     if (m.type === 'input' && m.payload?.kind === 'create_message') {
       if (
         !this.same(m) ||

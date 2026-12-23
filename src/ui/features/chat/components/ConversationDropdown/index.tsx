@@ -23,7 +23,7 @@ function formatDate(timestamp?: string | null): string {
   }
 }
 
-/** Shared presentation extracted from StartSessionModal. Loading uses the
+/** Shared conversation-picker presentation. Loading uses the
  * existing listLettaConversations API, not a feature-specific endpoint. */
 export function ConversationDropdown({
   value,

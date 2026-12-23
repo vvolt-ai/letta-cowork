@@ -106,6 +106,7 @@ export async function handleStartSession(
             preferredAgentId: agentId,
             lettaConnectionId,
             model,
+            reasoningEffort: options.reasoningEffort,
             permissionMode,
             session: sessionConfig,
             onEvent: (e) => {

@@ -5,8 +5,8 @@ import {useAppStore} from '../src/ui/store/useAppStore';
 import type {ClientEvent} from '../src/ui/types';
 const models = [
   {name:'fixture/model-a',display_name:'Fixture model A',provider_type:'openai',provider_name:'Hosted OpenAI',provider_category:'base'},
-  {name:'EngineeringChatGPT/gpt-6.1-sol',display_name:'Fixture model B',provider_type:'openai',provider_name:'EngineeringChatGPT',provider_category:'byok'},
-  {name:'chatgpt-plus-pro/gpt-6.1-sol',display_name:'Personal model Sol',provider_type:'openai',provider_name:'chatgpt-plus-pro',provider_category:'byok'},
+  {name:'EngineeringChatGPT/gpt-6.1-sol',display_name:'Fixture model B',provider_type:'chatgpt_oauth',provider_name:'EngineeringChatGPT',provider_category:'byok',reasoningEfforts:['low','medium','high','xhigh','max']},
+  {name:'chatgpt-plus-pro/gpt-6.1-sol',display_name:'Personal model Sol',provider_type:'openai',provider_name:'chatgpt-plus-pro',provider_category:'byok',reasoningEfforts:['medium']},
 ];
 const calls: string[]=[];
 const events: ClientEvent[]=[];
@@ -20,6 +20,7 @@ useAppStore.setState({activeSessionId:null,newConversationAgentId:'fixture-agent
 const panel=new URLSearchParams(location.search).has('panel');
 (window as any).promptFixture={
   snapshot:()=>{const state=useAppStore.getState();return{model:state.selectedModel,permission:state.permissionMode,reasoning:state.showReasoningInChat,prompt:state.prompt,calls};},
+  submission:(index:number)=>events[index],
   select:(id:string)=>{const state=useAppStore.getState();state.handleServerEvent({type:'session.status',payload:{sessionId:id,status:'idle',agentId:'fixture-agent'}});state.setActiveSessionId(id,false);},
   receipt:(index:number,phase:'preparing'|'queued'|'dispatched'|'accepted'|'failed')=>{
     const event=events[index];if(!event||!('payload' in event)||!('clientRequestId' in event.payload))throw Error('No correlated fixture submission');

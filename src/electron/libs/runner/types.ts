@@ -57,6 +57,7 @@ export type RunnerOptions = {
   agentScopeHint?: string;
   lettaConnectionId?: string;
   model?: string;
+  reasoningEffort?: import('../../../shared/chat-reasoning-effort.js').ChatReasoningEffort;
   permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict";
   onEvent: (event: ServerEvent) => void;
   onSessionUpdate?: (updates: { lettaConversationId?: string;agentId?:string;lettaConnectionId?:string }) => void;

@@ -66,7 +66,7 @@ export function sessionErrorMessage(value:unknown):string{
  if(/\b401\b|unauthori[sz]ed|authentication failed|authentication expired|please login again|invalid api key|expired token|sign.?in required|AUTH_REQUIRED/i.test(text))return MESSAGES.auth;
  if(/\b403\b|forbidden|permission denied|not authorized|access denied/i.test(text))return MESSAGES.permission;
  if(/\b404\b|conversation.*not found|agent.*not found|resource.*not found/i.test(text))return MESSAGES.missing;
- if(/Invalid model|unsupported model|model.*not supported|SDK_WORKER_INCOMPATIBLE|invalid request|validation failed/i.test(text))return MESSAGES.model;
+ if(/Invalid model|unsupported model|model.*not supported|SDK_MODEL_EFFORT_|reasoning tier found for model|reasoningEffort requires a model from listModels|SDK_WORKER_INCOMPATIBLE|invalid request|validation failed/i.test(text))return MESSAGES.model;
  if(/^(?:Error:\s*)?interrupted\b/i.test(text.trim()))return MESSAGES.interrupted;
  if(/AbortError|timed? ?out|timeout|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|fetch failed|network error|connection.*(?:lost|closed|failed)|socket.*(?:closed|disconnected)|\b(?:429|500|502|503|504)\b|temporarily unavailable|active or queued work/i.test(text))return TEMPORARY_SESSION_ERROR;
  return MESSAGES.unknown;

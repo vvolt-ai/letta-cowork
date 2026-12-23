@@ -5,7 +5,6 @@ import { SuperAdminPanel } from "./features/admin/SuperAdminPanel";
 import { LoginScreen } from "./features/auth/components/LoginScreen";
 import { ChatWorkspace } from "./features/chat/components/ChatWorkspace";
 import { ProjectExplorerPanel } from "./features/chat/components/ProjectExplorerPanel";
-import { StartSessionModal } from "./features/chat/components/StartSessionModal";
 import { InnerPageLayout } from "./features/layout/components/InnerPageLayout";
 import { WorkspaceLayout } from "./features/layout/components/WorkspaceLayout";
 import { Sidebar } from "./features/sidebar/components/Sidebar";
@@ -118,6 +117,7 @@ function FullApp() {
     return Number.isFinite(stored) ? clampSidebarWidth(stored) : DEFAULT_SIDEBAR_WIDTH;
   });
   const handleServerEvent = useAppStore((s) => s.handleServerEvent);
+  const hasEmptySessionList = useAppStore((s) => s.sessionsLoaded && !s.activeSessionId && Object.keys(s.sessions).length === 0);
   const { coworkSettings, updateCoworkSettings } = useCoworkSettings();
 
   // Email APIs
@@ -199,14 +199,8 @@ function FullApp() {
   // Session controller - provides activeSessionId and session management
   const {
     activeSessionId,
-    showStartModal,
-    setShowStartModal,
     globalError,
     setGlobalError,
-    prompt,
-    setPrompt,
-    cwd,
-    setCwd,
     pendingStart,
     activeSession,
     messages,
@@ -215,7 +209,6 @@ function FullApp() {
     handlePermissionResult,
     isLettaEnvConfigured,
     handleStartSessionClick,
-    handleStartWithAgent,
   } = useSessionController({ connected, sendEvent });
 
   // Message window hook - must be called after useSessionController to get activeSessionId
@@ -313,31 +306,18 @@ function FullApp() {
     void handleStartSessionClick(setLettaEnvOpen, agentId);
   }, [handleStartSessionClick, setLettaEnvOpen]);
 
-  // Wrapped handleStartWithAgent for StartSessionModal - just updates env and lets the modal close
-  // The session.start event is already sent by handleStartWithAgent
-  const handleStartWithAgentAndStart = useCallback(async (
-    agentId: string,
-    model?: string,
-    conversationId?: string,
-    lettaConnectionId?: string,
-  ) => {
-    await handleStartWithAgent(agentId, model, conversationId, lettaConnectionId);
-    // Don't call handleStartFromModal - handleStartWithAgent already sends session.start
-    setShowStartModal(false);
-  }, [handleStartWithAgent, setShowStartModal]);
-
+  // An empty workspace already has a composer. Only missing setup needs a dialog.
   useEffect(() => {
-    if (!showStartModal) return;
+    if (!isAuthenticated || !hasEmptySessionList) return;
     let cancelled = false;
     isLettaEnvConfigured().then((configured) => {
       if (cancelled || configured) return;
-      setShowStartModal(false);
       setLettaEnvOpen(true);
     });
     return () => {
       cancelled = true;
     };
-  }, [isLettaEnvConfigured, setShowStartModal, showStartModal]);
+  }, [hasEmptySessionList, isAuthenticated, isLettaEnvConfigured, navigationScope, setLettaEnvOpen]);
 
   // Listen for auth-expired event from main process
   useEffect(() => {
@@ -680,6 +660,7 @@ function FullApp() {
             </InnerPageLayout>
           ) : (
             <ChatWorkspace
+              key={navigationScope}
               title={activeSession?.title}
               agentName={activeSession ? activeSession.agentName : navigationAgentOwner===navigationScope?navigationAgentName:undefined}
               agentId={activeSession?.agentId}
@@ -822,18 +803,6 @@ function FullApp() {
           </div>
         </div>
       ) : null}
-
-      {showStartModal && (
-        <StartSessionModal
-          cwd={cwd}
-          prompt={prompt}
-          pendingStart={pendingStart}
-          onCwdChange={setCwd}
-          onPromptChange={setPrompt}
-          onStart={handleStartWithAgentAndStart}
-          onClose={() => setShowStartModal(false)}
-        />
-      )}
 
       {globalError && (
         <GlobalErrorToast message={globalError} onClose={() => setGlobalError(null)} />

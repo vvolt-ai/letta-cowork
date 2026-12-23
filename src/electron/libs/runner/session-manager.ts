@@ -45,6 +45,7 @@ export function createOrResumeSession(
   const settings = {
     timing:options.timing,
     onWorkerActivity: options.onWorkerActivity,
+    reasoningEffort: options.reasoningEffort,
     ...createSessionOptions(
       options.session,
       options.model,

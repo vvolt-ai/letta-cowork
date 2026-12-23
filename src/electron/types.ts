@@ -3,6 +3,7 @@
  */
 
 // Re-export SDK types
+import type { ChatReasoningEffort } from "../shared/chat-reasoning-effort.js";
 export type {
   SDKMessage,
   SDKInitMessage,
@@ -101,9 +102,9 @@ export type ServerEvent =
 
 // Client -> Server events
 export type ClientEvent =
-  | { type: "session.start"; payload: { clientRequestId?: string; title: string; prompt: string; content?: MessageContentItem[]; attachments?: ChatAttachment[]; cwd?: string; allowedTools?: string; agentId?: string; lettaConnectionId?: string; model?: string; permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict"; background?: boolean; isEmailSession?: boolean } }
-  | { type: "session.continue"; payload: { clientRequestId?: string; sessionId: string; prompt: string; content?: MessageContentItem[]; attachments?: ChatAttachment[]; cwd?: string; agentId?: string; lettaConnectionId?: string; model?: string; permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict" } }
-  | { type: "session.stopAndContinue"; payload: { clientRequestId?: string; sessionId: string; prompt: string; content?: MessageContentItem[]; attachments?: ChatAttachment[]; cwd?: string; agentId?: string; lettaConnectionId?: string; model?: string; permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict" } }
+  | { type: "session.start"; payload: { clientRequestId?: string; title: string; prompt: string; content?: MessageContentItem[]; attachments?: ChatAttachment[]; cwd?: string; allowedTools?: string; agentId?: string; lettaConnectionId?: string; model?: string; reasoningEffort?: ChatReasoningEffort; permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict"; background?: boolean; isEmailSession?: boolean } }
+  | { type: "session.continue"; payload: { clientRequestId?: string; sessionId: string; prompt: string; content?: MessageContentItem[]; attachments?: ChatAttachment[]; cwd?: string; agentId?: string; lettaConnectionId?: string; model?: string; reasoningEffort?: ChatReasoningEffort; permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict" } }
+  | { type: "session.stopAndContinue"; payload: { clientRequestId?: string; sessionId: string; prompt: string; content?: MessageContentItem[]; attachments?: ChatAttachment[]; cwd?: string; agentId?: string; lettaConnectionId?: string; model?: string; reasoningEffort?: ChatReasoningEffort; permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict" } }
   | { type: "session.stop"; payload: { sessionId: string } }
   | { type: "session.delete"; payload: { sessionId: string } }
   | { type: "session.abort"; payload: { sessionId: string } }

@@ -147,6 +147,7 @@ export async function handleContinueSession(
                 prompt: prompt ?? "",
                 content: content as MessageContentItem[] | undefined,
                 model: resolvedModel,
+                reasoningEffort: options.reasoningEffort,
                 permissionMode,
                 session: {
                     id: conversationId,

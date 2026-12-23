@@ -69,6 +69,18 @@ Known generated leading runtime reminders (including Vera execution budgets/tool
 
 The new card does not implement finer native-initialization telemetry. Existing console timing traces are not proof those phases have reached the renderer. That bridge remains a separate follow-up if needed.
 
+### Composer model and effort
+
+The effort menu shows only the tiers Letta advertises for the exact selected
+model, including Extra High and Max when available. **Keep current effort** does
+not make an effort override. The **Reasoning** toggle still only controls
+activity display. Cowork sends the selection through Letta's native app-server
+protocol and verifies the settings on the named conversation before sending the
+message. It never updates the agent default or substitutes a tier.
+
+The supported model catalog does not expose the web app's Recent list. Cowork
+does not compute, persist, or substitute its own model history.
+
 ### Live activity rather than generic preparation — 2026-12-16
 
 The primary card uses real tool descriptions and invocation start/return times.

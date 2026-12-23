@@ -10,8 +10,8 @@ export const NODE_HEADER='#!/usr/bin/env node';
 export const BUN_HEADER=`#!/bin/sh
 ":" //#; exec /usr/bin/env sh -c 'command -v bun >/dev/null && exec bun "$0" "$@" || exec node "$0" "$@"' "$0" "$@"`;
 export const sha=value=>createHash('sha256').update(value).digest('hex');
-const LAUNCHER_NODE_SHA256='94b9bcfde13adf2559586d758e8f342f42fb21cf4f38cab3579808b84822b7fe';
-const LAUNCHER_BUN_SHA256='de23ec6d643d9089790dda51e0d875763fe5784fa5a808fd55bb81ca4cddddaf';
+const LAUNCHER_NODE_SHA256='6b16d041295fe9d5a51a1723587de8beed2dc0f4d45430f1d1c21f49dad23be5';
+const LAUNCHER_BUN_SHA256='6b75cbd987bcfdf4eb6c71b4762d578d377cc01a56d5b6642e33dedab6de284f';
 export function assertCliLauncher(source){
  if(![LAUNCHER_NODE_SHA256,LAUNCHER_BUN_SHA256].includes(sha(source)))throw Error('UNVERIFIED_CLI_LAUNCHER');
 }

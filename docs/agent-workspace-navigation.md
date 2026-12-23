@@ -8,6 +8,12 @@ The resizable sidebar now contains a narrow agent rail and an independently scro
 
 Agents are fetched through the current authenticated listLettaAgents IPC. Cached session agents remain available for navigation, and All conversations retains unknown-agent/legacy sessions. Selecting an agent opens that agent's blank composer without creating a server conversation or mutating global environment configuration merely to browse. New chat uses the existing configuration/first-send flow with the correct selected agent. Creating work remains a human send action; an active previous request is not stopped by view selection.
 
+Fresh installations and empty workspaces open the main chat composer directly.
+Use the sidebar or inline picker to choose an agent; the first Send creates the
+conversation. Only missing Letta setup opens the existing configuration dialog.
+Deleting the last conversation returns to the composer; a failed send preserves
+the draft and shows the error there without opening a separate start dialog.
+
 The selected agent's remote non-archived conversation summaries merge with local session metadata by ID. Local names, live status and explicit connection IDs survive; email conversations are included. Opening an uncached conversation reuses openExistingConversation/history hydration rather than creating another session engine. Rename/delete/resume controls are offered once a conversation is locally managed. The current scope's unread/error/status handling remains server-authoritative; no routing, permission or provider grant is fabricated from a UI selector.
 
 Electron conversation listing now follows the installed SDK's public after cursor with one scoped client, descending last-message order and bounded requests. Array and legacy items envelopes remain accepted. Duplicate cursors/no progress, errors and admission/deadline exhaustion fail rather than silently returning a complete-looking truncated list. Limits are100 pages/10000 retained rows/120s; no unbounded loop or model POST/retry is added. Agent/owner changes discard late UI responses; remote snapshots are tagged to their selected agent, and successful data/search remain during same-scope Refresh.

@@ -45,6 +45,7 @@ export interface SessionStartOptions {
     agentId?: string;
     lettaConnectionId?: string;
     model?: string;
+    reasoningEffort?: import('../../../../shared/chat-reasoning-effort.js').ChatReasoningEffort;
     permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict";
     title?: string;
     background?: boolean;
@@ -64,6 +65,7 @@ export interface SessionContinueOptions {
     agentId?: string;
     lettaConnectionId?: string;
     model?: string;
+    reasoningEffort?: import('../../../../shared/chat-reasoning-effort.js').ChatReasoningEffort;
     permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict";
 }
 

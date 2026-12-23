@@ -17,6 +17,7 @@ import { SlashCommandSuggestions } from "./SlashCommandSuggestions";
 import { buildTextWithLinks } from "./utils/formatPrompt";
 import { composerDraftKey, useAppStore, type AppState, type PermissionMode } from "../../../../store/useAppStore";
 import { sendProgress, sendProgressLabel, useSendProgress } from '../../../../utils/send-progress';
+import type { ChatReasoningEffort } from '../../../../../shared/chat-reasoning-effort';
 
 import type { ChatAttachment, ClientEvent, MessageContentItem } from "../../../../types";
 
@@ -120,6 +121,8 @@ export const PromptInput = memo(function PromptInput({
     ? activeAgentId
     : newConversationAgentId.trim() || defaultAgentId || undefined;
   const connectionIdForModels = activeSessionId ? activeConnectionId : undefined;
+  const effortScope = JSON.stringify([connectionIdForModels, scope]);
+  const [effortChoice, setEffortChoice] = useState<{ scope: string; model: string; value?: ChatReasoningEffort }>();
   const selectedModel = activeSessionId ? activeSessionModel ?? "" : draftSelectedModel;
   const setSelectedModel = useCallback((model: string) => {
     if (activeSessionId) {
@@ -130,18 +133,23 @@ export const PromptInput = memo(function PromptInput({
   }, [activeSessionId, setDraftSelectedModel, setSessionModel]);
 
   // Models hook
-  const { models, modelsLoading, hasSelectedModelOption, setModelTouched } = useModels({
+  const { models, allModels, modelsLoading, hasSelectedModelOption, setModelTouched } = useModels({
     agentId: agentIdForModels,
     connectionId: connectionIdForModels,
     contextKey: activeSessionId ?? "new-conversation",
     selectedModel,
     setSelectedModel,
   });
+  const supportedEfforts = allModels.find((model) => model.name === selectedModel)?.reasoningEfforts ?? [];
+  const effort = effortChoice?.scope === effortScope && effortChoice.model === selectedModel &&
+    effortChoice.value !== undefined && supportedEfforts.includes(effortChoice.value)
+    ? effortChoice.value : undefined;
 
   const handleSelectModel = useCallback((model: string) => {
+    if (model !== selectedModel) setEffortChoice(undefined);
     setModelTouched(true);
     setSelectedModel(model);
-  }, [setModelTouched, setSelectedModel]);
+  }, [selectedModel, setModelTouched, setSelectedModel]);
 
   const handleToggleReasoning = useCallback(() => {
     setShowReasoningInChat(!showReasoningInChat);
@@ -243,7 +251,7 @@ export const PromptInput = memo(function PromptInput({
     try {
       if (!overrideSessionId) onSendMessage?.();
       const handledAsCommand = prepared.attachments.length === 0 ? await handleSlashCommand(prepared.text) : false;
-      if (!handledAsCommand) await handleSend({ text: prepared.text, content: prepared.content, attachments: prepared.attachments });
+      if (!handledAsCommand) await handleSend({ text: prepared.text, content: prepared.content, attachments: prepared.attachments, reasoningEffort: effort });
 
       clearPreparedAttachments(prepared.currentAttachments);
       if (handledAsCommand && (useAppStore.getState().composerDraftRevisions[scope] ?? 0) === revision)
@@ -257,25 +265,25 @@ export const PromptInput = memo(function PromptInput({
       submittingRef.current.delete(scope);
       setSubmittingScopes(previous => { const next = new Set(previous); next.delete(scope); return next; });
     }
-  }, [attachmentsUploading, buildCurrentSendOptions, clearPreparedAttachments, disabled, handleSend, handleSlashCommand, handleStop, isRunning, onSendMessage, overrideSessionId, setGlobalError, scope]);
+  }, [attachmentsUploading, buildCurrentSendOptions, clearPreparedAttachments, disabled, effort, handleSend, handleSlashCommand, handleStop, isRunning, onSendMessage, overrideSessionId, setGlobalError, scope]);
 
   const handleQueueClick = useCallback(async () => {
     const prepared = buildCurrentSendOptions();
     if (!prepared) return;
     try {
-      await handleQueueAfterResponse({ text: prepared.text, content: prepared.content, attachments: prepared.attachments });
+      await handleQueueAfterResponse({ text: prepared.text, content: prepared.content, attachments: prepared.attachments, reasoningEffort: effort });
       clearPreparedAttachments(prepared.currentAttachments);
     } catch { /* The scoped send helper reports failure and preserves input. */ }
-  }, [buildCurrentSendOptions, clearPreparedAttachments, handleQueueAfterResponse]);
+  }, [buildCurrentSendOptions, clearPreparedAttachments, effort, handleQueueAfterResponse]);
 
   const handleStopAndResendClick = useCallback(async () => {
     const prepared = buildCurrentSendOptions();
     if (!prepared) return;
     try {
-      await handleStopAndResend({ text: prepared.text, content: prepared.content, attachments: prepared.attachments });
+      await handleStopAndResend({ text: prepared.text, content: prepared.content, attachments: prepared.attachments, reasoningEffort: effort });
       clearPreparedAttachments(prepared.currentAttachments);
     } catch { /* The scoped send helper reports failure and preserves input. */ }
-  }, [buildCurrentSendOptions, clearPreparedAttachments, handleStopAndResend]);
+  }, [buildCurrentSendOptions, clearPreparedAttachments, effort, handleStopAndResend]);
 
   // Apply slash suggestion
   const applySlashSuggestion = useCallback((suggestion: { command: string; insertText?: string }) => {
@@ -352,7 +360,8 @@ export const PromptInput = memo(function PromptInput({
             <path d="m7 10 5 5 5-5" />
           </svg>
         </label>
-        <ModelSelector models={models} selectedModel={selectedModel} hasSelectedModelOption={hasSelectedModelOption} modelsLoading={modelsLoading} showReasoningInChat={showReasoningInChat}
+        <ModelSelector key={effortScope} models={models} supportedEfforts={supportedEfforts} selectedModel={selectedModel} hasSelectedModelOption={hasSelectedModelOption} modelsLoading={modelsLoading} showReasoningInChat={showReasoningInChat}
+          effort={effort} onSelectEffort={(value) => setEffortChoice({ scope: effortScope, model: selectedModel, value })}
           onSelectModel={handleSelectModel}
           onToggleReasoning={handleToggleReasoning} />
       </div>

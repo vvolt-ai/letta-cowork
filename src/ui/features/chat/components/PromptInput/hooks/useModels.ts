@@ -5,17 +5,8 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { useAppStore } from "../../../../../store/useAppStore";
-
-export interface ModelOption {
-  /** Fully qualified model handle used for runtime selection. */
-  name: string;
-  /** Provider-local name, used only to migrate old bare-name selections. */
-  model_name?: string | null;
-  display_name?: string | null;
-  provider_type: string;
-  provider_name?: string | null;
-  provider_category?: "base" | "byok" | null;
-}
+import type { ModelOption } from '../ModelSelector';
+export type { ModelOption } from '../ModelSelector';
 
 const MODEL_KEY_REGEX = /model/i;
 
@@ -117,6 +108,8 @@ export interface UseModelsResult {
 
 export function useModels(options: UseModelsOptions): UseModelsResult {
   const { agentId, connectionId, contextKey, selectedModel, setSelectedModel } = options;
+  const catalogKey = connectionId ?? '';
+  const [loadedCatalogKey, setLoadedCatalogKey] = useState<string>();
 
   const [allModels, setAllModels] = useState<ModelOption[]>([]);
   const [models, setModels] = useState<ModelOption[]>([]);
@@ -144,6 +137,7 @@ export function useModels(options: UseModelsOptions): UseModelsResult {
         if (Array.isArray(fetched)) {
           setAllModels(fetched);
           setModels(fetched);
+          setLoadedCatalogKey(catalogKey);
         }
       } catch (error) {
         if (!cancelled) {
@@ -163,12 +157,12 @@ export function useModels(options: UseModelsOptions): UseModelsResult {
       cancelled = true;
       window.removeEventListener("letta-model-catalog-changed", handleCatalogChanged);
     };
-  }, [connectionId]);
+  }, [catalogKey, connectionId]);
 
   // Migrate selections persisted by older Cowork builds, which incorrectly
   // stored the provider-local model name instead of the qualified handle.
   useEffect(() => {
-    if (!selectedModel || allModels.some((model) => model.name === selectedModel)) return;
+    if (loadedCatalogKey !== catalogKey || !selectedModel || allModels.some((model) => model.name === selectedModel)) return;
 
     const connectedMatches = allModels.filter(
       (model) => model.provider_category === "byok" && model.model_name === selectedModel
@@ -176,7 +170,7 @@ export function useModels(options: UseModelsOptions): UseModelsResult {
     if (connectedMatches.length === 1) {
       setSelectedModel(connectedMatches[0].name);
     }
-  }, [allModels, selectedModel, setSelectedModel]);
+  }, [allModels, catalogKey, loadedCatalogKey, selectedModel, setSelectedModel]);
 
   // Model choices are conversation-scoped. Switching conversations must not
   // preserve the previous conversation's manually-touched state.
@@ -216,7 +210,7 @@ export function useModels(options: UseModelsOptions): UseModelsResult {
           !selectedModel ||
           nextModels.some((m) => m.name === selectedModel);
 
-        if (!selectedIsValidForAgent) {
+        if (loadedCatalogKey === catalogKey && !selectedIsValidForAgent) {
           console.warn(
             `[useModels] Selected model "${selectedModel}" is not available on agent ${agentId}. Resetting to agent default.`
           );
@@ -240,7 +234,7 @@ export function useModels(options: UseModelsOptions): UseModelsResult {
     return () => {
       cancelled = true;
     };
-  }, [agentId, allModels, connectionId, modelTouched, selectedModel, setSelectedModel]);
+  }, [agentId, allModels, catalogKey, connectionId, loadedCatalogKey, modelTouched, selectedModel, setSelectedModel]);
 
   const visibleModels = useMemo(
     () => models.filter((m) => !rejectedSet.has(m.name)),
@@ -256,8 +250,8 @@ export function useModels(options: UseModelsOptions): UseModelsResult {
     : false;
 
   return {
-    models: visibleModels,
-    allModels: visibleAllModels,
+    models: loadedCatalogKey === catalogKey ? visibleModels : [],
+    allModels: loadedCatalogKey === catalogKey ? visibleAllModels : [],
     modelsLoading,
     hasSelectedModelOption,
     setModelTouched,

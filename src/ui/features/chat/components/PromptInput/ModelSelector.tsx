@@ -4,6 +4,11 @@
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { groupModelsByAccount, modelAccountIdentity } from './model-account-groups';
+import type { ChatReasoningEffort } from '../../../../../shared/chat-reasoning-effort';
+
+const EFFORT_LABEL: Record<ChatReasoningEffort, string> = {
+  none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max',
+};
 
 export interface ModelOption {
   /** Fully qualified model handle used for runtime selection. */
@@ -13,6 +18,7 @@ export interface ModelOption {
   provider_type: string;
   provider_name?: string | null;
   provider_category?: "base" | "byok" | null;
+  reasoningEfforts?: ChatReasoningEffort[];
 }
 
 export interface ModelSelectorProps {
@@ -23,6 +29,9 @@ export interface ModelSelectorProps {
   showReasoningInChat: boolean;
   onSelectModel: (model: string) => void;
   onToggleReasoning: () => void;
+  supportedEfforts: readonly ChatReasoningEffort[];
+  effort?: ChatReasoningEffort;
+  onSelectEffort: (effort: ChatReasoningEffort | undefined) => void;
 }
 
 type ModelFilter = "all" | "hosted" | "byok";
@@ -65,6 +74,9 @@ export const ModelSelector = memo(function ModelSelector({
   showReasoningInChat,
   onSelectModel,
   onToggleReasoning,
+  supportedEfforts,
+  effort,
+  onSelectEffort,
 }: ModelSelectorProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -78,6 +90,7 @@ export const ModelSelector = memo(function ModelSelector({
     () => models.find((model) => model.name === selectedModel),
     [models, selectedModel],
   );
+  const supportsEffort = !modelsLoading && supportedEfforts.length > 0;
 
   const counts = useMemo(() => {
     let hosted = 0;
@@ -103,8 +116,7 @@ export const ModelSelector = memo(function ModelSelector({
           model.model_name,
           getProviderLabel(model),
         ].some((value) => value?.toLowerCase().includes(normalizedQuery));
-      })
-      .sort((left, right) => {
+      }).sort((left, right) => {
         const providerOrder = getProviderLabel(left).localeCompare(getProviderLabel(right));
         return providerOrder || getModelLabel(left).localeCompare(getModelLabel(right));
       });
@@ -145,6 +157,33 @@ export const ModelSelector = memo(function ModelSelector({
   const triggerLabel = selectedOption
     ? getModelLabel(selectedOption)
     : selectedModel || "Default (agent model)";
+
+  const renderModel = (model: ModelOption) => (
+    <button
+      key={model.name}
+      type="button"
+      role="option"
+      aria-selected={model.name === selectedModel}
+      onClick={() => selectModel(model.name)}
+      className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition ${
+        model.name === selectedModel ? "bg-[var(--color-accent-light)]" : "hover:bg-[var(--color-bg-100)]"
+      }`}
+    >
+      <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] text-[10px] font-semibold uppercase text-muted">
+        {getProviderLabel(model).slice(0, 2)}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-sm font-medium text-ink-800">{getModelLabel(model)}</span>
+        <span className="block truncate text-[11px] text-muted">{model.name}</span>
+      </span>
+      <ModelBadge category={getModelCategory(model)} />
+      {model.name === selectedModel ? (
+        <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-[var(--color-accent)]" fill="none" stroke="currentColor" strokeWidth="2">
+          <path d="m4 10 4 4 8-9" />
+        </svg>
+      ) : null}
+    </button>
+  );
 
   return (
     <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 text-xs text-ink-500" role="group" aria-label="Model and reasoning">
@@ -232,7 +271,7 @@ export const ModelSelector = memo(function ModelSelector({
               </label>
             </div>
 
-            <div className="flex gap-1 border-b border-[var(--color-border)] px-2 py-2" role="tablist" aria-label="Model categories">
+            <div className="flex flex-wrap gap-1 border-b border-[var(--color-border)] px-2 py-2" role="tablist" aria-label="Model categories">
               {([
                 ["all", "All", counts.all],
                 ["hosted", "Hosted", counts.hosted],
@@ -284,7 +323,7 @@ export const ModelSelector = memo(function ModelSelector({
                 </button>
               ) : null}
 
-              {hasSelectedModelOption && selectedModel && !selectedOption ? (
+              {filter === 'all' && hasSelectedModelOption && selectedModel && !selectedOption ? (
                 <button
                   type="button"
                   role="option"
@@ -321,40 +360,7 @@ export const ModelSelector = memo(function ModelSelector({
                       <svg viewBox="0 0 20 20" className={`h-3.5 w-3.5 shrink-0 text-muted transition ${expanded ? 'rotate-90' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="m7 5 5 5-5 5" /></svg>
                     </button>
                     <div id={optionsId} role="listbox" aria-label={`${group.label} models`} hidden={!expanded} className="ml-3 border-l border-[var(--color-border)] pl-1">
-                    {group.models.map((model) => {
-                const category = getModelCategory(model);
-                const isSelected = model.name === selectedModel;
-                return (
-                  <button
-                    key={model.name}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    onClick={() => selectModel(model.name)}
-                    className={`group flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition ${
-                      isSelected
-                        ? "bg-[var(--color-accent-light)]"
-                        : "hover:bg-[var(--color-bg-100)]"
-                    }`}
-                  >
-                    <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] text-[10px] font-semibold uppercase text-muted">
-                      {getProviderLabel(model).slice(0, 2)}
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-medium text-ink-800">
-                        {getModelLabel(model)}
-                      </span>
-                      <span className="block truncate text-[11px] text-muted">{model.name}</span>
-                    </span>
-                    <ModelBadge category={category} />
-                    {isSelected ? (
-                      <svg viewBox="0 0 20 20" className="h-4 w-4 shrink-0 text-[var(--color-accent)]" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="m4 10 4 4 8-9" />
-                      </svg>
-                    ) : null}
-                  </button>
-                );
-                    })}
+                    {group.models.map(renderModel)}
                     </div>
                   </section>
                 );
@@ -369,6 +375,17 @@ export const ModelSelector = memo(function ModelSelector({
           </div>
         ) : null}
       </div>
+      <select
+        aria-label="Reasoning effort"
+        title={supportsEffort ? 'Reasoning effort for the next message' : 'Select a model that supports reasoning effort'}
+        value={supportsEffort ? effort ?? '' : ''}
+        disabled={!supportsEffort}
+        onChange={(event) => onSelectEffort(supportedEfforts.find((level) => level === event.target.value))}
+        className="h-7 max-w-full shrink-0 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-000)] px-2 text-[11px] text-ink-600 disabled:opacity-60"
+      >
+        <option value="">{supportsEffort ? 'Keep current effort' : 'Effort unavailable'}</option>
+        {supportedEfforts.map((level) => <option key={level} value={level}>{EFFORT_LABEL[level]}</option>)}
+      </select>
 
     </div>
   );
