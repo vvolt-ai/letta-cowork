@@ -217,6 +217,11 @@ LETTA_BASE_URL=https://api.letta.com
 # LETTA_AGENT_ID=agent-xxx
 ```
 
+If you save a direct Letta connection in **Settings → Vera Environment**, Cowork
+reloads its API key and endpoint together on startup. That saved connection takes
+precedence over Windows/macOS/Linux environment variables and the project `.env`.
+Without a complete saved key and endpoint, the usual environment fallback applies.
+
 **Local Development** (for advanced users running Letta server locally):
 
 ```bash

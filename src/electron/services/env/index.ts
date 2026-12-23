@@ -1,8 +1,8 @@
-import { existsSync, readFileSync, writeFileSync } from "fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "fs";
 import { homedir } from "os";
 import { join } from "path";
 
-import { config as dotenvConfig } from "dotenv";
+import { config as dotenvConfig, parse as parseEnv, populate as populateEnv } from "dotenv";
 
 export type LettaEnvConfig = {
   LETTA_API_KEY: string;
@@ -16,32 +16,77 @@ const DEFAULT_EMAIL_SERVER_BASE_URL = "https://zoho.ngrok.app";
 
 function quoteEnvValue(value: string): string {
   if (/^[A-Za-z0-9_./:-]+$/.test(value)) return value;
-  const escaped = value.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-  return `"${escaped}"`;
+  if (!/[\r\n\0]/.test(value)) {
+    for (const quote of ["'", "`", '"']) {
+      if (!value.includes(quote) && (quote !== '"' || !/\\[nr]/.test(value))) return `${quote}${value}${quote}`;
+    }
+  }
+  throw new Error("Cannot serialize Cowork environment settings.");
 }
 
 function upsertEnvValue(source: string, key: keyof LettaEnvConfig, value: string): string {
   const line = `${key}=${quoteEnvValue(value)}`;
-  const matcher = new RegExp(`^\\s*${key}\\s*=.*$`, "m");
+  const matcher = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${key}(?:[ \\t]*=|:[ \\t]+)[^\\r\\n]*`, "gm");
   if (matcher.test(source)) {
-    return source.replace(matcher, line);
+    return source.replace(matcher, () => line);
   }
-  const suffix = source.length === 0 || source.endsWith("\n") ? "" : "\n";
-  return `${source}${suffix}${line}\n`;
+  const newline = source.includes("\r\n") ? "\r\n" : "\n";
+  const suffix = source.length === 0 || source.endsWith("\n") ? "" : newline;
+  return `${source}${suffix}${line}${newline}`;
+}
+
+function readUserEnvFile(): string {
+  try {
+    return readFileSync(USER_ENV_PATH, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "";
+    throw error;
+  }
 }
 
 function writeLettaEnvToUserFile(values: LettaEnvConfig): void {
-  const fileContent = existsSync(USER_ENV_PATH) ? readFileSync(USER_ENV_PATH, "utf8") : "";
+  const fileContent = readUserEnvFile();
   const updated = (Object.keys(values) as (keyof LettaEnvConfig)[]).reduce(
     (content, key) => upsertEnvValue(content, key, values[key]),
     fileContent
   );
-  writeFileSync(USER_ENV_PATH, updated, "utf8");
+  const roundTrip = parseEnv(updated);
+  if (Object.entries(values).some(([key, value]) => roundTrip[key] !== value)) {
+    throw new Error("Cannot serialize Cowork environment settings.");
+  }
+  const tempDir = mkdtempSync(`${USER_ENV_PATH}.tmp-`);
+  const tempFile = join(tempDir, "settings.env");
+  try {
+    writeFileSync(tempFile, updated, { encoding: "utf8", mode: 0o600 });
+    renameSync(tempFile, USER_ENV_PATH);
+  } finally {
+    // A cleanup failure must not turn an already-persisted save into a failure.
+    try { rmSync(tempDir, { recursive: true, force: true }); } catch { /* Best effort. */ }
+  }
 }
 
 export function initializeLettaEnv(): void {
-  dotenvConfig({ path: USER_ENV_PATH });
-  dotenvConfig({ path: join(process.cwd(), ".env") });
+  let userEnv: Record<string, string> = {};
+  try {
+    userEnv = parseEnv(readUserEnvFile());
+  } catch {
+    console.warn("[Cowork environment] Could not read saved settings.");
+  }
+  const { LETTA_API_KEY, LETTA_BASE_URL, LETTA_AGENT_ID, ...otherUserSettings } = userEnv;
+  populateEnv(process.env, otherUserSettings);
+  dotenvConfig({ path: join(process.cwd(), ".env"), quiet: true });
+
+  // Explicit Cowork Settings win over inherited process variables. Never pair
+  // one half of a saved connection with an endpoint or key from another source.
+  const savedKey = LETTA_API_KEY?.trim();
+  const savedEndpoint = LETTA_BASE_URL?.trim();
+  if (savedKey && savedEndpoint) {
+    process.env.LETTA_API_KEY = savedKey;
+    process.env.LETTA_BASE_URL = savedEndpoint;
+    const savedAgent = LETTA_AGENT_ID?.trim();
+    if (savedAgent) process.env.LETTA_AGENT_ID = savedAgent;
+    else delete process.env.LETTA_AGENT_ID;
+  }
 
   if (!process.env.EMAIL_SERVER_BASE_URL?.trim()) {
     process.env.EMAIL_SERVER_BASE_URL = DEFAULT_EMAIL_SERVER_BASE_URL;
@@ -87,10 +132,10 @@ export function updateLettaEnvConfig(values: LettaEnvConfig): void {
   };
 
   validateLettaEnvConfig(normalized);
+  writeLettaEnvToUserFile(normalized);
 
   process.env.LETTA_API_KEY = normalized.LETTA_API_KEY;
   process.env.LETTA_BASE_URL = normalized.LETTA_BASE_URL;
   process.env.LETTA_AGENT_ID = normalized.LETTA_AGENT_ID;
   process.env.IS_ADMIN = normalized.IS_ADMIN;
-  writeLettaEnvToUserFile(normalized);
 }
