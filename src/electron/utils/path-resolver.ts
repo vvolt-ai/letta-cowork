@@ -17,9 +17,5 @@ export function getUIPath() {
 }
 
 export function getIconPath() {
-    return path.join(
-        app.getAppPath(),
-        isDev() ? './' : '../',
-        '/templateIcon.png'
-    )
+    return path.join(app.isPackaged ? process.resourcesPath : app.getAppPath(), 'assets', 'vera-icon.png');
 }

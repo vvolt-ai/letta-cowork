@@ -11,6 +11,7 @@
     ],
     "extraResources": [
         "dist-electron/preload.cjs",
+        "assets/vera-icon.png",
         {
             "from": "skills/email-processing",
             "to": "skills/email-processing",

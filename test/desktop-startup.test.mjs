@@ -28,6 +28,20 @@ test('NSIS installs once, retains app identity/user data, and uses minimal entry
   assert.ok(config.files.includes('dist-electron'));
 });
 
+test('all platforms package the same square PNG used by the window and tray', async () => {
+  const config = JSON.parse(await readFile(new URL('../electron-builder.json', import.meta.url), 'utf8'));
+  const icon = 'assets/vera-icon.png';
+  assert.equal(config.mac.icon, icon);
+  assert.equal(config.win.icon, icon);
+  assert.equal(config.linux.icon, icon);
+  assert.ok(config.extraResources.includes(icon));
+  const png = await readFile(new URL(`../${icon}`, import.meta.url));
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  const width = png.readUInt32BE(16);
+  assert.ok(width >= 512);
+  assert.equal(png.readUInt32BE(20), width);
+});
+
 test('requires both essential services and rendered auth/login screen', () => {
   const state = new StartupState(true, () => {});
   assert.equal(state.snapshot.showSplash, true);
