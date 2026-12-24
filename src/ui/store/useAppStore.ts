@@ -615,6 +615,8 @@ export type SessionView = {
   title: string;
   /** Embedded views must not consume unrelated main-chat startup/navigation. */
   embedded?: boolean;
+  /** Opened from an existing remote conversation, not necessarily in the local session list yet. */
+  openedFromCatalog?: boolean;
   status: SessionStatus;
   cwd?: string;
   agentName?: string;
@@ -721,7 +723,7 @@ export interface AppState {
   setPendingStart: (pending: boolean) => void;
   setGlobalError: (error: string | null) => void;
   setActiveSessionId: (id: string | null, fetchHistory?: boolean) => void;
-  openExistingConversation: (conversation: ExistingConversationSelection, options?: { activate?: boolean }) => void;
+  openExistingConversation: (conversation: ExistingConversationSelection, options?: { activate?: boolean }) => boolean;
   renameSession: (sessionId: string, title: string) => void;
   fetchSessionHistory: (sessionId: string, limit?: number, before?: string) => void;
   setEmailSessionId: (id: string) => void;
@@ -825,7 +827,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
   fetchSessionHistory: (sessionId, limit = 50, before) => {
     const state = get();
     const session = state.sessions[sessionId];
-    if (!session || session.isLoadingHistory) return;
+    if (!session || session.isLoadingHistory || !state.ipcSendEvent) return;
 
     const cursor = before ?? session.oldestMessageId ?? undefined;
     console.debug("[useAppStore] fetchSessionHistory", {
@@ -836,6 +838,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     });
 
     set((current) => ({
+      historyRequested: new Set([...current.historyRequested, sessionId]),
       sessions: {
         ...current.sessions,
         [sessionId]: { ...session, isLoadingHistory: true },
@@ -962,6 +965,11 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
 
   openExistingConversation: (conversation, options) => {
     const existing = get().sessions[conversation.id];
+    if (existing && (
+      (existing.agentId && conversation.agentId && existing.agentId !== conversation.agentId) ||
+      (existing.lettaConnectionId !== conversation.lettaConnectionId &&
+        (existing.hydrated || existing.isLoadingHistory || hasLiveTurn(existing.ephemeral)))
+    )) return false;
 
     set((state) => ({
       sessions: {
@@ -969,6 +977,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         [conversation.id]: {
           ...(existing ?? createSession(conversation.id)),
           title: conversation.title ?? existing?.title ?? "",
+          openedFromCatalog: true,
           embedded: options?.activate === false,
           agentId: conversation.agentId ?? existing?.agentId,
           // The picker account is authoritative, including undefined = org default.
@@ -986,6 +995,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     if (selected && !selected.hydrated && !selected.isLoadingHistory) {
       get().fetchSessionHistory(conversation.id, 50);
     }
+    return true;
   },
 
   renameSession: (sessionId, title) => {
@@ -1145,8 +1155,12 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     switch (event.type) {
       case "session.list": {
         const nextSessions: Record<string, SessionView> = {};
+        for (const [id, session] of Object.entries(rootState.sessions)) {
+          if (session.openedFromCatalog) nextSessions[id] = session;
+        }
         for (const session of event.payload.sessions) {
           const existing = rootState.sessions[session.id] ?? createSession(session.id);
+          if (existing.openedFromCatalog && (existing.agentId !== session.agentId || existing.lettaConnectionId !== session.lettaConnectionId)) continue;
           nextSessions[session.id] = {
             ...existing,
             status: hasLiveTurn(existing.ephemeral) ? 'running' : session.status,
@@ -1167,7 +1181,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
 
         set({ sessions: nextSessions, sessionsLoaded: true });
 
-        if (event.payload.sessions.length === 0) {
+        if (Object.keys(nextSessions).length === 0) {
           get().setActiveSessionId(null);
           break;
         }
@@ -1183,7 +1197,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
             get().setActiveSessionId(latestSession.id);
           }
         } else {
-          const stillExists = event.payload.sessions.some((session) => session.id === rootState.activeSessionId);
+          const stillExists = Boolean(nextSessions[rootState.activeSessionId]);
           if (!stillExists) {
             get().setActiveSessionId(null);
           }

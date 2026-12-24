@@ -85,6 +85,10 @@ interface Window {
 
     // Client events
     sendClientEvent: (event: any) => void;
+    takeConversationLink: () => Promise<import('../shared/cowork-conversation-link').CoworkConversationLink | undefined>;
+    readLinkedConversation: (target: import('../shared/cowork-conversation-link').LinkedConversationRead) =>
+      Promise<import('../shared/cowork-conversation-link').LinkedConversationResult>;
+    onConversationLink: (callback: () => void) => () => void;
     mutateQueuedPrompt: (input: import('../shared/chat-message-queue').QueuedPromptMutation) =>
       Promise<import('../shared/chat-message-queue').QueuedPromptResult>;
     onServerEvent: (callback: (event: any) => void) => () => void;

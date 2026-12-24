@@ -111,8 +111,10 @@ export function createVeraRuntimeFetch(getApi = getVeraCoworkApiClient): typeof 
 export function selectLettaRuntimeSource(
   localApiKey?: string | null,
   veraAccessToken?: string | null,
+  connectionId?: string,
 ): LettaRuntimeConfig['source'] | null {
-  if (localApiKey?.trim()) return 'local';
+  // An explicit Cowork connection is never interchangeable with a local key.
+  if (!connectionId?.trim() && localApiKey?.trim()) return 'local';
   if (veraAccessToken?.trim()) return 'vera';
   return null;
 }
@@ -121,7 +123,7 @@ export function getLettaRuntimeConfig(connectionId?: string): LettaRuntimeConfig
   const localApiKey = (process.env.LETTA_API_KEY || '').trim();
   const api = getVeraCoworkApiClient();
   const accessToken = api.accessToken?.trim();
-  const source = selectLettaRuntimeSource(localApiKey, accessToken);
+  const source = selectLettaRuntimeSource(localApiKey, accessToken, connectionId);
 
   if (source === 'local') {
     return {

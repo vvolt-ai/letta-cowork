@@ -21,6 +21,15 @@ electron.contextBridge.exposeInMainWorld("electron", {
   },
   mutateQueuedPrompt: (input: import('../shared/chat-message-queue.js').QueuedPromptMutation) =>
     electron.ipcRenderer.invoke('session:mutate-queued-prompt', input),
+  takeConversationLink: () => electron.ipcRenderer.invoke('cowork-conversation-link:take'),
+  readLinkedConversation: (input: import('../shared/cowork-conversation-link.js').LinkedConversationRead) =>
+    electron.ipcRenderer.invoke('cowork-conversation-link:read', input),
+  onConversationLink: (callback: () => void) => {
+    const channel = 'cowork-conversation-link:available';
+    const notify = () => callback();
+    electron.ipcRenderer.on(channel, notify);
+    return () => electron.ipcRenderer.off(channel, notify);
+  },
   onServerEvent: (callback: (event: any) => void) => {
     const cb = (_: Electron.IpcRendererEvent, payload: string) => {
       try {

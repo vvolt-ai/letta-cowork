@@ -4,6 +4,7 @@ import { ActivityPanel } from "./features/activity/components/ActivityPanel";
 import { SuperAdminPanel } from "./features/admin/SuperAdminPanel";
 import { LoginScreen } from "./features/auth/components/LoginScreen";
 import { ChatWorkspace } from "./features/chat/components/ChatWorkspace";
+import { ConversationLinkListener } from './hooks/useConversationLinks';
 import { ProjectExplorerPanel } from "./features/chat/components/ProjectExplorerPanel";
 import { InnerPageLayout } from "./features/layout/components/InnerPageLayout";
 import { WorkspaceLayout } from "./features/layout/components/WorkspaceLayout";
@@ -14,6 +15,7 @@ import { useMessageWindow } from "./hooks/useMessageWindow";
 import { useZohoEmail } from "./hooks/useZohoEmail";
 import { useAppStore } from "./store/useAppStore";
 import type { ServerEvent } from "./types";
+import type { VerifiedLinkedConversation } from '../shared/cowork-conversation-link';
 import { useEmailAsInput } from "./hooks/useEmailAsInput";
 import { useEmailSelection } from "./hooks/useEmailSelection";
 import { ConfigurationTab } from "./features/sidebar/components/ConfigurationTab";
@@ -104,6 +106,16 @@ function FullApp() {
   } = useDownloadSkill();
   const [isMemoryOpen, setIsMemoryOpen] = useState(false);
   const navigationScope = `${user?.id??''}:${user?.organizationId??''}`;
+  const showChat = useCallback(() => {
+    setShowDashboard(false); setShowSettings(false); setShowConfiguration(false); setShowSkills(false);
+    setShowSchedules(false); setShowRuns(false); setShowSuperAdmin(false); setLettaEnvOpen(false);
+  }, []);
+  const openLinkedChat = useCallback((chat: VerifiedLinkedConversation) => {
+    if (!useAppStore.getState().openExistingConversation(chat)) return false;
+    showChat();
+    return true;
+  }, [showChat]);
+  const showLinkError = useAppStore(state => state.setGlobalError);
   const [navigationAgentName, setNavigationAgentName] = useState<string | undefined>();
   const [navigationAgentOwner, setNavigationAgentOwner] = useState('');
   const [memoryTarget, setMemoryTarget] = useState<{agentId?:string;connectionId?:string;scope?:string}>({});
@@ -552,6 +564,8 @@ function FullApp() {
 
   return (
     <>
+      {user?.id && user.organizationId && !isSwitchingOrganization && <ConversationLinkListener key={navigationScope}
+        userId={user.id} organizationId={user.organizationId} onOpen={openLinkedChat} onError={showLinkError} />}
       <WorkspaceLayout
         sidebarWidth={sidebarWidth}
         activityWidthClassName={isProjectOpen ? "lg:w-[400px] xl:w-[480px]" : undefined}
@@ -563,7 +577,7 @@ function FullApp() {
             key={`${user?.id??''}:${user?.organizationId??''}`}
             connected={connected}
             onAgentSelection={handleNavigationAgent}
-            onShowChat={() => { setShowDashboard(false); setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowSchedules(false); setShowRuns(false); setShowSuperAdmin(false); }}
+            onShowChat={showChat}
             onOpenDashboard={() => { setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowSchedules(false); setShowRuns(false); setShowSuperAdmin(false); setShowDashboard(true); }}
             onOpenMemory={(agentId) => { setMemoryTarget({agentId,connectionId:activeSession?.agentId===agentId?activeSession.lettaConnectionId:undefined,scope:navigationScope}); setIsMemoryOpen(true); }}
             onOpenSchedules={() => { setShowDashboard(false); setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowRuns(false); setShowSuperAdmin(false); setShowSchedules(true); }}

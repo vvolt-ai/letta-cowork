@@ -42,6 +42,11 @@ import { downloadSkillsFromGitHub } from "../services/skills/index.js";
 import { handleSessionEvent, recoverPendingApprovalsForSession, cancelRecoveredRun, cleanupAllSessions } from "./handlers/session/index.js";
 import { emit } from './handlers/session/session-creation.js';
 import { mutateQueuedPrompt } from './handlers/session/queued-prompts.js';
+import { isStartupSender } from '../main/startup-state.js';
+import { getMainWindow } from '../main/window.js';
+import { REMOTE_APP_ONLY } from '../app-mode.js';
+import { readLinkedConversation } from '../services/agents/linked-conversation.js';
+import type { LinkedConversationRead } from '../../shared/cowork-conversation-link.js';
 import type { QueuedPromptMutation } from '../../shared/chat-message-queue.js';
 import { getVeraCoworkApiClient } from "../api/index.js";
 import { getStaticData, pollResources } from "../utils/test-helper.js";
@@ -91,6 +96,16 @@ async function handleClientEvent(event: ClientEvent): Promise<void> {
  * @param mainWindow - The main browser window instance
  */
 export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
+    ipcMain.handle('cowork-conversation-link:read', (event, input: LinkedConversationRead) => {
+        const contents = event.sender;
+        // The main workspace window can be recreated after being closed to the tray.
+        const current = getMainWindow();
+        if (REMOTE_APP_ONLY || !current || current.isDestroyed() ||
+            !isStartupSender(contents, event.senderFrame, current.webContents)) {
+            throw new Error('Linked chat view is not available in this window.');
+        }
+        return readLinkedConversation(input);
+    });
     // Register session handlers via ipcMain.on for client events
     ipcMain.on("client-event", (_: Electron.IpcMainEvent, event: ClientEvent) => {
         void observeClientEvent(event, handleClientEvent, (error, failedEvent) => {

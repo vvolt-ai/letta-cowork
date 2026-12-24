@@ -20,6 +20,11 @@ describe("Letta runtime source priority", () => {
     expect(selectLettaRuntimeSource("", " ")).toBeNull();
   });
 
+  test("an explicit Cowork connection ignores a local key and never falls back to it", () => {
+    expect(selectLettaRuntimeSource("local-token", "vera-token", "organization-default")).toBe("vera");
+    expect(selectLettaRuntimeSource("local-token", undefined, "organization-default")).toBeNull();
+  });
+
   test("adds /v1 only to direct local API request bases", () => {
     expect(
       getLettaRuntimeRequestBase({

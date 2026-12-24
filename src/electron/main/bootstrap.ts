@@ -4,6 +4,7 @@ import { app, dialog, ipcMain, type BrowserWindow } from 'electron';
 import { shouldLaunchHidden } from './startup-policy.js';
 import { createStartupSplash } from './startup-splash.js';
 import { StartupState, isStartupSender } from './startup-state.js';
+import { CONVERSATION_LINK_SCHEME, CoworkConversationInbox } from './conversation-links.js';
 
 const started = performance.now();
 const timing = (stage: string) =>
@@ -22,6 +23,8 @@ if (!app.requestSingleInstanceLock()) {
   let watchdog: ReturnType<typeof setTimeout> | undefined;
   let reopen: (() => BrowserWindow) | undefined;
   let reportedReady = false;
+  const conversationInbox = new CoworkConversationInbox();
+  let chatLinksEnabled = false;
 
   function armWatchdog() {
     clearTimeout(watchdog);
@@ -69,13 +72,32 @@ if (!app.requestSingleInstanceLock()) {
     if (state?.snapshot.ready && main?.isDestroyed() && reopen) main = reopen();
     state?.requestVisible();
   }
+  function receiveConversationLink(values: string[]) {
+    if (!conversationInbox.receive(values)) return false;
+    activate();
+    if (chatLinksEnabled && main && !main.isDestroyed() && !main.webContents.isDestroyed()) {
+      // Wakeup only. The signed-in workspace pulls the exact link after mounting.
+      main.webContents.send('cowork-conversation-link:available');
+    }
+    return true;
+  }
   // Install before loading services; remember requests arriving before a window exists.
+  receiveConversationLink(process.argv);
+  app.on('open-url', (event, url) => {
+    if (receiveConversationLink([url])) event.preventDefault();
+  });
   app.on('second-instance', (_event, commandLine) => {
+    if (Array.isArray(commandLine) && receiveConversationLink(commandLine)) return;
     // A duplicate login/background invocation must not expose the workspace.
     if (!Array.isArray(commandLine) || !commandLine.includes('--hidden')) activate();
   });
   app.on('activate', activate);
   app.on('will-quit', () => clearTimeout(watchdog));
+  ipcMain.handle('cowork-conversation-link:take', (event) => {
+    if (!chatLinksEnabled || !main || main.isDestroyed() ||
+      !isStartupSender(event.sender, event.senderFrame, main.webContents)) return;
+    return conversationInbox.take();
+  });
   ipcMain.on('desktop-startup:phase', (event, phase: unknown) => {
     if (
       !main ||
@@ -111,6 +133,11 @@ if (!app.requestSingleInstanceLock()) {
       }
       armWatchdog();
       const desktop = await import('./index.js');
+      const { REMOTE_APP_ONLY } = await import('../app-mode.js');
+      chatLinksEnabled = !REMOTE_APP_ONLY;
+      if (chatLinksEnabled && app.isPackaged && process.platform === 'win32') {
+        app.setAsDefaultProtocolClient(CONVERSATION_LINK_SCHEME);
+      }
       timing('services_imported');
       main = desktop.initializeDesktop();
       reopen = desktop.activateDesktopWindow;

@@ -1,6 +1,7 @@
 {
     "appId": "com.vera.cowork",
     "productName": "Vera Cowork",
+    "protocols": [{ "name": "Vera Cowork conversation", "schemes": ["veracowork"] }],
     "files": [
         "dist-electron",
         "dist-react",

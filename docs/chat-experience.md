@@ -41,6 +41,28 @@ By default, Enter sends or queues and Shift+Enter inserts a line break. Turn on
 **Multiline** to use Enter for line breaks and Cmd/Ctrl+Enter to send or queue.
 The buttons work in either mode, and toggling the mode does not change the draft.
 
+## Open an existing Zoho conversation
+
+In the Zoho Mail extension, use **Open in Cowork** to continue the same saved chat in
+the full desktop app. The browser's **CHAT** link still works independently. One
+desktop launch can be buffered until the window is ready and the user has signed
+in. The link uses the specified connection or the signed-in workspace default,
+without prompting or trying other accounts.
+
+`veracowork://open-conversation?agentId=…&conversationId=…` takes only the exact
+agent/conversation IDs and an optional concrete `connectionId`. The link doesn't
+carry credentials, grant access, or contain email text or mailbox IDs. Cowork
+uses its existing authenticated Letta runtime reads and verifies the conversation
+and agent before switching to the normal chat workspace. Opening the chat only
+loads history. The regular composer resumes the same conversation through
+Cowork’s standard send path. Chat prompts are not email sends. No Vera server
+change is required.
+
+For release validation, test the installed full app from an actual Zoho widget
+on macOS and Windows, both cold and already running. Check sign-in, a missing or
+wrong connection, and repeated clicks. Local fixtures do not verify browser or
+OS protocol registration.
+
 No permissions, approval mode, runtime ownership, model selection or backend API
 changes are implied. Update/restart the paired desktop runtime to load the additive
 Electron receipt handling; renderer hot reload alone is not a native upgrade.

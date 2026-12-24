@@ -8,6 +8,7 @@ import { debug, createLettaClient } from "./utils.js";
 import { normaliseHistoryBatch, type LettaMessage } from "../../../libs/conversation.js";
 import { getSession } from "../../../libs/runtime-state.js";
 import { getStoredSessions } from "../../../services/settings/index.js";
+import { projectEmailHistory } from '../../../libs/email-history.js';
 
 
 /**
@@ -65,7 +66,6 @@ export async function handleGetSessionHistory(
             (session) => session.id === conversationId
         )?.lettaConnectionId;
     const lettaClient = createLettaClient(connectionId);
-
     if (!lettaClient) {
         emit({
             type: "session.history",
@@ -89,11 +89,11 @@ export async function handleGetSessionHistory(
             : []) as unknown as LettaMessage[];
 
         const normalised = normaliseHistoryBatch(items, limit);
-        const messages = normalised.messages.filter((msg) => (msg as { type?: string })?.type !== "reasoning");
+        const messages = projectEmailHistory(normalised.messages).filter((msg) => (msg as { type?: string })?.type !== "reasoning");
         const totalFetchedCount = typeof (response as unknown as { total?: number }).total === "number"
             ? (response as unknown as { total: number }).total
             : items.length;
-        const totalDisplayableCount = normalised.allFiltered.length;
+        const totalDisplayableCount = projectEmailHistory(normalised.allFiltered).length;
         const responseHasMore = (response as unknown as { has_more?: boolean }).has_more;
         // conversations.messages.list returns an ArrayPage, which does not expose
         // has_more. A short page is not reliable evidence of exhaustion because the
