@@ -74,6 +74,7 @@ export function initializeApiIpcHandlers(): void {
   // ============================================
 
   ipcMain.handle("api:set-url", async (_, url: string) => {
+    if (url !== currentApiUrl) stopRemoteAccessService();
     currentApiUrl = url;
     setVeraCoworkApiUrl(url);
     return { success: true, url };
@@ -840,6 +841,7 @@ export function setupApiStatusBridge(mainWindow: Electron.BrowserWindow): void {
 
   // Set up auth expired callback to redirect to login
   setAuthExpiredCallback(() => {
+    stopRemoteAccessService();
     console.log('[API] Auth expired, sending event to renderer');
     mainWindow.webContents.send("auth-expired");
   });

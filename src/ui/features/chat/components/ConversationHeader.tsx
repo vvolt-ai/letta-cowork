@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 
 import { STATUS_LABELS as DISPLAY_STATUS_LABELS } from '../progress';
 import {sessionErrorDetails,sessionErrorLabel} from '../../../../electron/libs/runner/session-error-display';
@@ -20,6 +20,7 @@ interface ConversationHeaderProps {
   onToggleActivity?: () => void;
   onToggleProject?: () => void;
   onOpenMemory?: () => void;
+  onRename?: (title: string) => void;
 }
 
 const STATUS_LABELS: Record<AgentDisplayStatus, { label: string; color: string }> = {
@@ -47,7 +48,20 @@ export const ConversationHeader = memo(function ConversationHeader({
   onToggleActivity,
   onToggleProject,
   onOpenMemory,
+  onRename,
 }: ConversationHeaderProps) {
+  const [rename, setRename] = useState<{ sessionId: string; title: string } | null>(null);
+  const renameTrigger = useRef<HTMLButtonElement>(null);
+  const renameInput = useRef<HTMLInputElement>(null);
+  const editing = Boolean(rename && rename.sessionId === sessionId && onRename);
+  useEffect(() => {
+    if (editing) renameInput.current?.select();
+  }, [editing]);
+  useEffect(() => { setRename(null); }, [sessionId]);
+  const finishRename = () => {
+    setRename(null);
+    requestAnimationFrame(() => renameTrigger.current?.focus());
+  };
   const showFailure = status==='error'||Boolean(errorMessage&&['idle','completed'].includes(status));
   const statusMeta = {
     ...(STATUS_LABELS[status] ?? STATUS_LABELS.idle),
@@ -77,9 +91,34 @@ export const ConversationHeader = memo(function ConversationHeader({
         </div>
 
         <div className='flex min-w-0 items-center justify-start gap-2 lg:justify-center'>
-          <h2 className='min-w-0 max-w-[50vw] truncate text-[15px] font-medium tracking-tight text-ink-900 sm:max-w-[40vw]'>
-            {displayTitle}
-          </h2>
+          {editing && rename ? (
+            <form className='flex min-w-0 items-center gap-1' onSubmit={event => {
+              event.preventDefault();
+              const next = rename.title.trim();
+              if (next) { if (next !== title) onRename?.(next); finishRename(); }
+            }} onKeyDown={event => {
+              if (event.key === 'Escape') { event.preventDefault(); finishRename(); }
+            }}>
+              <input ref={renameInput} aria-label='Conversation name' maxLength={160}
+                value={rename.title} onChange={event => setRename({ ...rename, title: event.target.value })}
+                className='min-w-0 max-w-48 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-xs text-ink-900' />
+              <button type='submit' disabled={!rename.title.trim()} className='shrink-0 rounded px-1 text-xs font-semibold text-ink-900 disabled:opacity-50'>Save</button>
+              <button type='button' onClick={finishRename} className='shrink-0 rounded px-1 text-xs text-muted' aria-label='Cancel rename'>×</button>
+            </form>
+          ) : (
+            <>
+              <h2 className='min-w-0 max-w-[50vw] truncate text-[15px] font-medium tracking-tight text-ink-900 sm:max-w-[40vw]'>{displayTitle}</h2>
+              {sessionId && onRename && (
+                <button ref={renameTrigger} type='button' aria-label='Rename conversation' title='Rename conversation'
+                  onClick={() => setRename({ sessionId, title: displayTitle })}
+                  className='inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted hover:bg-[var(--color-surface-hover)] hover:text-ink-900'>
+                  <svg viewBox='0 0 24 24' className='h-3.5 w-3.5' fill='none' stroke='currentColor' strokeWidth='1.8' aria-hidden='true'>
+                    <path d='m14 5 5 5M5 19l4-1 11-11-3-3L6 15l-1 4Z' />
+                  </svg>
+                </button>
+              )}
+            </>
+          )}
           <span
             title={sessionErrorDetails(errorDetails) ?? errorMessage}
             className={`hidden max-w-[38vw] shrink-0 items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[10px] font-medium sm:inline-flex sm:max-w-[24rem] ${statusMeta.color}`}

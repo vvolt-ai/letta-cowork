@@ -393,6 +393,28 @@ describe("VeraClient", () => {
     });
   });
 
+  test("follows native MCP cursors and reports a failed catalog without losing healthy tools", async () => {
+    const env = await testEnv();
+    await writeFile(env.VERA_COWORK_ENV_PATH, "export COWORK_TOKEN=cowork-access-token\n");
+    const cursors = [];
+    const client = new VeraClient({ env, fetch: async (url, init) => {
+      const path = new URL(url).pathname;
+      if (path === "/mcp/tools") return json([{ name: "connector__lookup", parameters: { type: "object" } }]);
+      if (path === "/neo4j-mcp") return json({ message: "Not available" }, 503);
+      const { cursor } = JSON.parse(init.body).params;
+      cursors.push(cursor);
+      return cursor === "page-2"
+        ? nativeMcpTools([{ name: "vera_later_tool", inputSchema: { required: ["id"] } }])
+        : nativeMcpResult({ tools: [{ name: "vera_first_tool" }], nextCursor: "page-2" });
+    } });
+    const result = await client.listMcpCatalog();
+    expect(cursors).toEqual([undefined, "page-2"]);
+    expect(result.coverage).toBe("partial");
+    expect(result.catalogs).toContainEqual({ catalog: "graph", status: "unavailable", toolCount: 0, httpStatus: 503 });
+    expect(result.tools.map((tool) => tool.name)).toEqual(["vera_first_tool", "vera_later_tool", "connector__lookup"]);
+    expect(result.tools[1].parameters.required).toEqual(["id"]);
+  });
+
   test("routes native Vera tool calls through the stateless MCP endpoint", async () => {
     const env = await testEnv();
     await writeFile(

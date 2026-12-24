@@ -1,5 +1,6 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { useAppStore } from '../src/ui/store/useAppStore';
+import { MAX_FAVORITE_AGENTS, readAgentFavorites, writeAgentFavorites } from '../src/ui/features/sidebar/agent-favorites';
 import {
   mergeNavigationChats,
   navigationAgents,
@@ -180,4 +181,18 @@ test('workspace reset clears all private composer drafts', () => {
   useAppStore.getState().resetOrganizationState();
   expect(useAppStore.getState().composerDrafts).toEqual({});
   expect(useAppStore.getState().prompt).toBe('');
+});
+
+test('favorites persist distinct IDs only, scoped to the signed-in workspace', () => {
+  const map = new Map<string, string>();
+  const storage = { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => { map.set(key, value); } };
+  expect(writeAgentFavorites(storage, 'user:org-one', ['agent-a', 'agent-a', '', 'agent-b'])).toBe(true);
+  expect(readAgentFavorites(storage, 'user:org-one')).toEqual(['agent-a', 'agent-b']);
+  expect(readAgentFavorites(storage, 'user:org-two')).toEqual([]);
+  expect(readAgentFavorites(storage, 'other-user:org-one')).toEqual([]);
+  expect(writeAgentFavorites(storage, ':', ['agent-a'])).toBe(false);
+  expect(writeAgentFavorites(storage, 'user:org-one', Array.from({ length: 501 }, (_, i) => `agent-${i}`))).toBe(true);
+  expect(readAgentFavorites(storage, 'user:org-one')).toHaveLength(MAX_FAVORITE_AGENTS);
+  expect(readAgentFavorites({ getItem: () => '{broken' }, 'user:org-one')).toEqual([]);
+  expect(writeAgentFavorites({ setItem: () => { throw Error('storage unavailable'); } }, 'user:org-one', [])).toBe(false);
 });

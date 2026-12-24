@@ -116,6 +116,8 @@ interface ConversationListProps {
   getSessionSubtitle?: (session: ConversationListSession) => string | undefined;
   maxVisible?: number;
   canManageSession?: (session: ConversationListSession) => boolean;
+  isPinned?: (id: string) => boolean;
+  onTogglePin?: (id: string) => void;
 }
 
 function formatRelativeTime(ts: number | null | undefined): string {
@@ -146,6 +148,8 @@ export function ConversationList({
   getSessionSubtitle,
   maxVisible = 4,
   canManageSession,
+  isPinned,
+  onTogglePin,
 }: ConversationListProps) {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
@@ -206,6 +210,8 @@ export function ConversationList({
         const subtitle = getSessionSubtitle?.(session);
         const ephStatus = session.ephemeralStatus;
         const relTime = formatRelativeTime(session.updatedAt);
+        const canManage = canManageSession?.(session) !== false;
+        const pinned = isPinned?.(session.id) ?? false;
 
         return (
           <div
@@ -219,6 +225,7 @@ export function ConversationList({
             tabIndex={0}
             onClick={() => onSelectSession(session.id)}
             onKeyDown={(event) => {
+              if (event.target !== event.currentTarget) return;
               if (event.key === "Enter" || event.key === " ") {
                 event.preventDefault();
                 onSelectSession(session.id);
@@ -231,6 +238,7 @@ export function ConversationList({
                   ref={inputRef}
                   className="w-full rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-sm text-ink-900 outline-none"
                   value={draftTitle}
+                  maxLength={160}
                   onChange={(event) => setDraftTitle(event.target.value)}
                   onBlur={() => commitRename(session)}
                   onKeyDown={(event) => {
@@ -241,6 +249,9 @@ export function ConversationList({
               ) : (
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 min-w-0">
+                    {pinned && <svg viewBox='0 0 24 24' className='h-3.5 w-3.5 shrink-0 text-muted' fill='none' stroke='currentColor' strokeWidth='1.8' role='img' aria-label='Pinned'>
+                      <path d='m14 4 6 6-3 1-3 4v2l-2 2-7-7 2-2h2l4-3 1-3ZM5 19l4-4' />
+                    </svg>}
                     <span className={`block truncate text-[13.5px] ${isActive ? "font-semibold text-ink-900" : "font-medium text-ink-700"}`}>
                       {displayTitle}
                     </span>
@@ -270,8 +281,8 @@ export function ConversationList({
             </span>
 
             {/* Context menu — appears on hover */}
-            {!isEditing && canManageSession?.(session) !== false && (
-              <div className="absolute right-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">
+            {!isEditing && (canManage || onTogglePin) && (
+              <div className="absolute right-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" onClick={event => event.stopPropagation()}>
                 <DropdownMenu.Root>
                   <DropdownMenu.Trigger asChild>
                     <button
@@ -293,7 +304,13 @@ export function ConversationList({
                       align="end"
                       sideOffset={6}
                     >
-                      <DropdownMenu.Item
+                      {onTogglePin && <DropdownMenu.Item
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-700 outline-none hover:bg-[var(--color-sidebar-hover)]"
+                        onSelect={() => onTogglePin(session.id)}
+                      >
+                        {pinned ? 'Unpin conversation' : 'Pin conversation'}
+                      </DropdownMenu.Item>}
+                      {canManage && <DropdownMenu.Item
                         className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-700 outline-none hover:bg-[var(--color-sidebar-hover)]"
                         onSelect={(event) => {
                           event.preventDefault();
@@ -302,8 +319,8 @@ export function ConversationList({
                         }}
                       >
                         Rename
-                      </DropdownMenu.Item>
-                      {onResumeSession && (
+                      </DropdownMenu.Item>}
+                      {canManage && onResumeSession && (
                         <DropdownMenu.Item
                           className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-700 outline-none hover:bg-[var(--color-sidebar-hover)]"
                           onSelect={() => onResumeSession(session.id)}
@@ -311,7 +328,7 @@ export function ConversationList({
                           Resume in Vera
                         </DropdownMenu.Item>
                       )}
-                      <DropdownMenu.Item
+                      {canManage && <DropdownMenu.Item
                         className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-error outline-none hover:bg-error/10"
                         onSelect={(event) => {
                           event.preventDefault();
@@ -319,7 +336,7 @@ export function ConversationList({
                         }}
                       >
                         Delete conversation
-                      </DropdownMenu.Item>
+                      </DropdownMenu.Item>}
                     </DropdownMenu.Content>
                   </DropdownMenu.Portal>
                 </DropdownMenu.Root>

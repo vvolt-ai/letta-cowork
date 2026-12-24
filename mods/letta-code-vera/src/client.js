@@ -631,35 +631,71 @@ export class VeraClient {
   }
 
   async listMcpTools(signal) {
-    const connectorTools = await this.request("/mcp/tools", { signal });
-    const nativeCatalog = await this.requestNativeMcp("tools/list", {}, signal);
-    let neo4jCatalog = null;
-    try {
-      neo4jCatalog = await this.requestNeo4jMcp("tools/list", {}, signal);
-    } catch {
-      // Neo4j MCP is an optional separately deployed endpoint. Base Vera and
-      // configured-connector discovery must continue when it is unavailable.
+    return (await this.listMcpCatalog(signal)).tools;
+  }
+
+  async listMcpCatalog(signal) {
+    const readMcp = async (request, tools) => {
+      const cursors = new Set();
+      let cursor;
+      do {
+        signal?.throwIfAborted();
+        const page = await request("tools/list", cursor ? { cursor } : {}, signal);
+        if (!Array.isArray(page?.tools)) throw new VeraApiError("Invalid MCP catalog response");
+        tools.push(...page.tools);
+        cursor = page.nextCursor;
+        if (!cursor) break;
+        if (typeof cursor !== "string" || cursors.has(cursor) || cursors.size >= 100) {
+          throw new VeraApiError("Invalid or excessive MCP catalog pagination");
+        }
+        cursors.add(cursor);
+      } while (cursor);
+    };
+    const definitions = new Map();
+    // Keep auth refresh behavior identical to other mod requests and retain a
+    // healthy catalog when a different endpoint fails or is not deployed.
+    for (const [catalog, read] of [
+      ["configured_connectors", async (tools) => {
+        const response = await this.request("/mcp/tools", { signal });
+        if (!Array.isArray(response)) throw new VeraApiError("Invalid connector catalog response");
+        tools.push(...response);
+      }],
+      ["native", (tools) => readMcp(this.requestNativeMcp.bind(this), tools)],
+      ["graph", (tools) => readMcp(this.requestNeo4jMcp.bind(this), tools)],
+    ]) {
+      const collected = [];
+      let error;
+      try { await read(collected); }
+      catch (failure) { error = failure; }
+      signal?.throwIfAborted();
+      const tools = [...new Map(collected
+        .filter((tool) => typeof tool?.name === "string" && tool.name.trim())
+        .map((tool) => [tool.name, {
+          name: tool.name,
+          description: tool.description ?? "",
+          parameters: tool.inputSchema ?? tool.parameters ?? {},
+          catalog,
+        }])).values()];
+      definitions.set(catalog, {
+        tools,
+        summary: { catalog, status: error ? (tools.length ? "partial" : "unavailable") : "listed",
+          toolCount: tools.length, ...(error?.status ? { httpStatus: error.status } : {}) },
+      });
     }
-    const mapMcpTools = (catalog) =>
-      Array.isArray(catalog?.tools)
-        ? catalog.tools.map((tool) => ({
-            name: tool.name,
-            description: tool.description ?? "",
-            parameters: tool.inputSchema ?? {},
-          }))
-        : [];
-    const tools = [
-      ...mapMcpTools(nativeCatalog),
-      ...mapMcpTools(neo4jCatalog),
-      ...(Array.isArray(connectorTools) ? connectorTools : []),
-    ];
-    return [
-      ...new Map(
-        tools
-          .filter((tool) => typeof tool?.name === "string" && tool.name.trim())
-          .map((tool) => [tool.name, tool]),
-      ).values(),
-    ];
+    const results = ["native", "graph", "configured_connectors"].map((catalog) => definitions.get(catalog));
+    const catalogs = results.map(({ summary }) => summary);
+    if (catalogs.every(({ status }) => status === "unavailable")) {
+      const status = catalogs.find(({ httpStatus }) => httpStatus)?.httpStatus;
+      throw new VeraApiError("No Vera MCP catalog could be listed", { status });
+    }
+    // An exact name is the invocation key; prefer the native definition if a
+    // connector ever advertises the same name.
+    const unique = new Map();
+    for (const { tools } of results) for (const tool of tools) {
+      if (!unique.has(tool.name)) unique.set(tool.name, tool);
+    }
+    return { tools: [...unique.values()], catalogs,
+      coverage: catalogs.every(({ status }) => status === "listed") ? "complete" : "partial" };
   }
 
   async fetchMcpTools(input = {}, signal) {

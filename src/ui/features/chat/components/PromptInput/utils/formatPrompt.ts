@@ -22,7 +22,7 @@ export const formatBytes = (bytes: number): string => {
 /**
  * Check if a file is an image based on its MIME type.
  */
-export const isImageFile = (file: File): boolean => file.type.startsWith("image/");
+export const isImageFile = (file: File): boolean => file.type.startsWith("image/") || /\.(png|jpe?g|gif|webp|svg|heic|heif|avif|bmp|tiff?)$/i.test(file.name);
 
 /**
  * Create a unique attachment ID.

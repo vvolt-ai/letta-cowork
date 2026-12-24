@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { chatAttachmentHttpUrl, chatImageDataInfo, chatImageDataUrl } from './chat-image-source.js';
+import { chatAttachmentHttpUrl, chatImageDataInfo, chatImageDataUrl, inlineChatImages } from './chat-image-source.js';
 
 import type { StreamMessage } from "../types.js";
 
@@ -136,7 +136,7 @@ export interface LettaMessage {
   content?: LettaMessageContent[] | string | null | unknown;
 }
 
-export type ConversationStreamMessage = StreamMessage & { createdAt?: number; historyOrder?: number; id?: string; uuid?: string };
+export type ConversationStreamMessage = StreamMessage & { createdAt?: number; historyOrder?: number; id?: string; uuid?: string; inlineImages?: string[] };
 
 function resolveHistoryTimestamp(msg: LettaMessage, metadata: Record<string, unknown>): number | undefined {
   if (typeof msg.created_at === "number" && Number.isFinite(msg.created_at)) {
@@ -243,9 +243,11 @@ export function filterConversationMessages(rawMessages: LettaMessage[]): Convers
 
     if (type === "assistant_message") {
       const textContent = extractText(msg.content ?? metadata);
+      const inlineImages = inlineChatImages(msg.content);
       const assistantMessage: ConversationStreamMessage = {
         type: "assistant",
         content: textContent,
+        ...(inlineImages.length ? { inlineImages } : {}),
         uuid: msg.uuid || msg.id || msg.otid || msg.message_id || randomUUID(),
         createdAt,
         historyOrder,
@@ -319,7 +321,8 @@ export function filterConversationMessages(rawMessages: LettaMessage[]): Convers
         metadata.stderr,
         msg.content
       );
-      const outputText = toStringOrNull(outputRaw);
+      const inlineImages = inlineChatImages(Array.isArray(msg.content) ? msg.content : outputRaw);
+      const outputText = inlineImages.length && Array.isArray(outputRaw) ? extractText(outputRaw) || null : toStringOrNull(outputRaw);
       const logsRaw = firstPresent((msg as any).logs, (msg as any).stdout, (msg as any).stderr, metadata.logs, metadata.tool_logs, metadata.stdout, metadata.stderr);
       const logs = normaliseLogs(logsRaw);
       const isError = Boolean((msg as any).status === "failed" || (msg as any).status === "error" || metadata.error || metadata.is_error);
@@ -333,6 +336,7 @@ export function filterConversationMessages(rawMessages: LettaMessage[]): Convers
         toolCallId,
         toolName,
         output: outputText ?? (logs.length > 0 ? logs.join("\n") : "(no output)"),
+        ...(inlineImages.length ? { inlineImages } : {}),
         logs,
         isError,
         uuid: msg.id || msg.message_id || randomUUID(),

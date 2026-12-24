@@ -56,6 +56,9 @@ export type RunnerOptions = {
   /** Persisted routing hint only; verified conversation ownership wins. */
   agentScopeHint?: string;
   lettaConnectionId?: string;
+  computerDeviceId?: string | null;
+  /** Queue ownership check, immediately before sending to a registered computer. */
+  isComputerSendCancelled?: () => boolean;
   model?: string;
   reasoningEffort?: import('../../../shared/chat-reasoning-effort.js').ChatReasoningEffort;
   permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict";

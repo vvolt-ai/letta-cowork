@@ -1,0 +1,226 @@
+import { execFile, spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
+import { open, lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
+import { LettaAgentClient } from '@letta-ai/letta-agent-sdk';
+import type { LettaRemoteTarget, LettaSignInUpdate, OwnedLettaListener } from './lettaRemoteController.js';
+
+const shellEntry = fileURLToPath(new URL('./lettaRemoteChild.cjs', import.meta.url));
+const runCli = promisify(execFile);
+const VERA_PACKAGE_NAME = '@verivolt/letta-code-vera';
+const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const LETTA_CLOUD = 'https://api.letta.com';
+
+/** Use the macOS account's installed skills, not the caller's overridden HOME. */
+export async function installedLettaSkills(userHome?: string): Promise<string | undefined> {
+  if (!userHome || !isAbsolute(userHome)) return;
+  const directory = join(userHome, '.letta', 'skills');
+  if ((await stat(directory).catch(() => undefined))?.isDirectory()) return directory;
+}
+
+export function lettaListenerEnvironment(home: string, deviceId: string, ambient: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of ['PATH', 'TMPDIR', 'LANG', 'LC_ALL']) {
+    if (ambient[key]) env[key] = ambient[key];
+  }
+  return {
+    ...env,
+    HOME: home,
+    USERPROFILE: home,
+    ELECTRON_RUN_AS_NODE: '1',
+    LETTA_DISABLE_CRON_SCHEDULER: '1',
+    LETTA_LISTENER_DEVICE_ID: deviceId,
+    LETTA_LISTENER_INSTANCE_ID: `cowork:${deviceId}`,
+  };
+}
+
+async function ensureBundledVeraMod(options: {
+  executable: string; cli: string; packageDirectory: string; cwd: string; env: NodeJS.ProcessEnv; signal: AbortSignal;
+}): Promise<void> {
+  const invoke = async (...args: string[]) => {
+    options.signal.throwIfAborted();
+    const command = runCli(options.executable, [shellEntry, options.cli, ...args], {
+      cwd: options.cwd, env: options.env, signal: options.signal, timeout: 10_000, maxBuffer: 64 * 1024,
+    });
+    const closed = new Promise<void>(resolve => command.child.once('close', resolve));
+    // On cancellation don't let a new startup race an installer that is still exiting.
+    try { return (await command).stdout; }
+    finally { await closed; }
+  };
+  const installedState = async () => {
+    for (const line of (await invoke('mods', 'list')).split('\n')) {
+      const [state, specifier] = line.trim().split(/\s+/);
+      if ((state === 'enabled' || state === 'disabled') && specifier?.startsWith(`npm:${VERA_PACKAGE_NAME}@`)) return state;
+    }
+  };
+
+  // Retain an existing installation, including an explicit disable or newer version.
+  if (await installedState()) return;
+  if (!isAbsolute(options.packageDirectory)) throw Error('LETTA_REMOTE_VERA_MOD_INVALID');
+  const manifest = JSON.parse(await readFile(join(options.packageDirectory, 'package.json'), 'utf8'));
+  if (manifest?.name !== VERA_PACKAGE_NAME ||
+    manifest.letta?.manifestVersion !== 1 || !Array.isArray(manifest.letta.mods) || !manifest.letta.mods.includes('mods/vera.js') ||
+    !(await stat(join(options.packageDirectory, 'mods', 'vera.js'))).isFile()) {
+    throw Error('LETTA_REMOTE_VERA_MOD_INVALID');
+  }
+  // Letta's local installer enables new packages by default. No registry edits needed.
+  await invoke('install', options.packageDirectory);
+  if (await installedState() !== 'enabled') throw Error('LETTA_REMOTE_VERA_MOD_NOT_ENABLED');
+}
+
+export function confirmedListenerLease(log: string): string | undefined {
+  let lease: string | undefined;
+  let connected = false;
+  for (const line of log.split('\n')) {
+    const event = /^\[[\d:.]+\] (.*)$/.exec(line)?.[1];
+    const id = event && /^(?:Registered|Re-registered): connectionId=([\w:-]{1,160})$/.exec(event)?.[1];
+    if (id) { lease = id; connected = false; }
+    else if (event === 'Connected. Awaiting instructions.') connected = true;
+    else if (event && /^(?:Reconnecting \(|Disconnected\.|Computer connection expired|Error:)/.test(event)) connected = false;
+  }
+  return connected ? lease : undefined;
+}
+
+async function privateDirectory(path: string): Promise<void> {
+  try { await mkdir(path, { mode: 0o700 }); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  const stat = await lstat(path);
+  if (!stat.isDirectory() || (stat.mode & 0o077) !== 0) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
+}
+
+async function profile(root: string, owner: string): Promise<{ home: string; deviceId: string }> {
+  if (!/^[0-9a-f]{64}$/.test(owner)) throw Error('LETTA_REMOTE_OWNER_INVALID');
+  await privateDirectory(root);
+  const path = join(root, owner);
+  await privateDirectory(path);
+  const home = await realpath(path);
+  const identity = join(home, 'device-id');
+  try { await writeFile(identity, randomUUID(), { flag: 'wx', mode: 0o600 }); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+  const deviceId = await readFile(identity, 'utf8');
+  if (!uuid.test(deviceId)) throw Error('LETTA_REMOTE_DEVICE_ID_INVALID');
+  return { home, deviceId };
+}
+
+async function leaseFromLog(path: string): Promise<string | undefined> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile()) return;
+    const tail = Buffer.alloc(Math.min(64 * 1024, stat.size));
+    const { bytesRead } = await file.read(tail, 0, tail.length, stat.size - tail.length);
+    return confirmedListenerLease(tail.toString('utf8', 0, bytesRead));
+  } finally { await file.close(); }
+}
+
+type VerifyLease = (input: { apiKey: string; deviceId: string; lease: string; signal: AbortSignal }) => Promise<boolean>;
+
+const verifyCloudLease: VerifyLease = async ({ apiKey, deviceId, lease, signal }) => {
+  const deadline = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+  const client = new LettaAgentClient({
+    backend: 'cloud',
+    apiKey,
+    apiBaseUrl: LETTA_CLOUD,
+    fetch: (input, init) => {
+      const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url);
+      if (url.origin !== LETTA_CLOUD) throw Error('LETTA_REMOTE_STATUS_ORIGIN_INVALID');
+      return fetch(input, { ...init, signal: deadline, redirect: 'error' });
+    },
+  });
+  try {
+    const result = await client.computers.get(deviceId);
+    return result.deviceId === deviceId && result.connectionId === lease;
+  } finally { await client.close(); }
+};
+
+// Letta owns OAuth and refresh. Main only uses the current Cloud credential
+// for the exact-device verification GET, never credentials for other servers.
+async function readListenerAccessToken(home: string): Promise<string | undefined> {
+  const file = await open(join(home, '.letta', 'settings.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || stat.size > 256 * 1024 || (stat.mode & 0o077) !== 0) return;
+    const bytes = Buffer.alloc(stat.size);
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+    const settings = JSON.parse(bytes.toString('utf8', 0, bytesRead));
+    const server: unknown = settings?.env?.LETTA_BASE_URL;
+    if (server !== undefined && (typeof server !== 'string' || server.trim().replace(/\/+$/, '') !== LETTA_CLOUD)) return;
+    const token: unknown = settings?.env?.LETTA_API_KEY;
+    if (typeof token === 'string' && /^[\x21-\x7e]{1,8192}$/.test(token)) return token;
+  } finally { await file.close(); }
+}
+
+export async function launchBundledLettaListener(
+  options: { cli: string; dataRoot: string; userHome: string; veraModPackage?: string; executable?: string; verifyLease?: VerifyLease },
+  target: LettaRemoteTarget,
+  signal: AbortSignal,
+  signIn: (update: LettaSignInUpdate) => void,
+): Promise<OwnedLettaListener> {
+  if (!target.name.trim() || target.name.length > 80 || /[\x00-\x1f\x7f]/.test(target.name)) throw Error('LETTA_REMOTE_NAME_INVALID');
+  if (!isAbsolute(options.userHome)) throw Error('LETTA_REMOTE_USER_HOME_INVALID');
+  const home = await realpath(options.userHome);
+  const { home: workDirectory, deviceId } = await profile(options.dataRoot, target.owner);
+  signal.throwIfAborted();
+  const executable = options.executable ?? process.execPath;
+  const env = lettaListenerEnvironment(home, deviceId, process.env);
+  if (options.veraModPackage) {
+    await ensureBundledVeraMod({ executable, cli: options.cli, packageDirectory: options.veraModPackage, cwd: workDirectory, env, signal });
+  }
+  const skills = await installedLettaSkills(home);
+  signal.throwIfAborted();
+  const child = spawn(executable, [shellEntry, options.cli, 'server', `--computer-name=${target.name}`, ...(skills ? ['--skills', skills] : [])], {
+    cwd: workDirectory,
+    env,
+    stdio: ['ignore', 'pipe', 'ignore', 'ipc'],
+    windowsHide: true,
+  });
+  let log: string | undefined;
+  let partial = '';
+  let expectingUserCode = false;
+  child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+    const lines = (partial + chunk).split('\n');
+    partial = (lines.pop() ?? '').slice(-4096);
+    for (const line of lines) {
+      // Surface only the human-entered device code, never raw CLI output,
+      // URLs, device tokens, or other credentials.
+      const text = line.trim();
+      if (text === 'No API key found. Starting OAuth login...') {
+        expectingUserCode = true;
+        signIn({ status: 'pending' });
+      } else if (expectingUserCode && text.startsWith('Your code:')) {
+        const userCode = /^Your code: ([A-Z0-9]{4}-[A-Z0-9]{4})$/.exec(text)?.[1];
+        if (userCode) {
+          expectingUserCode = false;
+          signIn({ status: 'pending', userCode });
+        }
+      } else if (text === 'Authenticated successfully.') {
+        expectingUserCode = false;
+        signIn({ status: 'complete' });
+      }
+      if (!log && line.startsWith('Log file: ')) {
+        const path = line.slice('Log file: '.length).trim();
+        if (dirname(path) === join(home, '.letta', 'logs', 'remote') && /^[\w.-]+\.log$/.test(basename(path))) log = path;
+      }
+    }
+  });
+  const exited = new Promise<void>(resolve => {
+    child.once('exit', () => resolve());
+    child.on('error', () => { if (!child.pid) resolve(); });
+  });
+  return {
+    exited,
+    stop: () => { try { return child.kill('SIGTERM'); } catch { return false; } },
+    async isOnline(probeSignal) {
+      if (!log) return false;
+      const lease = await leaseFromLog(log).catch(() => undefined);
+      if (!lease || probeSignal.aborted) return false;
+      const apiKey = await readListenerAccessToken(home);
+      if (!apiKey || probeSignal.aborted) return false;
+      const online = await (options.verifyLease ?? verifyCloudLease)({ apiKey, deviceId, lease, signal: probeSignal });
+      return online && !probeSignal.aborted && await leaseFromLog(log) === lease;
+    },
+  };
+}

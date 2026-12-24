@@ -22,6 +22,10 @@ function errorText(error) {
   return error instanceof Error ? error.message : String(error);
 }
 
+function catalogCount({ tools, coverage }) {
+  return `${tools.length}${coverage === "partial" ? " (partial catalog)" : ""}`;
+}
+
 async function connectionSummary(client) {
   const [state, connection] = await Promise.all([
     client.getState(),
@@ -36,7 +40,7 @@ async function connectionSummary(client) {
 
   const [profile, tools, channels] = await Promise.allSettled([
     client.getProfile(),
-    client.listMcpTools(),
+    client.listMcpCatalog(),
     client.listChannels(),
   ]);
 
@@ -63,7 +67,7 @@ async function connectionSummary(client) {
     `Server: ${connection.serverUrl}`,
     `User: ${user || "authenticated user"}`,
     `Organization: ${organization || "current organization"}`,
-    `MCP tools: ${tools.status === "fulfilled" ? tools.value.length : "unavailable"}`,
+    `MCP tools: ${tools.status === "fulfilled" ? catalogCount(tools.value) : "unavailable"}`,
     `Channels: ${channels.status === "fulfilled" ? channels.value.length : "unavailable"}`,
   ].join("\n");
 }
@@ -119,14 +123,14 @@ export function registerCommands(letta, client) {
           if (!credential || credential.toLowerCase() === "browser") {
             const auth = await client.connectInBrowser(context.signal);
             const [tools, channels] = await Promise.all([
-              client.listMcpTools(),
+              client.listMcpCatalog(context.signal),
               client.listChannels(),
             ]);
             return output(
               [
                 "Connected to Vera through browser OAuth.",
                 `OAuth scope: ${auth.scope || "vera:mcp"}`,
-                `MCP tools available: ${tools.length}`,
+                `MCP tools available: ${catalogCount(tools)}`,
                 `Channels available: ${channels.length}`,
               ].join("\n"),
             );
@@ -135,14 +139,14 @@ export function registerCommands(letta, client) {
           if (/^\d{6}$/.test(credential)) {
             const auth = await client.verifyOtp(credential);
             const [tools, channels] = await Promise.all([
-              client.listMcpTools(),
+              client.listMcpCatalog(context.signal),
               client.listChannels(),
             ]);
             return output(
               [
                 "Connected to Vera.",
                 `User: ${displayName(auth.user) || "authenticated user"}`,
-                `MCP tools available: ${tools.length}`,
+                `MCP tools available: ${catalogCount(tools)}`,
                 `Channels available: ${channels.length}`,
               ].join("\n"),
             );
@@ -196,11 +200,11 @@ export function registerCommands(letta, client) {
       async run() {
         try {
           const [tools, channels] = await Promise.all([
-            client.listMcpTools(),
+            client.listMcpCatalog(),
             client.listChannels(),
           ]);
           return output(
-            `Vera capabilities synchronized.\nMCP tools: ${tools.length}\nChannels: ${channels.length}`,
+            `Vera capabilities synchronized.\nMCP tools: ${catalogCount(tools)}\nChannels: ${channels.length}`,
           );
         } catch (error) {
           return output(`Vera synchronization failed: ${errorText(error)}`, false);
@@ -213,24 +217,33 @@ export function registerCommands(letta, client) {
     letta.commands.register({
       id: "vera-tools",
       description: "List MCP tool names currently available through Vera.",
-      args: "[filter]",
+      args: "[--offset <number>] [filter]",
       showInTranscript: false,
       async run(context) {
         try {
-          const filter = context.args.trim().toLowerCase();
-          const tools = (await client.listMcpTools()).filter((tool) => {
+          const argv = [...context.argv];
+          let offset = 0;
+          if (argv[0] === "--offset") {
+            argv.shift();
+            offset = Number(argv.shift());
+            if (!Number.isSafeInteger(offset) || offset < 0) return output("Offset must be a non-negative integer.", false);
+          }
+          const filter = argv.join(" ").toLowerCase();
+          const catalog = await client.listMcpCatalog(context.signal);
+          const tools = catalog.tools.filter((tool) => {
             if (!filter) return true;
             return `${tool.name || ""} ${tool.description || ""}`
               .toLowerCase()
               .includes(filter);
           });
-          if (tools.length === 0) return output("No matching Vera MCP tools.");
+          const page = tools.slice(offset, offset + 100);
+          const nextOffset = offset + page.length;
           return output(
-            tools
-              .slice(0, 100)
-              .map((tool) => `- ${tool.name}: ${tool.description || "No description"}`)
-              .join("\n") +
-              (tools.length > 100 ? `\n… ${tools.length - 100} more` : ""),
+            [
+              `${tools.length} matching Vera MCP tools${catalog.coverage === "partial" ? " (partial catalog)" : ""}.`,
+              ...page.map((tool) => `- ${tool.name}`),
+              ...(nextOffset < tools.length ? [`For more, use /vera-tools --offset ${nextOffset} with the same filter.`] : []),
+            ].join("\n"),
           );
         } catch (error) {
           return output(`Unable to list Vera tools: ${errorText(error)}`, false);

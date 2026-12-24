@@ -148,6 +148,24 @@
   border-radius: 5px;
   font-size: 18px;
 }
+.agentPanelHeader .agentFavoriteToggle {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+}
+.agentFavoriteToggle svg {
+  width: 17px;
+  height: 17px;
+}
+.agentFavoriteToggle:hover,
+.agentRail .agentRailFavorites[aria-pressed='true'] {
+  background: var(--color-sidebar-hover);
+}
+.agentFavoriteToggle[aria-pressed='true'] svg,
+.agentRailFavorites[aria-pressed='true'] svg {
+  fill: currentColor;
+}
 .agentActions {
   display: flex;
   flex-direction: column;

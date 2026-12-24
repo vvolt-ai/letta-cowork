@@ -1,5 +1,7 @@
 import Store from 'electron-store';
 import type { CodexWorkerSettings } from '../../../shared/codex-worker.js';
+import type { RemoteAccessSettings } from '../remote-access/types.js';
+export type { RemoteAccessSettings } from '../remote-access/types.js';
 
 // Define the settings schema
 interface CoworkSettings {
@@ -9,13 +11,6 @@ interface CoworkSettings {
   showDiscord: boolean;
   showEmailAutomation: boolean;
   showLettaEnv: boolean;
-}
-
-export interface RemoteAccessSettings {
-  enabled: boolean;
-  environmentName: string;
-  allowedDirectories: string[];
-  autoApprove: boolean;
 }
 
 export interface AutoSyncRoutingRule {
@@ -40,6 +35,7 @@ export interface StoredSession {
   agentId: string;
   agentName?: string;
   lettaConnectionId?: string;
+  computerDeviceId?: string | null;
   /** Explicit model override for this conversation; absent means agent default. */
   model?: string;
   title: string;
@@ -108,6 +104,7 @@ interface SettingsStoreSchema {
   coworkSettings: CoworkSettings;
   autoSyncUnreadConfig: AutoSyncUnreadConfig;
   remoteAccessSettings: RemoteAccessSettings;
+  lettaRemoteEnrollment: string;
   sessions: StoredSession[];
   processedUnreadEmails: ProcessedUnreadEmailsStore;
   emailCredentials: EmailCredentials;
@@ -138,6 +135,7 @@ const defaultAutoSyncUnreadConfig: AutoSyncUnreadConfig = {
 
 const defaultRemoteAccessSettings: RemoteAccessSettings = {
   enabled: false,
+  providerMode: process.platform === 'darwin' ? 'vera-and-letta' : 'vera',
   environmentName: '',
   allowedDirectories: [],
   autoApprove: true,
@@ -190,6 +188,7 @@ const sanitizeAutoSyncUnreadConfig = (config: Partial<AutoSyncUnreadConfig> | un
 
 const sanitizeRemoteAccessSettings = (settings: Partial<RemoteAccessSettings> | undefined): RemoteAccessSettings => ({
   enabled: Boolean(settings?.enabled),
+  providerMode: settings?.providerMode === 'vera-and-letta' ? 'vera-and-letta' : 'vera',
   environmentName: typeof settings?.environmentName === 'string' ? settings.environmentName.trim() : '',
   allowedDirectories: Array.isArray(settings?.allowedDirectories)
     ? Array.from(
@@ -290,6 +289,7 @@ const store = new Store<SettingsStoreSchema>({
     coworkSettings: defaultSettings,
     autoSyncUnreadConfig: defaultAutoSyncUnreadConfig,
     remoteAccessSettings: defaultRemoteAccessSettings,
+    lettaRemoteEnrollment: '',
     sessions: [],
     processedUnreadEmails: {},
     emailCredentials: {},
@@ -341,6 +341,14 @@ export function resetAutoSyncUnreadConfig(): AutoSyncUnreadConfig {
 
 export function getRemoteAccessSettings(): RemoteAccessSettings {
   return sanitizeRemoteAccessSettings(store.get('remoteAccessSettings', defaultRemoteAccessSettings));
+}
+
+export function getLettaRemoteEnrollment(): string {
+  return store.get('lettaRemoteEnrollment', '');
+}
+
+export function setLettaRemoteEnrollment(owner: string): void {
+  store.set('lettaRemoteEnrollment', owner);
 }
 
 export function updateRemoteAccessSettings(updates: Partial<RemoteAccessSettings>): RemoteAccessSettings {

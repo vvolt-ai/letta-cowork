@@ -1,14 +1,10 @@
 /**
- * Searchable Letta-style model picker and reasoning toggle.
+ * Searchable Letta-style model picker.
  */
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import { groupModelsByAccount, modelAccountIdentity } from './model-account-groups';
 import type { ChatReasoningEffort } from '../../../../../shared/chat-reasoning-effort';
-
-const EFFORT_LABEL: Record<ChatReasoningEffort, string> = {
-  none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max',
-};
 
 export interface ModelOption {
   /** Fully qualified model handle used for runtime selection. */
@@ -26,12 +22,7 @@ export interface ModelSelectorProps {
   selectedModel: string;
   hasSelectedModelOption: boolean;
   modelsLoading: boolean;
-  showReasoningInChat: boolean;
   onSelectModel: (model: string) => void;
-  onToggleReasoning: () => void;
-  supportedEfforts: readonly ChatReasoningEffort[];
-  effort?: ChatReasoningEffort;
-  onSelectEffort: (effort: ChatReasoningEffort | undefined) => void;
 }
 
 type ModelFilter = "all" | "hosted" | "byok";
@@ -71,12 +62,7 @@ export const ModelSelector = memo(function ModelSelector({
   selectedModel,
   hasSelectedModelOption,
   modelsLoading,
-  showReasoningInChat,
   onSelectModel,
-  onToggleReasoning,
-  supportedEfforts,
-  effort,
-  onSelectEffort,
 }: ModelSelectorProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -90,7 +76,6 @@ export const ModelSelector = memo(function ModelSelector({
     () => models.find((model) => model.name === selectedModel),
     [models, selectedModel],
   );
-  const supportsEffort = !modelsLoading && supportedEfforts.length > 0;
 
   const counts = useMemo(() => {
     let hosted = 0;
@@ -186,26 +171,7 @@ export const ModelSelector = memo(function ModelSelector({
   );
 
   return (
-    <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 text-xs text-ink-500" role="group" aria-label="Model and reasoning">
-      {modelsLoading ? <span className="text-muted">Loading…</span> : null}
-      <button
-        type="button"
-        onClick={onToggleReasoning}
-        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10px] transition ${
-          showReasoningInChat
-            ? "border-[var(--color-accent)] bg-[var(--color-accent)]/10 text-[var(--color-accent)]"
-            : "border-[var(--color-border)] bg-[var(--color-bg-000)]/60 text-ink-600"
-        }`}
-        aria-pressed={showReasoningInChat}
-      >
-        <span
-          className={`h-2 w-2 rounded-full ${
-            showReasoningInChat ? "bg-[var(--color-accent)]" : "bg-ink-400"
-          }`}
-        />
-        Reasoning
-      </button>
-      <div ref={rootRef} className="min-w-0 max-w-full w-[min(260px,calc(100vw-3rem))]">
+      <div ref={rootRef} className="w-fit min-w-0 max-w-[min(15rem,100%)] flex-[0_1_auto]">
         <button
           type="button"
           className="flex h-7 w-full min-w-0 max-w-full items-center gap-2 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-000)]/60 px-3 text-left text-[11px] text-ink-600 transition hover:border-[var(--color-accent)] disabled:cursor-not-allowed disabled:opacity-60"
@@ -216,8 +182,7 @@ export const ModelSelector = memo(function ModelSelector({
           aria-expanded={open}
           aria-label="Select model"
         >
-          <span className="min-w-0 flex-1 truncate">{triggerLabel}</span>
-          {selectedOption ? <ModelBadge category={getModelCategory(selectedOption)} /> : null}
+          <span className="min-w-0 flex-1 truncate">{modelsLoading ? 'Loading models…' : triggerLabel}</span>
           <svg
             viewBox="0 0 20 20"
             className={`h-3 w-3 shrink-0 text-muted transition ${open ? "rotate-180" : ""}`}
@@ -230,7 +195,7 @@ export const ModelSelector = memo(function ModelSelector({
         </button>
 
         {open ? (
-          <div className="absolute bottom-full right-0 z-[80] mb-2 w-[720px] max-w-full overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl" role="dialog" aria-label="Choose a model">
+          <div className="absolute bottom-full left-0 z-[80] mb-2 w-[720px] max-w-full overflow-hidden rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] shadow-2xl" role="dialog" aria-label="Choose a model">
             <div className="p-2 pb-0">
               <label className="flex h-10 items-center gap-2 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 focus-within:border-[var(--color-accent)]">
                 <svg
@@ -375,18 +340,5 @@ export const ModelSelector = memo(function ModelSelector({
           </div>
         ) : null}
       </div>
-      <select
-        aria-label="Reasoning effort"
-        title={supportsEffort ? 'Reasoning effort for the next message' : 'Select a model that supports reasoning effort'}
-        value={supportsEffort ? effort ?? '' : ''}
-        disabled={!supportsEffort}
-        onChange={(event) => onSelectEffort(supportedEfforts.find((level) => level === event.target.value))}
-        className="h-7 max-w-full shrink-0 rounded-full border border-[var(--color-border)] bg-[var(--color-bg-000)] px-2 text-[11px] text-ink-600 disabled:opacity-60"
-      >
-        <option value="">{supportsEffort ? 'Keep current effort' : 'Effort unavailable'}</option>
-        {supportedEfforts.map((level) => <option key={level} value={level}>{EFFORT_LABEL[level]}</option>)}
-      </select>
-
-    </div>
   );
 });

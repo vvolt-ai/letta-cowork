@@ -1,12 +1,29 @@
 # Agent-first workspace navigation
 
+## Conversation shortcuts and agent pictures
+
+- To save an agent, select it and click the star beside its name. The star in
+  the agent rail switches between Favorites and the normal recent-first list.
+  Click the star beside the name again to remove the agent. Only agent IDs are
+  saved locally per signed-in workspace and user. Favorites never expose agents
+  missing from the loaded catalog and do not sync with Letta's favorites.
+- **Pin conversation** in a row's menu keeps it ahead of recent results for the
+  current view. Pins are local to the signed-in workspace on this computer;
+  they store IDs only and never make uncataloged conversations accessible.
+- Use the pencil beside the chat title to rename it. Signed-in titles are local
+  to the workspace, survive restart, and do not rename the Letta Cloud conversation.
+- Visible agents request their Letta profile picture through the same
+  authenticated connection as the catalog. Missing, denied, or unsupported
+  images retain the initials. No credential or arbitrary image URL is sent to
+  the renderer, and no MemFS checkout is synced for a picture.
+
 Source/date: Bhavesh approved the screenshot-based desktop navigation plan on2026-11-16. This is the standalone Electron app, not cowork-web or a backend redesign.
 
 ## Layout and entry points
 
-The resizable sidebar now contains a narrow agent rail and an independently scrolling conversation column. Flat icon/text actions are Schedules, Remote Access and Emails above New chat. At Bhavesh's2026-11-17 request, the sidebar Memory shortcut and Recent/Favourites dropdown are removed; the rail stays recent-first. Memory data, tools and dialog implementation are unchanged. Settings stays on the rail; existing workspace selection, logout, inbox and resume dialogs remain reachable. Theme variables and existing native-window spacing are preserved. A new installation defaults to336px total sidebar width; valid saved widths still apply. Agents use deterministic initials/gradients because the existing IPC agent payload does not supply a typed avatar URL. No new portrait/network source is inferred from metadata.
+The resizable sidebar has a narrow agent rail and an independently scrolling conversation column. The rail shows recent agents by default. Settings stays on the rail; workspace selection, logout, inbox and resume dialogs remain reachable. A new installation defaults to 336px total sidebar width; valid saved widths still apply.
 
-Agents are fetched through the current authenticated listLettaAgents IPC. Cached session agents remain available for navigation, and All conversations retains unknown-agent/legacy sessions. Selecting an agent opens that agent's blank composer without creating a server conversation or mutating global environment configuration merely to browse. New chat uses the existing configuration/first-send flow with the correct selected agent. Creating work remains a human send action; an active previous request is not stopped by view selection.
+Agents are fetched through the current authenticated listLettaAgents IPC. Cached session agents remain available for navigation, and All conversations retains unknown-agent/legacy sessions. Selecting an agent opens that agent's blank composer without creating a server conversation or mutating global environment configuration merely to browse. New chat uses the existing configuration/first-send flow with the correct selected agent. Creating work remains a human send action; an active previous request is not stopped by view selection. Vera Remote Access handles individual tools and is not a chat computer selector. A selectable computer requires a separately validated full-turn transport with approval, Stop, queue, account, and offline behavior preserved.
 
 Fresh installations and empty workspaces open the main chat composer directly.
 Use the sidebar or inline picker to choose an agent; the first Send creates the
@@ -24,13 +41,13 @@ At Bhavesh's follow-up request, the rail shows the10 most recently used agents f
 
 The conversation list likewise starts with10 recent rows and Load more conversations adds the next10. Search filters the full loaded metadata before taking the visible batch, so older results remain findable without expanding every page. Query/agent/workspace changes restart the visible count; same-scope Refresh preserves it and existing selection/drafts. This is incremental presentation over the already bounded metadata IPC loader, not a claim of lazy10-row network fetching. Browser fixtures cover25 agents,120 remote chats, exact10/20/page-tail counts, active-agent recency and searching beyond the first page.
 
-## Existing Letta favourites API (sidebar selector superseded2026-11-17)
+## Existing Letta favourites API (separate from Cowork Favorites)
 
-The sidebar no longer exposes or queries the Favourites mode; it always requests the normal catalog and applies recent-first ordering. The optional favourites-only IPC/helper remains available for existing callers and retains its separate tests. When explicitly requested through that helper, favourites are read from the configured Letta connection's verified GET /v1/metadata/user identity and exact favorite:user:<id> agent tag, matching reviewed Letta Code0.34.63 favourites.ts. It does not infer ownership from a Vera user UUID/email, legacy global view:letta-chat, a different account or local pins. The selected connection/API key's upstream identity determines this list; it is not a new per-Vera-user favourites database or an aggregation across unrelated accounts.
+Cowork Favorites always uses the normal catalog plus local preferences. The separate, optional favorites-only IPC remains available for existing callers. It reads the configured Letta connection's verified `GET /v1/metadata/user` identity and exact `favorite:user:<id>` agent tag. This upstream list does not infer ownership from a Vera user UUID/email, the legacy global `view:letta-chat` tag, a different account, or local favorites.
 
-The existing listLettaAgents IPC gains an optional favourites-only boolean; earlier callers are unchanged. The favourite query requests agent.tags, uses the SDK cursor iterator, filters/deduplicates only matching verified tags and fails closed if metadata/tag evidence is unavailable. No API keys or metadata/user response are returned to the renderer or logged. Errors show unavailability, not an empty-success/local fallback. There are no tag writes, Add/Remove favourite actions, agent renames/deletes or live account mutations in this feature; maintain favourites in Letta until a separate management UI is implemented.
+That IPC path requests agent tags, iterates cursor pages, keeps only verified matching tags, and fails closed if identity or tags are unavailable. It does not expose credentials or the user metadata response to the renderer. Cowork does not write Letta tags from the sidebar.
 
-The sidebar browser fixture now verifies recent-only navigation with no favourites query or list-mode control. API helper tests continue to verify the optional upstream favourites owner/tag query, duplicate filtering, missing/denied metadata, missing tag evidence and no cross-account/local fallback. These tests are mocked; they do not establish live upstream account acceptance.
+Browser fixtures cover adding, removing, filtering, reload persistence, and workspace isolation without any upstream favorites query. The upstream IPC retains separate mocked identity and tag tests.
 
 ## State ownership
 
@@ -38,7 +55,7 @@ The Zustand store still owns active session, prompt, model and execution state. 
 
 Main chat, model/CWD controls, permission/Stop/queue flows, email processing, settings and remote-only build guard remain existing implementations. The empty composer greets the selected agent and omits redundant large pickers once the rail has selected an agent; the old configuration/agent fallback remains when no agent is selected. Schedules/Remote Access/Emails are shortcuts to existing views, not new business-system operations. Unknown/remote conversation access still requires the owning IPC/backend checks.
 
-The2026-11-17 sidebar follow-up removes selector-only state/styles and the Memory shortcut. The browser fixture now asserts these controls are absent and no favourites/Memory requests occur, while preserving recency, paging/search, draft restoration, workspace isolation, running-state preservation and remaining shortcuts. No memory deletion or favourite-tag mutation is part of this change.
+The sidebar no longer has the legacy Recent/Favourites dropdown or the Memory shortcut. The Favorites star does not change the selected conversation, draft, or running request.
 
 ## Composer controls placement (2026-11-17)
 

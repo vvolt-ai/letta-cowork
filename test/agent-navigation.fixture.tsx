@@ -41,6 +41,8 @@ const record = (value: string) => {
 };
 (window as any).electron = new Proxy(
   {
+    getAgentProfilePicture: async (id: string) => id === 'agent-a'
+      ? 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==' : null,
     listLettaAgents: async (_query?: string, _connection?: string, favoritesOnly = false) => {
       record('list-agents:' + owner);
       if (failAgents) {

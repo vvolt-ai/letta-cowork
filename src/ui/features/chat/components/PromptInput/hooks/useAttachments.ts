@@ -5,16 +5,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { uploadFileToManager, type UploadedFile } from "../../../../../services/fileUploads";
+import { MAX_CHAT_IMAGE_BYTES, MAX_CHAT_IMAGE_COUNT, MAX_CHAT_IMAGE_TOTAL_BYTES, type ChatImageInput } from '../../../../../../electron/libs/chat-image-input';
+import { readChatImage } from '../utils/readChatImage';
 import {
   createAttachmentId,
   isImageFile,
   validateFile,
 } from "../utils/formatPrompt";
 
-export type AttachmentStatus = "pending" | "uploading" | "uploaded" | "error";
+export type AttachmentStatus = "pending" | "uploading" | "ready" | "error";
 
 export interface AttachmentDraft {
   id: string;
+  scope: string;
   file: File;
   kind: "image" | "file";
   previewUrl?: string;
@@ -22,9 +25,13 @@ export interface AttachmentDraft {
   progress: number;
   error?: string;
   uploaded?: UploadedFile;
+  image?: ChatImageInput;
 }
 
+export const isReadyAttachment = (draft: AttachmentDraft) => draft.status === 'ready' && Boolean(draft.image || draft.uploaded);
+
 export interface UseAttachmentsOptions {
+  scope: string;
   disabled?: boolean;
   isRunning?: boolean;
   onUploadError?: (error: string) => void;
@@ -54,8 +61,8 @@ export interface UseAttachmentsResult {
   triggerFilePicker: () => void;
 }
 
-export function useAttachments(options: UseAttachmentsOptions = {}): UseAttachmentsResult {
-  const { disabled = false, isRunning = false, onUploadError } = options;
+export function useAttachments(options: UseAttachmentsOptions): UseAttachmentsResult {
+  const { scope, disabled = false, isRunning = false, onUploadError } = options;
 
   const [attachments, setAttachments] = useState<AttachmentDraft[]>([]);
   const attachmentsRef = useRef<AttachmentDraft[]>(attachments);
@@ -119,15 +126,25 @@ export function useAttachments(options: UseAttachmentsOptions = {}): UseAttachme
 
       setAttachments((prev) => {
         const next = [...prev];
+        const images = prev.filter(item => item.scope === scope && item.kind === 'image' && item.status !== 'error');
+        let imageCount = images.length;
+        let imageBytes = images.reduce((sum, item) => sum + item.file.size, 0);
         for (const file of files) {
-          const error = validateFile(file);
+          let error = validateFile(file);
           const kind = isImageFile(file) ? "image" : "file";
+          if (!error && kind === 'image') {
+            if (file.size > MAX_CHAT_IMAGE_BYTES) error = 'Chat images must be 5 MB or smaller.';
+            else if (imageCount >= MAX_CHAT_IMAGE_COUNT || imageBytes + file.size > MAX_CHAT_IMAGE_TOTAL_BYTES) {
+              error = 'Attach up to 5 images and 10 MB total per message.';
+            } else { imageCount++; imageBytes += file.size; }
+          }
           const previewUrl = kind === "image" && !error ? URL.createObjectURL(file) : undefined;
           if (error) {
             console.warn("[useAttachments] attachment validation failed", { name: file.name, error });
           }
           next.push({
             id: createAttachmentId(),
+            scope,
             file,
             kind,
             previewUrl,
@@ -141,7 +158,7 @@ export function useAttachments(options: UseAttachmentsOptions = {}): UseAttachme
 
       setDragActive(false);
     },
-    [disabled, isRunning]
+    [disabled, isRunning, scope]
   );
 
   const removeAttachment = useCallback(
@@ -279,6 +296,11 @@ export function useAttachments(options: UseAttachmentsOptions = {}): UseAttachme
 
       void (async () => {
         try {
+          if (attachment.kind === 'image') {
+            const image = await readChatImage(attachment.file);
+            updateAttachment(attachment.id, current => ({ ...current, status: 'ready', progress: 100, image }));
+            return;
+          }
           const uploaded = await uploadFileToManager(attachment.file, {
             onProgress: ({ percent }: { percent: number }) => {
               updateAttachment(attachment.id, (current) => ({
@@ -290,7 +312,7 @@ export function useAttachments(options: UseAttachmentsOptions = {}): UseAttachme
 
           updateAttachment(attachment.id, (current) => ({
             ...current,
-            status: "uploaded",
+            status: "ready",
             progress: 100,
             uploaded,
           }));
@@ -311,7 +333,7 @@ export function useAttachments(options: UseAttachmentsOptions = {}): UseAttachme
             id: attachment.id,
             error,
           });
-          onUploadError?.(message);
+          if (attachmentsRef.current.some(item => item.id === attachment.id) && attachment.kind === 'file') onUploadError?.(message);
         } finally {
           uploadingAttachmentIds.current.delete(attachment.id);
         }
@@ -328,19 +350,17 @@ export function useAttachments(options: UseAttachmentsOptions = {}): UseAttachme
     });
   }, [attachments, startAttachmentUpload]);
 
-  const readyAttachments = useMemo(
-    () => attachments.filter((attachment) => attachment.status === "uploaded" && attachment.uploaded),
-    [attachments]
-  );
+  const scopedAttachments = useMemo(() => attachments.filter(attachment => attachment.scope === scope), [attachments, scope]);
+  const readyAttachments = useMemo(() => scopedAttachments.filter(isReadyAttachment), [scopedAttachments]);
 
   const hasReadyAttachments = readyAttachments.length > 0;
   const hasBlockingErrors = useMemo(
-    () => attachments.some((attachment) => attachment.status === "error" && !attachment.uploaded),
-    [attachments]
+    () => scopedAttachments.some((attachment) => attachment.status === "error"),
+    [scopedAttachments]
   );
   const hasPendingUploads = useMemo(
-    () => attachments.some((attachment) => attachment.status === "pending" || attachment.status === "uploading"),
-    [attachments]
+    () => scopedAttachments.some((attachment) => attachment.status === "pending" || attachment.status === "uploading"),
+    [scopedAttachments]
   );
 
   const canSend = !isUploading && !hasPendingUploads && !hasBlockingErrors;
@@ -374,7 +394,7 @@ export function useAttachments(options: UseAttachmentsOptions = {}): UseAttachme
   }, [disabled, isRunning, processClipboardItems]);
 
   return {
-    attachments,
+    attachments: scopedAttachments,
     attachmentsRef,
     dragActive,
     isUploading,

@@ -1,7 +1,9 @@
 import type { PermissionRequest, EphemeralState, AgentDisplayStatus, CoworkSettings } from "../../../store/useAppStore";
 import type { CanUseToolResponse } from "../../../types";
+import { ConversationUsage } from './ConversationUsage';
 
 interface ActivityPanelProps {
+  usageScope?: { conversationId: string; agentId: string; connectionId?: string };
   status: AgentDisplayStatus;
   ephemeral?: EphemeralState;
   permissionRequests: PermissionRequest[];
@@ -106,6 +108,7 @@ function PermissionsPanel({
 }
 
 export function ActivityPanel({
+  usageScope,
   status: _status,
   ephemeral: _ephemeral,
   permissionRequests,
@@ -116,6 +119,7 @@ export function ActivityPanel({
   return (
     <aside className="flex h-full w-full flex-col gap-6 overflow-y-auto px-5 py-6">
       <PermissionsPanel permissionRequests={permissionRequests} onPermissionResult={onPermissionResult} />
+      {usageScope && <ConversationUsage key={JSON.stringify(usageScope)} {...usageScope} />}
     </aside>
   );
 }

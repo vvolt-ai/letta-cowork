@@ -1,11 +1,18 @@
 export interface RemoteAccessSettings {
   enabled: boolean;
+  providerMode: 'vera' | 'vera-and-letta';
   environmentName: string;
   allowedDirectories: string[];
   autoApprove: boolean;
 }
 
 export type RemoteAccessStatus = "disabled" | "connecting" | "online" | "offline" | "error";
+
+export interface LettaRemoteState {
+  status: RemoteAccessStatus | 'sign-in-required' | 'stopping' | 'not-enrolled';
+  message?: string;
+  userCode?: string;
+}
 
 export interface RemoteAccessState {
   settings: RemoteAccessSettings;
@@ -14,6 +21,8 @@ export interface RemoteAccessState {
   lastHeartbeatAt?: string;
   lastError?: string;
   serverUrl?: string;
+  letta?: LettaRemoteState;
+  lettaAvailable?: boolean;
 }
 
 export interface RunnerRegisterMessage {

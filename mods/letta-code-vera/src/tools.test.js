@@ -4,6 +4,12 @@ import { registerTools } from "./tools.js";
 
 function registeredTools(client) {
   const tools = new Map();
+  client.listMcpCatalog ??= async () => ({
+    tools: (await client.listMcpTools()).map((tool) => ({ ...tool,
+      catalog: tool.name.includes("__") ? "configured_connectors" : tool.name.startsWith("neo4j_") ? "graph" : "native",
+    })),
+    catalogs: [], coverage: "complete",
+  });
   registerTools(
     {
       capabilities: { tools: true },
@@ -20,6 +26,35 @@ function registeredTools(client) {
 }
 
 describe("Vera tools", () => {
+  test("paginates a large mixed catalog without truncating JSON or schemas", async () => {
+    const entries = Array.from({ length: 55 }, (_, i) => ({
+      name: `vera_new_tool_${i}`, catalog: "native", description: "Live tool",
+      parameters: { type: "object", description: "x".repeat(2_000) },
+    })).concat([{ name: "prod__lookup", catalog: "configured_connectors", parameters: { type: "object" } }]);
+    let reads = 0;
+    const tools = registeredTools({ async listMcpCatalog() {
+      reads++;
+      return { tools: entries, catalogs: [{ catalog: "graph", status: "unavailable" }], coverage: "partial" };
+    } });
+    const discover = tools.get("vera_mcp_list_tools");
+    expect(discover.parameters.properties.area.enum).toContain("conversations");
+    const collected = [];
+    let offset = 0;
+    do {
+      const text = await discover.run({ args: { offset, limit: 50, includeSchemas: true } });
+      expect(text.length).toBeLessThanOrEqual(30_000);
+      const page = JSON.parse(text);
+      expect(page.coverage).toBe("partial");
+      expect(page.catalogs[0].status).toBe("unavailable");
+      expect(page.total).toBe(entries.length);
+      if (page.nextOffset !== null) expect(page.nextOffset).toBeGreaterThan(offset);
+      offset = page.nextOffset;
+      collected.push(...page.tools);
+    } while (offset !== null);
+    expect(reads).toBeGreaterThan(1);
+    expect(collected.map((tool) => tool.name)).toEqual(entries.map((tool) => tool.name));
+    expect(collected[0].parameters.description).toHaveLength(2_000);
+  });
   test("discovers Direct/JEV webhook creation and setup guidance in schedules area",async()=>{const names=['vera_create_webhook','vera_create_jev_webhook','vera_get_webhook_setup'];const tools=registeredTools({async listMcpTools(){return names.map(name=>({name,description:'Webhook automation',parameters:{type:'object'}}));}});const result=JSON.parse(await tools.get('vera_mcp_list_tools').run({args:{area:'schedules',query:'webhook',includeSchemas:true},signal:undefined}));expect(result.tools.map(tool=>tool.name)).toEqual(names);});
   test("discovers authorized Discord thread creation in the channels area", async () => {
     const entries=[{name:"vera_create_discord_thread",description:"Create/reuse a question thread",parameters:{type:"object",required:["channelId","parentChannelId","messageId","confirm"]}}];

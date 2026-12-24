@@ -5,6 +5,7 @@ import { toolDescription } from '../utils/tool-description';
 import { create } from 'zustand';
 import {sessionErrorMessage,sessionErrorDetails,preserveSessionFailure} from '../../electron/libs/runner/session-error-display.js';
 import { persist, createJSONStorage } from 'zustand/middleware';
+import { writeConversationName } from '../utils/conversation-names';
 import { createPreferenceStorage } from './preferenceStorage';
 
 import { truncateInput } from "../utils/chat";
@@ -622,6 +623,7 @@ export type SessionView = {
   agentName?: string;
   agentId?: string;
   lettaConnectionId?: string;
+  computerDeviceId?: string | null;
   /** Explicit model override for this conversation; absent means agent default. */
   model?: string;
   latestRunId?: string;
@@ -724,7 +726,7 @@ export interface AppState {
   setGlobalError: (error: string | null) => void;
   setActiveSessionId: (id: string | null, fetchHistory?: boolean) => void;
   openExistingConversation: (conversation: ExistingConversationSelection, options?: { activate?: boolean }) => boolean;
-  renameSession: (sessionId: string, title: string) => void;
+  renameSession: (sessionId: string, title: string, workspaceScope?: string) => void;
   fetchSessionHistory: (sessionId: string, limit?: number, before?: string) => void;
   setEmailSessionId: (id: string) => void;
   markHistoryRequested: (sessionId: string) => void;
@@ -998,10 +1000,12 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
     return true;
   },
 
-  renameSession: (sessionId, title) => {
+  renameSession: (sessionId, title, workspaceScope) => {
     const state = get();
     const session = state.sessions[sessionId];
-    if (!session) return;
+    if (!session || !title.trim() || title.trim().length > 160) return;
+    title = title.trim();
+    if (workspaceScope && workspaceScope !== ':') writeConversationName(workspaceScope, sessionId, title);
 
     set((current) => ({
       sessions: {
@@ -1014,6 +1018,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
       },
     }));
 
+    if (workspaceScope && workspaceScope !== ':') return;
     state.ipcSendEvent?.({
       type: "session.rename",
       payload: { sessionId, title },
@@ -1171,6 +1176,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
             // These fields are authoritative. Missing connection means Vera's
             // organization default; it must not inherit a prior UI selection.
             lettaConnectionId: session.lettaConnectionId,
+            computerDeviceId: session.computerDeviceId,
             model: session.model,
             cwd: session.cwd,
             createdAt: session.createdAt,
@@ -1322,6 +1328,13 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
         });
         break;
       }
+      case 'session.computer': {
+        const { sessionId, computerDeviceId } = event.payload;
+        set(state => state.sessions[sessionId] ? { sessions: { ...state.sessions,
+          [sessionId]: { ...state.sessions[sessionId], computerDeviceId },
+        } } : state);
+        break;
+      }
       case "session.status": {
         const { sessionId, status, title, cwd, error, agentName, agentId, lettaConnectionId, model, background, isEmailSession, stopState, stopRequestId } = event.payload;
         const prior = rootState.sessions[sessionId];
@@ -1407,7 +1420,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
                 messages: verificationDraft ? retainObservedDraft(current.messages, verificationDraft) : current.messages,
                 permissionRequests: stopState === 'verified' ? [] : current.permissionRequests,
                 status:keepFailure?'error':status,
-                title: title ?? current.title,
+                title: title === sessionId && current.title ? current.title : title ?? current.title,
                 cwd: cwd ?? current.cwd,
                 agentName: agentName ?? current.agentName,
                 agentId: agentId ?? current.agentId,

@@ -206,8 +206,6 @@ export function useProcessEmailToAgent(onConversationCreated?: (emailKey: string
   // Listen for session.status events to update processed email records with conversation ID
   useEffect(() => {
     const unsubscribe = window.electron?.onServerEvent?.(async (event: any) => {
-      console.log(`[useProcessEmailToAgent] Received event:`, event.type, event.payload);
-
       if (event.type === "session.status") {
         console.log(`[useProcessEmailToAgent] session.status payload:`, {
           isEmailSession: event.payload?.isEmailSession,

@@ -7,6 +7,7 @@ import { ConversationHeader } from "./ConversationHeader";
 import { PlanModePanel } from "./PlanModePanel";
 import { PromptInput } from "./PromptInput";
 import { useAppStore } from "../../../store/useAppStore";
+import { readConversationName } from '../../../utils/conversation-names';
 import {hasUnsettledStop,requestConversationStop,stopRecoveryLabel} from '../../../utils/request-stop';
 import { DecisionPanel } from "../../system/components/DecisionPanel";
 
@@ -16,6 +17,7 @@ import type { CanUseToolResponse, ClientEvent } from "../../../types";
 
 interface ChatWorkspaceProps {
   title?: string;
+  workspaceScope?: string;
   agentName?: string;
   agentId?: string;
   activeSessionId: string | null;
@@ -49,6 +51,7 @@ interface ChatWorkspaceProps {
 
 export const ChatWorkspace = memo(function ChatWorkspace({
   title,
+  workspaceScope,
   agentName,
   agentId,
   activeSessionId,
@@ -127,7 +130,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
   return (
     <section className="relative flex h-full min-w-0 flex-1 flex-col bg-[var(--color-bg-000)]">
       <ConversationHeader
-        title={resolvedTitle}
+        title={(activeSessionId && readConversationName(workspaceScope, activeSessionId)) || resolvedTitle}
         agentName={resolvedAgentName}
         agentId={agentId}
         sessionId={activeSessionId ?? undefined}
@@ -141,6 +144,9 @@ export const ChatWorkspace = memo(function ChatWorkspace({
         onToggleActivity={onToggleActivity}
         onToggleProject={onToggleProject}
         onOpenMemory={onOpenMemory}
+        onRename={activeSessionId && activeSession ? title => {
+          useAppStore.getState().renameSession(activeSessionId, title, workspaceScope);
+        } : undefined}
       />
 
       <PlanModePanel sessionId={activeSessionId} />

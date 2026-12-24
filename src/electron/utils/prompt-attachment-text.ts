@@ -7,8 +7,5 @@ export function buildTextWithLinks(text: string, attachments: readonly PromptAtt
     const appendix = `Attached files:\n${files.map(({ name, url }) => `- ${name}: ${url}`).join('\n')}`;
     return text ? `${text}\n\n${appendix}` : appendix;
   }
-  if (!text.trim() && attachments.length) {
-    return attachments.map(({ kind, url }) => `${kind === 'image' ? 'Image' : 'File'}: ${url}`).join('\n');
-  }
   return text;
 }

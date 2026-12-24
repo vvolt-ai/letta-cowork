@@ -20,12 +20,14 @@ Vera remains the authorization and credential boundary. The mod exposes tool sch
 
 When Vera Cowork is signed in, the mod reuses the current access token from `~/.letta-cowork/cowork.env` and reads it again for every request. Cowork remains the owner of that session. Browser OAuth authorization-code flow with PKCE is the primary standalone path; terminal email OTP is a fallback.
 
+Cowork's Letta Remote listener uses the macOS user's normal Letta profile. At startup Cowork installs the bundled Vera package if missing, enabled by default. It preserves any existing installation and its enabled or disabled state. Letta's normal tool approvals and Vera's existing permissions still apply.
+
 ## Commands
 
 - `/vera-connect [--server <url>] [browser|email|otp]`
 - `/vera-status`
 - `/vera-sync`
-- `/vera-tools [filter]`
+- `/vera-tools [--offset <number>] [filter]`
 - `/vera-disconnect`
 - `/vera-master-enroll [device name]`
 - `/vera-master-status`
@@ -59,6 +61,8 @@ Natural queries such as `email data`, `remote access`, and `channel messages` ar
 ## MCP capability catalog
 
 `vera_mcp_list_tools` merges Vera-native tools from authenticated `POST /mcp`, governed Neo4j tools from `POST /neo4j-mcp`, and namespaced configured-connector tools from `/mcp/tools`. Native Vera and Neo4j names may be returned unprefixed; configured connector tools are normally namespaced. Always call the exact returned name.
+
+The merged list is fetched live, not bundled with the mod. Use `area: "all"` and follow `nextOffset` with the same filters to enumerate the visible catalog. Use `includeSchemas: true` to retrieve exact schemas. Inspect `catalogs` and `coverage`: a partial catalog is not evidence that a tool is absent. For a specific configured connector, use `area: "configured_connectors"` and its exact `serverSlug`. Listing a tool does not verify access to its resources or authorize a call.
 
 | Area                    | Vera-native tools                                                                                                                                                                                                                                                                                                                                |
 | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

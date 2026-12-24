@@ -98,7 +98,8 @@ export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
   const runPromise = (async () => {
     try {
       // Create canUseTool handler
-      const canUseTool = createCanUseToolHandler(session, sendPermissionRequest, options.permissionMode,(toolUseId)=>onEvent({type:'permission.cancelled',payload:{sessionId:currentSessionId,toolUseId}}));
+      const permissionMode = options.permissionMode ?? (options.computerDeviceId != null ? 'standard' : undefined);
+      const canUseTool = createCanUseToolHandler(session, sendPermissionRequest, permissionMode,(toolUseId)=>onEvent({type:'permission.cancelled',payload:{sessionId:currentSessionId,toolUseId}}));
 
       // Create or resume session
       const lettaSession = createOrResumeSession({...options,timing,
@@ -177,6 +178,7 @@ export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
 
       const sendStartTime = Date.now();
       const payload = Array.isArray(content) && content.length > 0 ? content : prompt;
+      if (options.computerDeviceId != null && options.isComputerSendCancelled?.()) return;
       await lettaSession.send(payload);
       const sendDuration = Date.now() - sendStartTime;
       debug("send() queued input; model response is still pending", {

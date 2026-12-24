@@ -105,8 +105,12 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.invoke("get-letta-env"),
   listLettaConnections: () =>
     electron.ipcRenderer.invoke("list-letta-connections"),
+  listLettaComputers: (connectionId?: string) => electron.ipcRenderer.invoke('list-letta-computers', connectionId),
   listLettaAgents: (queryText?: string, connectionId?: string, favoritesOnly?: boolean) =>
     electron.ipcRenderer.invoke("list-letta-agents", queryText, connectionId, favoritesOnly),
+  getAgentProfilePicture: (agentId: string) => electron.ipcRenderer.invoke('get-agent-profile-picture', agentId),
+  getConversationUsage: (conversationId: string, agentId: string, connectionId?: string) =>
+    electron.ipcRenderer.invoke('get-conversation-usage', conversationId, agentId, connectionId),
   listLettaModels: (connectionId?: string) =>
     electron.ipcRenderer.invoke("list-letta-models", connectionId),
   getLettaAgent: (agentId: string, connectionId?: string) =>
@@ -162,6 +166,7 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.invoke("remote-access:update-settings", updates),
   resetRemoteAccessSettings: () =>
     electron.ipcRenderer.invoke("remote-access:reset-settings"),
+  retryLettaRemoteAccess: () => electron.ipcRenderer.invoke('remote-access:retry-letta'),
   onRemoteAccessState: (callback: (state: any) => void) => {
     const cb = (_: Electron.IpcRendererEvent, state: any) => callback(state);
     electron.ipcRenderer.on("remote-access:state", cb);

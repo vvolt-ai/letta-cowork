@@ -14,6 +14,11 @@
         "dist-electron/preload.cjs",
         "assets/vera-icon.png",
         {
+            "from": "mods/letta-code-vera",
+            "to": "mods/letta-code-vera",
+            "filter": ["package.json", "README.md", "MOD.md", "mods/vera.js", "src/*.js", "!src/*.test.js"]
+        },
+        {
             "from": "skills/email-processing",
             "to": "skills/email-processing",
             "filter": [

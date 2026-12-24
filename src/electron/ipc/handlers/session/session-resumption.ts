@@ -14,7 +14,7 @@ import {
 } from "./session-creation.js";
 import { log, debug } from "./utils.js";
 import { runLetta } from "../../../libs/runner/index.js";
-import { createRuntimeSession, updateSession, deleteSession, getSession } from "../../../libs/runtime-state.js";
+import { createRuntimeSession, createSessionPermissionGrants, updateSession, deleteSession, getSession } from "../../../libs/runtime-state.js";
 import { addStoredSession, getStoredSessions, updateStoredSession } from "../../../services/settings/index.js";
 
 import type { SessionContinueOptions } from "./types.js";
@@ -42,7 +42,9 @@ export async function handleContinueSession(
 
     const admission=recordConversationMessageAdmission(conversationId);
     const queuedPrompt = registerQueuedPrompt(admission.requestId, options);
-    emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'queued',clientRequestId:options.clientRequestId,queuedPrompt}});
+    const savedDevice = getStoredSessions().find(session => session.id === conversationId)?.computerDeviceId;
+    const remoteAdmissionPending = !queuedPrompt && (options.computerDeviceId === undefined ? savedDevice : options.computerDeviceId) != null;
+    emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'queued',clientRequestId:remoteAdmissionPending ? undefined : options.clientRequestId,queuedPrompt}});
     let dispatched=false;
     let removed=false;
     debug("session.continue: continuing session", {
@@ -86,6 +88,10 @@ export async function handleContinueSession(
         const storedSession = getStoredSessions().find(
             (session) => session.id === conversationId
         );
+        // Undefined means keep the saved device. Null explicitly returns to
+        // this computer. Queued sends snapshot any explicit selection.
+        const computerDeviceId = ready.computerDeviceId === undefined
+            ? storedSession?.computerDeviceId : ready.computerDeviceId;
         const resolvedTitle =
             runtimeSession.title ?? storedSession?.title ?? conversationId;
         // A missing connection always falls back to the account originally stored
@@ -119,6 +125,8 @@ export async function handleContinueSession(
             updateSession(conversationId, {
                 status: "running",
                 title: resolvedTitle,
+                ...((computerDeviceId ?? null) !== (storedSession?.computerDeviceId ?? null)
+                    ? { permissionGrants: createSessionPermissionGrants() } : {}),
             }) ?? runtimeSession;
 
         emit({
@@ -131,7 +139,7 @@ export async function handleContinueSession(
                 model: resolvedModel ?? "",
             },
         });
-        emit({
+        const announcePrompt = () => emit({
             type: "stream.user_prompt",
             payload: {
                 afterStop:admission.afterStop,
@@ -142,6 +150,7 @@ export async function handleContinueSession(
                 content,
             },
         });
+        if (!computerDeviceId) announcePrompt();
 
         let actualConversationId = conversationId;
         try {
@@ -152,7 +161,9 @@ export async function handleContinueSession(
                 prompt: prompt ?? "",
                 content: content as MessageContentItem[] | undefined,
                 model: resolvedModel,
-                reasoningEffort: options.reasoningEffort,
+                reasoningEffort: ready.reasoningEffort,
+                computerDeviceId,
+                isComputerSendCancelled: isCancelled,
                 permissionMode,
                 session: {
                     id: conversationId,
@@ -176,6 +187,17 @@ export async function handleContinueSession(
                     emit(e);
                 },
                 onSessionUpdate: (updates) => {
+                    if (computerDeviceId && isCancelled()) return;
+                    if (updates.lettaConversationId === conversationId && updates.agentId) {
+                        const target = computerDeviceId ?? null;
+                        const existing = getStoredSessions().find(session => session.id === conversationId);
+                        if (existing) updateStoredSession(conversationId, { computerDeviceId: target });
+                        else addStoredSession({ id: conversationId, agentId: updates.agentId, title: resolvedTitle,
+                            lettaConnectionId: resolvedConnectionId, computerDeviceId: target,
+                            createdAt: Date.now(), updatedAt: Date.now() });
+                        emit({ type: 'session.computer', payload: { sessionId: conversationId, computerDeviceId: target } });
+                        if (target) announcePrompt();
+                    }
                     if(updates.agentId)updateStoredSession(conversationId,{agentId:updates.agentId,...(updates.lettaConnectionId?{lettaConnectionId:updates.lettaConnectionId}:{})});
                     if (
                         updates.lettaConversationId &&
@@ -230,6 +252,7 @@ export async function handleContinueSession(
             // visible in runnerHandles. Settle that just-created run instead of
             // allowing a cancelled queued prompt to resurrect the session.
             if (isCancelled()) {
+                if (remoteAdmissionPending) emitSendProgress(options, 'failed');
                 if (!isConversationQueueShuttingDown()) await handle.abort();
                 return;
             }
@@ -239,6 +262,7 @@ export async function handleContinueSession(
         } catch (error) {
             log("session.continue: ERROR", { error: String(error) });
             if(isCancelled())return;
+            if (computerDeviceId) emitSendProgress(options, 'failed');
             // A dispatch failure cannot authorize stopping another handle.
             updateSession(actualConversationId, { status: "error" });
             emit({

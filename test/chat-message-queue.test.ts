@@ -31,8 +31,8 @@ test('edits and removes independent messages without disturbing FIFO dispatch', 
 
 test('edits preserve attachments, images, model and approval settings', () => {
   const sessionId = 'queue-attachments', requestId = 'with-files';
-  const image = { type: 'image', source: { type: 'url', url: 'https://example.invalid/image' } };
-  const attachments = [{ kind: 'image', name: 'Image', url: image.source.url }, { kind: 'file', name: 'File', url: 'https://example.invalid/file' }];
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } } as const;
+  const attachments = [{ kind: 'image', name: 'Image', url: '' }, { kind: 'file', name: 'File', url: 'https://example.invalid/file' }];
   registerQueuedPrompt(requestId, { sessionId, clientRequestId: 'client-files', queuedText: 'original', prompt: 'original', content: [{ type: 'text', text: 'original' }, image], attachments, model: 'fixture', permissionMode: 'strict' });
   expect(mutateQueuedPrompt({ sessionId: 'wrong-conversation', requestId, action: 'remove' }).result).toBe('not-waiting');
   expect(mutateQueuedPrompt({ sessionId, requestId, action: 'edit', text: '' }).preview).toEqual({ text: '', attachmentNames: ['Image', 'File'] });
@@ -40,6 +40,14 @@ test('edits preserve attachments, images, model and approval settings', () => {
   expect(ready.prompt).toBe('Attached files:\n- File: https://example.invalid/file');
   expect(ready.content).toEqual([{ type: 'text', text: ready.prompt }, image]);
   expect(ready).toMatchObject({ attachments, model: 'fixture', permissionMode: 'strict' });
+});
+
+test('clearing the caption of a queued image does not turn it into a link or drop it', () => {
+  const sessionId = 'queue-image-only', requestId = 'image-only';
+  const image = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'iVBORw0KGgo=' } } as const;
+  registerQueuedPrompt(requestId, { sessionId, clientRequestId: 'client-image', queuedText: 'caption', prompt: 'caption', content: [{ type: 'text', text: 'caption' }, image], attachments: [{ kind: 'image', name: 'Screenshot', url: '' }] });
+  expect(mutateQueuedPrompt({ sessionId, requestId, action: 'edit', text: '' }).result).toBe('ok');
+  expect(takeQueuedPrompt(requestId)).toMatchObject({ prompt: '', content: [image] });
 });
 
 test('Stop invalidates only the affected conversation and precludes late mutations', async () => {

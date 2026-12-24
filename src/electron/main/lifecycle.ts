@@ -6,6 +6,7 @@ import { cleanupAllSessions } from "../ipc/index.js";
 import { shutdownDesktopSdkSessions } from '../libs/runner/sdk/index.js';
 import { isDev, DEV_PORT } from "../utils/index.js";
 import { stopPolling } from "../utils/test-helper.js";
+import { shutdownRemoteAccessService } from '../services/remote-access/remoteAccessService.js';
 
 let cleanupComplete = false;
 let cleanupPromise:Promise<void>|undefined;
@@ -39,7 +40,9 @@ export async function cleanup(): Promise<void> {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         await Promise.race([
-          shutdownDesktopSdkSessions(),
+          Promise.allSettled([shutdownDesktopSdkSessions(), shutdownRemoteAccessService()]).then(results => {
+            if (results.some(result => result.status === 'rejected')) throw Error('LOCAL_SHUTDOWN_UNVERIFIED');
+          }),
           new Promise<never>((_, reject) => { timer = setTimeout(() => reject(Error('LOCAL_SHUTDOWN_TIMEOUT')), 5000); }),
         ]);
       } catch {

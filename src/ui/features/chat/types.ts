@@ -36,6 +36,7 @@ export type UserPromptCardMessage = {
 export type TimelineEntry =
   | { kind: "user"; id: string; message: StreamMessage }
   | { kind: "assistant"; id: string; message?: SDKAssistantMessage; text?: string; streaming?: boolean }
+  | { kind: 'inline_images'; id: string; sources: string[] }
   | { kind: "reasoning"; id: string; steps: string[] }
   | {
       kind: "tool";

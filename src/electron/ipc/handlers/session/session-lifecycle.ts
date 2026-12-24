@@ -111,6 +111,7 @@ export function handleListSessions(): void {
         agentName: session.agentName,
         agentId: session.agentId,
         lettaConnectionId: session.lettaConnectionId,
+        computerDeviceId: session.computerDeviceId,
         model: session.model,
         status: getSession(session.id)?.status || "idle",
         createdAt: session.createdAt,
@@ -134,12 +135,11 @@ export async function handleCancelPending(): Promise<void> {
  * Handle session.rename event
  */
 export function handleRenameSession(sessionId: string, title: string): void {
-    updateStoredSession(sessionId, { title, updatedAt: Date.now() });
-    const runtime = updateSession(sessionId, { title }) ?? getSession(sessionId);
-    emit({
-        type: "session.status",
-        payload: { sessionId, status: runtime?.status ?? "idle", title },
-    });
+    if (typeof title !== 'string' || !title.trim() || title.trim().length > 160) return;
+    const name = title.trim();
+    updateStoredSession(sessionId, { title: name, updatedAt: Date.now() });
+    // Renaming is metadata, not a turn transition (especially for remote chats).
+    updateSession(sessionId, { title: name });
 }
 
 /**

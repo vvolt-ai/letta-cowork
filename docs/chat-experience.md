@@ -2,7 +2,7 @@
 
 ## On-device dictation
 
-Choose English, Hindi, Gujarati, Spanish, French, or German and press
+In **Composer settings**, choose English, Hindi, Gujarati, Spanish, French, or German, then press
 **Speak to write**. Stop to transcribe
 (recordings are limited to one minute), then edit or send the resulting draft
 yourself. Cancel, switching conversations, or hiding the window discards the
@@ -18,6 +18,10 @@ model must be downloaded again.
 The chat uses one card for live turn status and activity. While there’s no reply, it acknowledges receipt and switches to “Taking a little longer” after a quiet interval. Between actions, it shows the latest tool result and its label rather than guessing what is happening next. It shows freshness only after an observed update. The card’s chevron reveals the actual agent notes and actions, without a second disclosure in the timeline. Historical activity stays under technical history. `TurnProgress` uses accepted-input timestamps and existing SDK states; it does not invent percentages, completion estimates, startup milestones or connection health.
 
 ## Immediate send acknowledgment
+
+The composer footer keeps the model and tool approval mode visible. Open
+**Composer settings** for reasoning effort, reasoning visibility, dictation
+language, and multiline mode. Shift+Enter always inserts a line break.
 
 The composer shows **Sending your message…** synchronously before native IPC
 admission. An optional `clientRequestId` follows start/continue/stop-and-continue
@@ -97,8 +101,14 @@ Repeatable checks: `test/send-progress.test.ts`,
 
 ## Image attachments
 
-Draft images use a composer-owned blob thumbnail. Sent images use the saved
-URL or inline image bytes returned by history, not the revoked draft blob. Click
+Choosing, dropping, or pasting a PNG, JPEG, GIF, or WebP prepares it locally.
+Cowork sends its bytes as a native Letta image block when you send the message;
+it does not upload chat images to File Manager or substitute a URL. Images can
+be sent without a caption. Limits are five images, 5 MB each and 10 MB total
+per message. Non-image files still use the existing File Manager link flow.
+
+Draft images use a composer-owned blob thumbnail. Sent images use inline
+bytes or a usable reference returned by history, not the revoked draft blob. Click
 an image to open its full preview in the chat; Escape closes it. Image clicks do
 not navigate to download links. If history has only a file ID, no usable image
 data, or an expired link, the UI shows **Preview unavailable** rather than a
@@ -107,6 +117,13 @@ zero-byte download. Non-image attachment links keep their normal behavior.
 ## Message boundaries
 
 - Finished assistant responses show a **Copy link address** button next to each rendered web link. It copies the destination, including the query and fragment, without opening the link. Clicking an HTTP(S) link opens it in the system's default browser, not in a new Cowork window. Links are not parsed during streaming or when the large-response plain-text fallback applies.
+- Typed raster images present in assistant or tool history open in an inline
+  preview, without revealing technical history. This does not recover images
+  an SDK or tool adapter reduced to text. URLs inside tool text do not fetch.
+- **Activity → Model usage → Load usage** reads recorded input and output tokens
+  by model for up to ten recent conversation runs (up to 50 steps per run).
+  Missing fields and incomplete reads are disclosed; this is not billing or
+  account-wide usage and never asks the model to estimate token counts.
 - API assistant message IDs identify individual messages. OTIDs identify lineage/turns and must not concatenate distinct API messages.
 - Same-message tokens still accumulate in the per-session external draft store, with 50ms publication and no per-token global session/persistence updates. Known SDK counter-ID fallbacks retain their original lineage behavior.
 - A tool call retains the preceding assistant update at its original timestamp. A new assistant message retains the previous one instead of discarding it.

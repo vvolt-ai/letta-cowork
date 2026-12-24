@@ -18,6 +18,7 @@ import {
 import { handleContinueSession } from "./session-resumption.js";
 import { debug } from "./utils.js";
 import { emitSendProgress } from './send-progress.js';
+import { assertChatImageInputs } from '../../../libs/chat-image-input.js';
 
 import type { ClientEvent } from "../../../types.js";
 import type { CanUseToolResponse } from "@letta-ai/letta-agent-sdk";
@@ -29,7 +30,12 @@ export { cleanupAllSessions, recoverPendingApprovalsForSession, cancelRecoveredR
  * Handle session-related client events
  */
 export async function handleSessionEvent(event: ClientEvent): Promise<void> {
-    debug(`handleClientEvent: ${event.type}`, { payload: "payload" in event ? event.payload : undefined });
+    // Prompt payloads can include private inline images; never log them.
+    debug(`handleClientEvent: ${event.type}`);
+    if (event.type === 'session.start' || event.type === 'session.continue' || event.type === 'session.stopAndContinue') {
+        try { assertChatImageInputs(event.payload.content); }
+        catch (error) { emitSendProgress(event.payload, 'failed'); throw error; }
+    }
 
     if (event.type === "session.list") {
         handleListSessions();

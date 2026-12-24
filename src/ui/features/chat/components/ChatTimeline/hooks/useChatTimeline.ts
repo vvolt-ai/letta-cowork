@@ -22,6 +22,7 @@ import {
 import type { ReasoningStep, ToolExecution , AgentDisplayStatus } from "../../../../../store/useAppStore";
 import type { SDKAssistantMessage, SDKToolResultMessage } from "../../../../../types";
 import type { ActivityTimelineEntry, IndexedMessage, TimelineEntry, ToolTimelineEntry } from "../../../types";
+import { inlineChatImages, readInlineChatImageUrls } from '../../../../../../electron/libs/chat-image-source';
 
 export type UseChatTimelineParams = {
   messages: IndexedMessage[];
@@ -164,6 +165,15 @@ export function useChatTimeline({
             status: rawMessage.isError ? "failed" : "succeeded",
           };
           upsertToolEntry(entry);
+          const stored = readInlineChatImageUrls(rawMessage.inlineImages);
+          const sources = stored.length ? stored : inlineChatImages(rawMessage.content);
+          if (sources.length) {
+            const previewId = `${toolId}:images`;
+            const preview = { kind: 'inline_images' as const, id: previewId, sources };
+            const index = entries.findIndex(item => item?.kind === 'inline_images' && item.id === previewId);
+            if (index >= 0) entries[index] = preview;
+            else entries.push(preview);
+          }
           break;
         }
         case "result": {

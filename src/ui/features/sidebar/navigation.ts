@@ -7,6 +7,25 @@ export type NavigationAgent = {
   lastUsedAt?: string | null;
 };
 export const NAVIGATION_PAGE_SIZE = 10;
+export const MAX_PINNED_CONVERSATIONS = 50;
+const pinsKey = (scope: string) => `cowork.conversation-pins.v1:${encodeURIComponent(scope)}`;
+
+export function readConversationPins(storage: Pick<Storage, 'getItem'> | undefined, scope: string): string[] {
+  if (!scope || scope === ':') return [];
+  try {
+    const value: unknown = JSON.parse(storage?.getItem(pinsKey(scope)) ?? '[]');
+    if (!Array.isArray(value)) return [];
+    return [...new Set(value.filter((id): id is string => typeof id === 'string' && id.length > 0 && id.length <= 200))]
+      .slice(0, MAX_PINNED_CONVERSATIONS);
+  } catch { return []; }
+}
+
+export function writeConversationPins(storage: Pick<Storage, 'setItem'> | undefined, scope: string, ids: string[]): void {
+  if (!scope || scope === ':') return;
+  try { storage?.setItem(pinsKey(scope), JSON.stringify(ids.slice(0, MAX_PINNED_CONVERSATIONS))); }
+  catch { /* Pins remain usable in this window when persistence is unavailable. */ }
+}
+
 export type AgentRecency = Record<string, number>;
 const recencyKey = (scope: string) => `cowork.agent-recency.v1:${encodeURIComponent(scope)}`;
 export function readAgentRecency(

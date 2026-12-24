@@ -2,13 +2,18 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useAppStore } from '../../../store/useAppStore';
 import { ConversationList } from './ConversationList';
+import { AgentThumbnail } from './AgentThumbnail';
+import { readConversationName } from '../../../utils/conversation-names';
+import { hasFavoriteScope, MAX_FAVORITE_AGENTS, readAgentFavorites, writeAgentFavorites } from '../agent-favorites';
 import {
-  agentGradient,
   mergeNavigationChats,
   navigationAgents,
   NAVIGATION_PAGE_SIZE,
   readAgentRecency,
+  readConversationPins,
   writeAgentRecency,
+  writeConversationPins,
+  MAX_PINNED_CONVERSATIONS,
   type AgentRecency,
   type NavigationAgent,
   type NavigationChat,
@@ -19,6 +24,7 @@ import './agent-workspace.css';
 type Props = {
   connected: boolean;
   scopeKey: string;
+  recencyScope?: string;
   suspended?: boolean;
   footer: ReactNode;
   onNewChat: (agentId?: string) => void;
@@ -68,6 +74,7 @@ function Icon({ name }: { name: string }) {
       </>
     ),
     plus: <path d='M12 5v14M5 12h14' />,
+    star: <path d='m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-2.9-5.6 2.9 1.1-6.2L3 9.6l6.2-.9L12 3Z' />,
   };
   return (
     <svg
@@ -128,6 +135,7 @@ export function AgentWorkspaceNavigation(props: Props) {
     [searchOpen, setSearchOpen] = useState(false),
     [revision, setRevision] = useState(0);
   const [agentsLoaded, setAgentsLoaded] = useState(false);
+  const [catalogScope, setCatalogScope] = useState('');
   const knownAgents = useRef(new Map<string, NavigationAgent>());
   let preferenceStorage: Storage | undefined;
   try {
@@ -135,26 +143,46 @@ export function AgentWorkspaceNavigation(props: Props) {
   } catch {
     /* Private-mode storage can be unavailable. */
   }
+  const recencyScope = props.recencyScope ?? props.scopeKey;
+  const [favorites, setFavorites] = useState(() => ({
+    scope: props.scopeKey,
+    ids: readAgentFavorites(preferenceStorage, props.scopeKey),
+    showOnly: false,
+    notice: '',
+  }));
+  const favoritesInScope = favorites.scope === props.scopeKey;
+  const showFavorites = favoritesInScope && favorites.showOnly;
+  const favoriteIds = useMemo(() => new Set(favoritesInScope ? favorites.ids : []), [favoritesInScope, favorites.ids]);
+  useEffect(() => {
+    setFavorites({ scope: props.scopeKey, ids: readAgentFavorites(preferenceStorage, props.scopeKey), showOnly: false, notice: '' });
+  }, [props.scopeKey, preferenceStorage]);
   const [agentUsage, setAgentUsage] = useState<AgentRecency>(() =>
-    readAgentRecency(preferenceStorage, props.scopeKey),
+    readAgentRecency(preferenceStorage, recencyScope),
   );
-  const usageRef = useRef({ scope: props.scopeKey, values: agentUsage });
+  const usageRef = useRef({ scope: recencyScope, values: agentUsage });
+  const [pinState, setPinState] = useState(() => ({ scope: props.scopeKey, ids: readConversationPins(preferenceStorage, props.scopeKey) }));
+  const [pinError, setPinError] = useState('');
+  const pins = pinState.scope === props.scopeKey ? pinState.ids : [];
+  useEffect(() => {
+    setPinState({ scope: props.scopeKey, ids: readConversationPins(preferenceStorage, props.scopeKey) });
+    setPinError('');
+  }, [props.scopeKey, preferenceStorage]);
   const [agentLimit, setAgentLimit] = useState(NAVIGATION_PAGE_SIZE),
     [chatLimit, setChatLimit] = useState(NAVIGATION_PAGE_SIZE);
   useEffect(() => {
     let values =
-      usageRef.current.scope === props.scopeKey
+      usageRef.current.scope === recencyScope
         ? usageRef.current.values
-        : readAgentRecency(preferenceStorage, props.scopeKey);
+        : readAgentRecency(preferenceStorage, recencyScope);
     if (selected && !props.suspended && (!activeId || activeAgent))
       values = { ...values, [selected]: Date.now() };
-    usageRef.current = { scope: props.scopeKey, values };
+    usageRef.current = { scope: recencyScope, values };
     setAgentUsage(values);
-    if (selected && !props.suspended) writeAgentRecency(preferenceStorage, props.scopeKey, values);
-  }, [selected, activeId, activeAgent, props.scopeKey, props.suspended]);
+    if (selected && !props.suspended) writeAgentRecency(preferenceStorage, recencyScope, values);
+  }, [selected, activeId, activeAgent, recencyScope, props.suspended]);
   useEffect(() => {
     setAgentLimit(NAVIGATION_PAGE_SIZE);
-  }, [agentQuery]);
+  }, [agentQuery, showFavorites]);
   useEffect(() => {
     setChatLimit(NAVIGATION_PAGE_SIZE);
   }, [selected, allChats, chatQuery]);
@@ -176,6 +204,7 @@ export function AgentWorkspaceNavigation(props: Props) {
               if (!Array.isArray(items)) throw Error('Invalid agent response');
               setAgents(items);
               setAgentsLoaded(true);
+              setCatalogScope(props.scopeKey);
               for (const item of items)
                 if (item && typeof item.id === 'string') knownAgents.current.set(item.id, item);
             }
@@ -230,17 +259,19 @@ export function AgentWorkspaceNavigation(props: Props) {
       navigationAgents(
         agentsLoaded ? agents : [],
         local,
-        usageRef.current.scope === props.scopeKey ? agentUsage : {},
+        usageRef.current.scope === recencyScope ? agentUsage : {},
         selected,
       ),
-    [agents, local, agentUsage, selected, props.scopeKey, agentsLoaded],
+    [agents, local, agentUsage, selected, recencyScope, agentsLoaded],
   );
+  const catalogIds = useMemo(() => new Set(agents.map(item => item.id)), [agents]);
+  const catalogIsCurrent = props.connected && !props.suspended && catalogScope === props.scopeKey;
   const filteredAgents = available.filter(
     (a) =>
-      !agentQuery.trim() ||
-      `${a.name} ${a.id} ${a.description ?? ''}`
+      (!showFavorites || (catalogIsCurrent && catalogIds.has(a.id) && favoriteIds.has(a.id))) &&
+      (!agentQuery.trim() || `${a.name} ${a.id} ${a.description ?? ''}`
         .toLowerCase()
-        .includes(agentQuery.trim().toLowerCase()),
+        .includes(agentQuery.trim().toLowerCase())),
   );
   const chats = useMemo(
     () =>
@@ -248,18 +279,54 @@ export function AgentWorkspaceNavigation(props: Props) {
         allChats || remoteAgentId !== selected ? [] : remote,
         local,
         allChats ? undefined : selected || undefined,
-      ),
-    [allChats, remote, remoteAgentId, local, selected],
+      ).map(chat => ({ ...chat, title: readConversationName(props.scopeKey, chat.id) ?? chat.title })),
+    [allChats, remote, remoteAgentId, local, selected, props.scopeKey],
   );
-  const visible = chats.filter(
+  const matching = chats.filter(
     (c) =>
       !chatQuery.trim() ||
       `${c.title} ${c.id}`.toLowerCase().includes(chatQuery.trim().toLowerCase()),
   );
+  const matchingById = new Map(matching.map(chat => [chat.id, chat]));
+  const pinnedChats = pins.flatMap(id => {
+    const chat = matchingById.get(id);
+    return chat ? [chat] : [];
+  });
+  const visible = matching.filter(chat => !pins.includes(chat.id));
+  const togglePin = (id: string) => {
+    if (props.suspended || !props.scopeKey || props.scopeKey === ':' || !chats.some(chat => chat.id === id)) return;
+    const next = pins.includes(id) ? pins.filter(pin => pin !== id) : [id, ...pins];
+    if (next.length > MAX_PINNED_CONVERSATIONS) {
+      setPinError(`Unpin a conversation before adding another (${MAX_PINNED_CONVERSATIONS} maximum).`);
+      return;
+    }
+    setPinError('');
+    setPinState({ scope: props.scopeKey, ids: next });
+    writeConversationPins(preferenceStorage, props.scopeKey, next);
+  };
   const agent = available.find((a) => a.id === selected) ?? knownAgents.current.get(selected),
     title = allChats
       ? 'All conversations'
       : agent?.name || (selected ? 'Selected agent' : 'Choose an agent');
+  const canUseFavorites = hasFavoriteScope(props.scopeKey) && favoritesInScope;
+  const canFavoriteAgent = canUseFavorites && !allChats && catalogIsCurrent && catalogIds.has(selected);
+  const selectedIsFavorite = favoriteIds.has(selected);
+  const toggleFavorite = () => {
+    if (!canFavoriteAgent || navigationDisabled) return;
+    if (!selectedIsFavorite && favorites.ids.length >= MAX_FAVORITE_AGENTS) {
+      setFavorites({ ...favorites, notice: `Remove a favorite before adding more (limit: ${MAX_FAVORITE_AGENTS}).` });
+      return;
+    }
+    const ids = selectedIsFavorite ? favorites.ids.filter(id => id !== selected) : [...favorites.ids, selected];
+    const saved = writeAgentFavorites(preferenceStorage, props.scopeKey, ids);
+    setFavorites({ ...favorites, ids, notice: saved ? '' : 'Favorites could not be saved on this computer.' });
+  };
+  const setShowFavorites = (showOnly: boolean) => {
+    if (!canUseFavorites || navigationDisabled) return;
+    setAgentQuery('');
+    setAgentLimit(NAVIGATION_PAGE_SIZE);
+    setFavorites({ ...favorites, showOnly });
+  };
   useEffect(() => {
     props.onSelectedAgentChange(selected, agent?.name);
   }, [selected, agent?.name, props.onSelectedAgentChange]);
@@ -322,6 +389,17 @@ export function AgentWorkspaceNavigation(props: Props) {
         >
           <Icon name='search' />
         </button>
+        {canUseFavorites && <button
+          type='button'
+          className='agentRailFavorites'
+          aria-label='Favorite agents'
+          aria-pressed={showFavorites}
+          title={showFavorites ? 'Show all agents' : 'Show favorite agents'}
+          onClick={() => setShowFavorites(!showFavorites)}
+          disabled={navigationDisabled}
+        >
+          <Icon name='star' />
+        </button>}
         <div className='agentRailList'>
           {filteredAgents.slice(0, agentLimit).map((a) => (
             <button
@@ -334,14 +412,8 @@ export function AgentWorkspaceNavigation(props: Props) {
               onClick={() => selectAgent(a.id)}
               disabled={navigationDisabled}
             >
-              <span style={{ background: agentGradient(a.id) }}>
-                {a.name
-                  .split(/\s+/)
-                  .map((n) => n[0])
-                  .slice(0, 2)
-                  .join('')
-                  .toUpperCase() || 'A'}
-              </span>
+              <AgentThumbnail key={JSON.stringify([props.scopeKey, a.id])} agentId={a.id} name={a.name}
+                load={!props.suspended && props.connected && catalogScope === props.scopeKey && catalogIds.has(a.id)} revision={revision} />
             </button>
           ))}
           {filteredAgents.length > agentLimit ? (
@@ -372,6 +444,17 @@ export function AgentWorkspaceNavigation(props: Props) {
       <aside className='agentConversationPanel' aria-label='Conversations'>
         <div className='agentPanelHeader'>
           <h2 title={title}>{title}</h2>
+          {canFavoriteAgent && <button
+            type='button'
+            className='agentFavoriteToggle'
+            aria-label={`Favorite ${agent?.name ?? 'selected agent'}`}
+            aria-pressed={selectedIsFavorite}
+            title={selectedIsFavorite ? 'Remove from favorites' : 'Add to favorites'}
+            onClick={toggleFavorite}
+            disabled={navigationDisabled}
+          >
+            <Icon name='star' />
+          </button>}
           <button
             type='button'
             aria-label='Agent and workspace settings'
@@ -400,9 +483,15 @@ export function AgentWorkspaceNavigation(props: Props) {
             <span role='alert'>
               {agentError} <button onClick={() => setRevision((v) => v + 1)}>Retry</button>
             </span>
+          ) : showFavorites && !filteredAgents.length ? (
+            <span role='status'>
+              {!catalogIsCurrent ? 'Connect to view favorite agents. ' : agentQuery.trim() ? 'No matching favorites. ' : favoriteIds.size ? 'No saved favorites are available in this catalog. ' : 'No favorite agents yet. '}
+              <button type='button' onClick={() => setShowFavorites(false)} disabled={navigationDisabled}>Browse all agents</button>
+            </span>
           ) : !available.length ? (
             <span>No agents available.</span>
           ) : null}
+          {favoritesInScope && favorites.notice && <span role='alert'>{favorites.notice}</span>}
         </div>
         <nav className='agentActions' aria-label='Workspace navigation'>
           {action('Dashboards', 'dashboard', () => props.onOpenDashboard?.())}
@@ -455,14 +544,17 @@ export function AgentWorkspaceNavigation(props: Props) {
               {chatError} <button onClick={() => setRevision((v) => v + 1)}>Retry</button>
             </p>
           ) : null}
+          {pinError && <p role='alert' className='agentNavFeedback'>{pinError}</p>}
           <ConversationList
-            sessions={visible.slice(0, chatLimit)}
+            sessions={[...pinnedChats, ...visible.slice(0, chatLimit)]}
             activeSessionId={activeId}
             onSelectSession={openChat}
             onDeleteSession={props.onDeleteSession}
             onResumeSession={props.onResumeSession}
-            onRenameSession={(id, text) => useAppStore.getState().renameSession(id, text)}
+            onRenameSession={(id, text) => useAppStore.getState().renameSession(id, text, props.scopeKey)}
             canManageSession={(chat) => Boolean(useAppStore.getState().sessions[chat.id])}
+            isPinned={id => pins.includes(id)}
+            onTogglePin={props.scopeKey && props.scopeKey !== ':' && !props.suspended ? togglePin : undefined}
             maxVisible={Number.MAX_SAFE_INTEGER}
             emptyMessage={
               selected || allChats

@@ -1,6 +1,8 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 
 import MDContent, { preloadMarkdownRenderer } from '../../../render/markdown';
+import { inlineChatImages, readInlineChatImageUrls } from '../../../../electron/libs/chat-image-source';
+import { InlineChatImages } from './InlineChatImages';
 
 import type { SDKAssistantMessage, MessageContentItem } from '@letta-ai/letta-agent-sdk';
 
@@ -31,6 +33,8 @@ export const AssistantMessage = memo(function AssistantMessage({
   agentName,
 }: AssistantMessageProps) {
   const textContent = (message && extractText(message.content)) || fallbackText;
+  const imageSources = readInlineChatImageUrls((message as (SDKAssistantMessage & { inlineImages?: string[] }) | undefined)?.inlineImages);
+  const images = imageSources.length ? imageSources : inlineChatImages(message?.content);
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
@@ -50,7 +54,7 @@ export const AssistantMessage = memo(function AssistantMessage({
     }
   }, [textContent]);
 
-  if (!textContent && !isStreaming) {
+  if (!textContent && !images.length && !isStreaming) {
     return null;
   }
 
@@ -119,13 +123,14 @@ export const AssistantMessage = memo(function AssistantMessage({
             />
           ) : null}
         </div>
-      ) : (
+      ) : isStreaming ? (
         <div className='flex items-center gap-1.5 text-muted'>
           <span className='inline-block h-1.5 w-1.5 motion-safe:animate-bounce rounded-full bg-current [animation-delay:-0.3s]' />
           <span className='inline-block h-1.5 w-1.5 motion-safe:animate-bounce rounded-full bg-current [animation-delay:-0.15s]' />
           <span className='inline-block h-1.5 w-1.5 motion-safe:animate-bounce rounded-full bg-current' />
         </div>
-      )}
+      ) : null}
+      <InlineChatImages sources={images} label={agentName} />
     </article>
   );
 });

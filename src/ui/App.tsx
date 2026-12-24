@@ -570,6 +570,7 @@ function FullApp() {
         sidebar={
           <Sidebar
             key={`${user?.id??''}:${user?.organizationId??''}`}
+            workspaceScope={navigationScope}
             connected={connected}
             onAgentSelection={handleNavigationAgent}
             onShowChat={showChat}
@@ -660,6 +661,7 @@ function FullApp() {
           ) : (
             <ChatWorkspace
               key={navigationScope}
+              workspaceScope={navigationScope}
               title={activeSession?.title}
               agentName={activeSession ? activeSession.agentName : navigationAgentOwner===navigationScope?navigationAgentName:undefined}
               agentId={activeSession?.agentId}
@@ -698,6 +700,7 @@ function FullApp() {
             <ProjectExplorerPanel rootPath={activeSession.cwd} onClose={() => setIsProjectOpen(false)} />
           ) : isActivityOpen ? (
             <ActivityPanel
+              usageScope={activeSessionId && activeSession?.agentId ? { conversationId: activeSessionId, agentId: activeSession.agentId, connectionId: activeSession.lettaConnectionId } : undefined}
               status={agentStatus}
               ephemeral={ephemeralState}
               permissionRequests={permissionRequests}

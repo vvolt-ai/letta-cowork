@@ -8,6 +8,7 @@ import { ActivityStreamBlock } from "../ActivityStreamBlock";
 import { AssistantMessage } from "../AssistantMessage";
 import { ReasoningBlock } from "../ReasoningBlock";
 import { ToolExecutionBlock } from "../ToolBlocks";
+import { InlineChatImages } from '../InlineChatImages';
 import { ToolGroupBlock } from "../ToolGroupBlock";
 import { UserMessage } from "../UserMessage";
 
@@ -55,6 +56,8 @@ export const TimelineMessage = memo(function TimelineMessage({ entry, agentName 
       );
     case "reasoning":
       return <ReasoningBlock key={entry.id} steps={entry.steps} />;
+    case 'inline_images':
+      return <InlineChatImages sources={entry.sources} label='Tool result' />;
     case "tool":
       return (
         <ToolExecutionBlock

@@ -1,0 +1,247 @@
+import assert from 'node:assert/strict';
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
+import { LettaRemoteController } from '../dist-electron/services/remote-access/lettaRemoteController.js';
+import { confirmedListenerLease, launchBundledLettaListener, lettaListenerEnvironment } from '../dist-electron/services/remote-access/lettaRemoteProcess.js';
+
+const target = { owner: 'ab'.repeat(32), name: 'Fixture Mac' };
+const connecting = '[01:02:03.000] Registered: connectionId=lease-1\n';
+const connected = '[01:02:04.000] Connected. Awaiting instructions.\n';
+
+async function until(check) {
+  for (let i = 0; i < 160; i++) {
+    if (await check()) return;
+    await delay(10);
+  }
+  assert.fail('Fixture condition did not settle');
+}
+
+test('Letta registration receipt requires connect after the latest lease; ambient auth and channel settings are excluded', () => {
+  assert.equal(confirmedListenerLease(connecting), undefined);
+  assert.equal(confirmedListenerLease(connecting + connected), 'lease-1');
+  assert.equal(confirmedListenerLease(connecting + connected + '[01:02:05.000] Reconnecting (attempt 1)'), undefined);
+  assert.equal(confirmedListenerLease(connecting + connected + '[01:02:05.000] Re-registered: connectionId=lease-2\n' + connected), 'lease-2');
+  const env = lettaListenerEnvironment('/private/lettahome', 'device-1', {
+    PATH: '/usr/bin', HOME: '/ambient', LETTA_BASE_URL: 'http://wrong.invalid', LETTA_API_KEY: 'fixture',
+    COWORK_TOKEN: 'fixture', NODE_OPTIONS: '--test', LETTA_RESTORE_ENABLED_CHANNELS: '1',
+  });
+  assert.equal(env.HOME, '/private/lettahome');
+  assert.equal(env.LETTA_LISTENER_INSTANCE_ID, 'cowork:device-1');
+  for (const name of ['LETTA_BASE_URL', 'LETTA_API_KEY', 'COWORK_TOKEN', 'NODE_OPTIONS', 'LETTA_RESTORE_ENABLED_CHANNELS']) assert.equal(env[name], undefined);
+});
+
+test('disable and re-enable do not overlap owned children; losing verification is not a Stop receipt', async () => {
+  const attempts = [];
+  const states = [];
+  const controller = new LettaRemoteController(async (next, _signal, signIn) => {
+    const attempt = { next, stopped: 0, online: true };
+    const exit = new Promise(resolve => { attempt.exit = resolve; });
+    attempts.push(attempt);
+    signIn({ status: 'pending', userCode: 'TEST-CODE' });
+    return { exited: exit, stop: () => { attempt.stopped++; return true; }, isOnline: async () => attempt.online };
+  }, () => states.push(controller.getState()), 5, 80);
+  controller.setTarget(target);
+  await until(() => controller.getState().status === 'online');
+  assert.ok(states.some(state => state.userCode === 'TEST-CODE'));
+  assert.equal(controller.getState().userCode, undefined);
+  attempts[0].online = false;
+  await until(() => controller.getState().status === 'offline');
+  controller.setTarget();
+  controller.setTarget({ ...target, name: 'Different Mac name' });
+  assert.equal(controller.getState().status, 'stopping');
+  assert.equal(attempts.length, 1);
+  assert.equal(attempts[0].stopped, 1);
+  await until(() => controller.getState().message?.includes('not confirmed'));
+  attempts[0].exit();
+  await until(() => attempts.length === 2 && controller.getState().status === 'online');
+  assert.equal(attempts[1].next.name, 'Different Mac name');
+  const stopped = controller.shutdown();
+  attempts[1].exit();
+  await stopped;
+  assert.equal(controller.getState().status, 'disabled');
+});
+
+test('late startup cannot revive a revoked target', async () => {
+  let finishLaunch, stopped = 0, finishExit;
+  const controller = new LettaRemoteController(() => new Promise(resolve => { finishLaunch = resolve; }), () => {}, 5, 100);
+  controller.setTarget(target);
+  await until(() => finishLaunch);
+  controller.setTarget();
+  finishLaunch({
+    stop: () => { stopped++; return true; },
+    exited: new Promise(resolve => { finishExit = resolve; }),
+    isOnline: () => assert.fail('Revoked attempt must not be checked'),
+  });
+  await until(() => stopped === 1);
+  finishExit();
+  await until(() => controller.getState().status === 'disabled');
+});
+
+test('late Cloud readback after disable cannot mark the Mac online', async () => {
+  let finishProbe, finishExit;
+  const statuses = [];
+  const controller = new LettaRemoteController(async () => ({
+    stop: () => true,
+    exited: new Promise(resolve => { finishExit = resolve; }),
+    isOnline: () => new Promise(resolve => { finishProbe = resolve; }),
+  }), () => statuses.push(controller.getState().status), 5, 100);
+  controller.setTarget(target);
+  await until(() => finishProbe);
+  controller.setTarget();
+  finishProbe(true);
+  finishExit();
+  await until(() => controller.getState().status === 'disabled');
+  assert.deepEqual(statuses, ['connecting', 'stopping', 'disabled']);
+});
+
+test('sign-in code clears on authentication and late child output cannot expose an old code', async () => {
+  let publish, finishExit;
+  const controller = new LettaRemoteController(async (_target, _signal, signIn) => {
+    publish = signIn;
+    return { stop: () => true, exited: new Promise(resolve => { finishExit = resolve; }), isOnline: async () => false };
+  }, () => {}, 50, 100);
+  controller.setTarget(target);
+  await until(() => publish);
+  publish({ status: 'pending', userCode: 'TEST-CODE' });
+  assert.deepEqual(controller.getState(), { status: 'sign-in-required', userCode: 'TEST-CODE' });
+  publish({ status: 'complete' });
+  assert.deepEqual(controller.getState(), { status: 'connecting' });
+  controller.setTarget();
+  publish({ status: 'pending', userCode: 'LATE-CODE' });
+  assert.deepEqual(controller.getState(), { status: 'stopping' });
+  finishExit();
+  await until(() => controller.getState().status === 'disabled');
+});
+
+test('uses the standard user profile without modifying installed mods and checks the exact Cloud receipt', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'cowork-letta-listener-test-')));
+  const cli = join(dir, 'simulated-bundled-cli.mjs');
+  const dataRoot = join(dir, 'profiles');
+  const userHome = join(dir, 'user home');
+  const registry = join(userHome, '.letta/mods/packages.json');
+  const packages = JSON.stringify({ packages: [{ source: 'npm:@verivolt/letta-code-vera', enabled: true }] });
+  let listener;
+  try {
+    await mkdir(join(userHome, '.letta/mods'), { recursive: true });
+    await writeFile(registry, packages);
+    await writeFile(cli, `
+      import assert from 'node:assert/strict';
+      import { mkdir, readFile, writeFile } from 'node:fs/promises';
+      import { join } from 'node:path';
+      assert.deepEqual(process.argv.slice(2), ['server', '--computer-name=Fixture Mac']);
+      assert.equal(process.cwd(), ${JSON.stringify(join(dataRoot, target.owner))});
+      assert.equal(process.env.HOME, ${JSON.stringify(userHome)});
+      assert.equal(process.env.LETTA_API_KEY, undefined);
+      assert.equal(process.env.COWORK_TOKEN, undefined);
+      assert.equal(process.env.VERA_COWORK_ENV_PATH, undefined);
+      assert.equal(process.env.COWORK_LETTA_REMOTE_LISTENER, undefined);
+      assert.equal(await readFile(${JSON.stringify(registry)}, 'utf8'), ${JSON.stringify(packages)});
+      const log = join(process.env.HOME, '.letta/logs/remote/fixture.log');
+      await mkdir(join(process.env.HOME, '.letta/logs/remote'), { recursive: true });
+      process.stdout.write('No API key found. Starting OAuth ');
+      process.stdout.write('login...\\n');
+      console.log('If it did not open, visit: https://app.letta.com/oauth/device?userCode=TEST-CODE');
+      console.log('Your code: not-a-valid-code');
+      process.stdout.write('Your code: TEST-');
+      process.stdout.write('CODE\\n');
+      console.log('Authenticated successfully.');
+      console.log('Log file: ' + log);
+      await writeFile(log, ${JSON.stringify(connecting + connected)});
+      await writeFile(join(process.env.HOME, '.letta/settings.json'), JSON.stringify({ env: { LETTA_API_KEY: 'synthetic-fixture-only' } }));
+      const id = process.env.LETTA_LISTENER_DEVICE_ID;
+      await writeFile(join(process.env.HOME, 'fixture-device'), id);
+      process.on('SIGTERM', () => process.exit(0));
+      setInterval(() => {}, 500);
+    `);
+    const signIn = [];
+    let accepted = false;
+    const signal = new AbortController().signal;
+    listener = await launchBundledLettaListener({
+      cli, dataRoot, userHome, verifyLease: async ({ apiKey, lease, deviceId }) => {
+        assert.equal(apiKey, 'synthetic-fixture-only');
+        assert.match(deviceId, /^[a-f\d-]{36}$/);
+        assert.equal(lease, 'lease-1');
+        return accepted;
+      },
+    }, target, signal, update => signIn.push(update));
+    await until(() => signIn.length === 3);
+    assert.deepEqual(signIn, [{ status: 'pending' }, { status: 'pending', userCode: 'TEST-CODE' }, { status: 'complete' }]);
+    assert.equal(await listener.isOnline(signal).catch(() => false), false);
+    accepted = true;
+    await until(() => listener.isOnline(signal).catch(() => false));
+    const readyLog = join(userHome, '.letta/logs/remote/fixture.log');
+    await writeFile(join(userHome, '.letta/settings.json'), JSON.stringify({ env: { LETTA_API_KEY: 'must-not-reach-cloud', LETTA_BASE_URL: 'https://other.example' } }));
+    assert.equal(await listener.isOnline(signal), false);
+    await writeFile(readyLog, connecting + connected + '[01:02:05.000] Disconnected.\n');
+    assert.equal(await listener.isOnline(signal), false);
+    assert.equal(listener.stop(), true);
+    await listener.exited;
+    assert.equal(await readFile(registry, 'utf8'), packages);
+  } finally {
+    listener?.stop();
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('refuses a non-private Cowork device directory before launching any executable', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cowork-letta-listener-perms-'));
+  try {
+    await mkdir(join(dir, 'public'), { mode: 0o755 });
+    await assert.rejects(launchBundledLettaListener({ cli: '/must-not-launch', dataRoot: join(dir, 'public'), userHome: dir }, target,
+      new AbortController().signal, () => assert.fail()), /LETTA_REMOTE_PROFILE_NOT_PRIVATE/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('installs Vera enabled in the normal profile and preserves an existing disabled installation', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'cowork-vera-install-')));
+  const userHome = join(dir, 'mac user');
+  const mods = join(userHome, '.letta', 'mods');
+  const registry = join(mods, 'fixture-vera-state');
+  const cli = join(dir, 'fixture.mjs');
+  const veraModPackage = fileURLToPath(new URL('../mods/letta-code-vera/', import.meta.url));
+  let listener;
+  try {
+    await mkdir(mods, { recursive: true });
+    await writeFile(cli, `
+      import assert from 'node:assert/strict';
+      import { readFile, writeFile } from 'node:fs/promises';
+      import { join } from 'node:path';
+      assert.equal(process.env.HOME, ${JSON.stringify(userHome)});
+      const [action, arg] = process.argv.slice(2);
+      const registry = join(process.env.HOME, '.letta', 'mods', 'fixture-vera-state');
+      if (action === 'mods' && arg === 'list') {
+        const state = await readFile(registry, 'utf8').catch(() => '');
+        if (state) console.log('  ' + state + '  npm:@verivolt/letta-code-vera@0.5.9    commands, tools');
+      } else if (action === 'install') {
+        assert.equal(arg, ${JSON.stringify(veraModPackage)});
+        await writeFile(registry, 'enabled', { flag: 'wx' });
+      } else {
+        assert.equal(action, 'server');
+        await writeFile('started', await readFile(registry, 'utf8'));
+        setInterval(() => {}, 1000);
+      }
+    `);
+    const dataRoot = join(dir, 'devices');
+    const started = join(dataRoot, target.owner, 'started');
+    const start = () => launchBundledLettaListener({ cli, dataRoot, userHome, veraModPackage }, target,
+      new AbortController().signal, () => {});
+    listener = await start();
+    await until(async () => (await readFile(started, 'utf8').catch(() => '')) === 'enabled');
+    listener.stop();
+    await listener.exited;
+    await writeFile(registry, 'disabled');
+    listener = await start();
+    await until(async () => (await readFile(started, 'utf8').catch(() => '')) === 'disabled');
+    assert.equal(await readFile(registry, 'utf8'), 'disabled');
+  } finally {
+    if (listener) {
+      listener.stop();
+      await listener.exited;
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});

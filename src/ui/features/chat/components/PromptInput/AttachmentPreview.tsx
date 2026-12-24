@@ -31,7 +31,7 @@ export const AttachmentPreview = memo(function AttachmentPreview({
           className={`group flex min-w-0 max-w-full items-center gap-2 rounded-xl border px-2 py-1 text-xs ${
             attachment.status === 'error'
               ? 'border-[var(--color-status-error)]/30 bg-[var(--color-status-error)]/5 text-[var(--color-status-error)]'
-              : attachment.status === 'uploaded'
+              : attachment.status === 'ready'
                 ? 'border-[var(--color-status-completed)]/30 bg-[var(--color-status-completed)]/5 text-ink-700'
                 : 'border-[var(--color-attachment-border)] bg-[var(--color-attachment-bg)] text-ink-700'
           }`}
@@ -48,15 +48,15 @@ export const AttachmentPreview = memo(function AttachmentPreview({
           </span>
           {attachment.status === 'uploading' ? (
             <span className='text-[var(--color-accent)]'>
-              {attachment.progress > 0
+              {attachment.kind === 'image' ? 'Preparing…' : attachment.progress > 0
                 ? `Uploading ${Math.round(attachment.progress)}%`
                 : 'Uploading…'}
             </span>
           ) : null}
           {attachment.status === 'error' ? (
-            <span className='text-[var(--color-status-error)]'>Failed</span>
+            <span role='alert' className='text-[var(--color-status-error)]'>{attachment.error || 'Failed'}</span>
           ) : null}
-          {attachment.status === 'uploaded' ? (
+          {attachment.status === 'ready' ? (
             <span className='text-[var(--color-status-completed)]'>Ready</span>
           ) : null}
           <button

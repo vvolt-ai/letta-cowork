@@ -2,7 +2,7 @@
  * Hook for managing prompt actions (send, stop, slash commands).
  */
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSlashCommands } from "./useSlashCommands";
 import { composerDraftKey, useAppStore } from "../../../../../store/useAppStore";
@@ -33,6 +33,8 @@ export interface UsePromptActionsResult {
   prompt: string;
   setPrompt: (prompt: string) => void;
   isRunning: boolean;
+  computerDeviceId: string | null;
+  selectComputer: (deviceId: string | null) => void;
   handleSend: (options?: SendMessageOptions) => Promise<void>;
   handleQueueAfterResponse: (options: SendMessageOptions & { queuedText: string }) => Promise<void>;
   handleStopAndResend: (options?: SendMessageOptions) => Promise<void>;
@@ -54,6 +56,12 @@ export function usePromptActions(
   const activeSession = useAppStore((state) =>
     activeSessionId ? state.sessions[activeSessionId] : undefined
   );
+  const computerScope = JSON.stringify([scope, activeSession?.lettaConnectionId]);
+  const [computerSelection, setComputerSelection] = useState<{ scope: string; deviceId: string | null }>();
+  const computerDeviceId = computerSelection?.scope === computerScope
+    ? computerSelection.deviceId : activeSession?.computerDeviceId ?? null;
+  const selectComputer = useCallback((deviceId: string | null) =>
+    setComputerSelection({ scope: computerScope, deviceId }), [computerScope]);
   const draftSelectedModel = useAppStore((state) => state.selectedModel);
   const requestModel = activeSessionId
     ? activeSession?.model?.trim() ?? ""
@@ -98,6 +106,7 @@ export function usePromptActions(
             cwd: cwd.trim() || undefined,
             allowedTools: DEFAULT_ALLOWED_TOOLS,
             agentId: newConversationAgentId.trim() || undefined,
+            computerDeviceId,
             model: requestModel,
             reasoningEffort: options?.reasoningEffort,
             permissionMode,
@@ -120,6 +129,7 @@ export function usePromptActions(
             cwd: overrideSessionId ? undefined : activeSession?.cwd,
             agentId: activeSession?.agentId,
             lettaConnectionId: activeSession?.lettaConnectionId ?? "",
+            computerDeviceId,
             model: requestModel,
             reasoningEffort: options?.reasoningEffort,
             permissionMode,
@@ -130,6 +140,7 @@ export function usePromptActions(
     [
       activeSession,
       activeSessionId,
+      computerDeviceId,
       cwd,
       isRunning,
       newConversationAgentId,
@@ -176,13 +187,14 @@ export function usePromptActions(
           cwd: overrideSessionId ? undefined : activeSession?.cwd,
           agentId: activeSession?.agentId,
           lettaConnectionId: activeSession?.lettaConnectionId ?? "",
+          computerDeviceId,
           model: requestModel,
           reasoningEffort: options?.reasoningEffort,
           permissionMode,
         },
       }, scope);
     },
-    [activeSession?.agentId, activeSession?.cwd, activeSession?.lettaConnectionId, activeSessionId, overrideSessionId, permissionMode, prompt, requestModel, sendEvent, scope]
+    [activeSession?.agentId, activeSession?.cwd, activeSession?.lettaConnectionId, activeSessionId, computerDeviceId, overrideSessionId, permissionMode, prompt, requestModel, sendEvent, scope]
   );
 
   const handleStopAndResend = useCallback(
@@ -215,13 +227,14 @@ export function usePromptActions(
           cwd: overrideSessionId ? undefined : activeSession?.cwd,
           agentId: activeSession?.agentId,
           lettaConnectionId: activeSession?.lettaConnectionId ?? "",
+          computerDeviceId,
           model: requestModel,
           reasoningEffort: options?.reasoningEffort,
           permissionMode,
         },
       }, scope);
     },
-    [activeSession?.agentId, activeSession?.cwd, activeSession?.lastPrompt, activeSession?.lettaConnectionId, activeSessionId, overrideSessionId, permissionMode, prompt, requestModel, sendEvent, scope]
+    [activeSession?.agentId, activeSession?.cwd, activeSession?.lastPrompt, activeSession?.lettaConnectionId, activeSessionId, computerDeviceId, overrideSessionId, permissionMode, prompt, requestModel, sendEvent, scope]
   );
 
   // Keep one slash-command dispatcher. PromptInput previously used a second,
@@ -275,6 +288,8 @@ export function usePromptActions(
     prompt,
     setPrompt,
     isRunning,
+    computerDeviceId,
+    selectComputer,
     handleSend,
     handleQueueAfterResponse,
     handleStopAndResend,

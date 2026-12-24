@@ -1,5 +1,56 @@
 # Remote Access Phase 1 Plan
 
+## Cowork Remote Access: Vera and Letta on one Mac
+
+On macOS, a new Remote Access setup defaults to **Vera and Letta** under
+**Make available on**. Remote Access stays off until you turn it on. Existing
+**Vera only** settings are preserved; choose **Vera and Letta** and save to
+add Letta to an existing setup. Other platforms default to **Vera only**.
+The bundled listener uses the macOS user's normal `~/.letta` profile. It opens
+Letta's browser sign-in only if the CLI needs authentication. If the page asks
+for a user code, enter the code shown in Cowork’s Remote Access panel. A global
+`letta` install or a Terminal window is not needed.
+
+The switch covers both providers, but their statuses are independent. Cowork
+marks Letta online only after the local listener connects and the Cloud SDK
+confirms that listener's exact device and connection. Turning the switch off
+stops the Cowork-owned listener; its exit does not prove all remote work was
+cancelled. Vera logout, workspace switch, and Cowork quit stop the owned
+listener. A different Vera workspace must opt in separately.
+
+This integration is macOS-only. Letta's listener loads installed skills,
+enabled mods, and settings from the standard user profile, subject to what
+`letta server` supports. On start, Cowork installs the bundled Vera mod in
+`~/.letta/mods` if missing. Fresh installs are enabled; existing installations,
+including a disabled Vera mod, are left alone. The old directory is left intact;
+Cowork still uses its existing device ID and a private working directory.
+
+Letta tools run as the macOS user under Letta's approval policies; **Vera allowed
+directories do not apply to Letta**. This does not change Vera Remote, grant new
+Vera permissions, or override connector policies. Enabling the listener makes
+the Mac selectable in Letta and, if visible to the same direct account, Cowork.
+
+### Switch a Cowork chat to a registered Letta computer
+
+In the composer, open **Execution computer** and choose an online registered
+computer. Cowork applies the selection on the next turn, keeps the same
+conversation ID, and remembers the selection after the target is admitted.
+Select **This computer** to return to local execution. The picker can't move an
+active turn, and an unavailable selection fails rather than running elsewhere.
+Files, working directories, installed tools and account sessions do not move.
+
+The picker uses the SDK Cloud computer transport on a direct Letta Cloud
+connection. It does not use a different account to run a Vera-managed chat;
+those connections need their own approved Cloud computer transport. The target
+computer supplies its own tools and credentials. Cowork's local client tools,
+local working directory and existing cross-device approval grants are not sent.
+
+Validation without enrollment: `node --test test/letta-remote.test.mjs` after
+Electron compilation, and `node test/remote-access.browser.mjs`. Live acceptance
+requires opting in with a test account, checking the Mac in Letta, running an
+approved read-only tool there, then disabling access and confirming the Cloud
+entry goes offline.
+
 ## Goal
 
 Add a Letta Code-style remote environment option to Cowork so an agent can execute tools on an enabled remote machine, including when the user is chatting through WhatsApp.

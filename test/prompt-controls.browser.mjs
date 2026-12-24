@@ -15,18 +15,30 @@ try{
  page.on('pageerror',e=>errors.push(e.message));
  await page.route('**/*',route=>route.request().url().startsWith(origin)?route.continue():(outside.push(route.request().url()),route.abort()));
  await page.goto(origin+'/test/prompt-controls.fixture.html');
- const model=page.getByRole('button',{name:'Select model',exact:true}),reasoning=page.getByRole('button',{name:'Reasoning',exact:true});
+ const model=page.getByRole('button',{name:'Select model',exact:true});
+ const settings=page.getByRole('button',{name:'Composer settings',exact:true});
+ const settingsPanel=page.getByRole('group',{name:'Composer settings',exact:true});
+ const reasoning=page.getByRole('checkbox',{name:'Show reasoning in chat',exact:true});
  const permission=page.locator('select[title="Choose how Vera handles tool approvals"]');
  await model.waitFor();await page.waitForFunction(()=>window.promptFixture.snapshot().model==='fixture/model-a');
  const dictationLanguage=page.getByRole('combobox',{name:'Dictation language',exact:true});
+ assert.equal(await settingsPanel.count(),0);
+ await settings.focus();await page.keyboard.press('Enter');await page.keyboard.press('Tab');
+ assert.equal(await dictationLanguage.evaluate(el=>el===document.activeElement),true);
  assert.equal(await dictationLanguage.inputValue(),'en');
  for(const [label,code] of [['Spanish','es'],['French','fr'],['German','de']]){
   await dictationLanguage.selectOption({label});
   assert.equal(await dictationLanguage.inputValue(),code);
  }
- const permissionBox=await permission.boundingBox(),reasoningBox=await reasoning.boundingBox(),modelBox=await model.boundingBox();
- assert(permissionBox.x+permissionBox.width<=reasoningBox.x);assert(reasoningBox.x+reasoningBox.width<=modelBox.x);
- assert(Math.abs(modelBox.y-reasoningBox.y)<12);
+ await page.keyboard.press('Escape');
+ assert.equal(await settingsPanel.count(),0);
+ assert.equal(await settings.evaluate(el=>el===document.activeElement),true);
+ const assertFooter = async () => {
+  const [modelBox,permissionBox,settingsBox]=await Promise.all([model.boundingBox(),permission.boundingBox(),settings.boundingBox()]);
+  assert(modelBox.x+modelBox.width<=permissionBox.x);assert(permissionBox.x+permissionBox.width<=settingsBox.x);
+  assert(Math.abs(modelBox.y-permissionBox.y)<4);assert(Math.abs(settingsBox.y-permissionBox.y)<4);
+ };
+ await assertFooter();
  assert.equal(await model.evaluate(el=>Boolean(el.closest('.promptControls'))),true);
  assert.equal(await page.locator('textarea').evaluate(el=>Boolean(el.closest('.promptControls'))),false);
  const prompt=page.getByRole('textbox',{name:'Message',exact:true});
@@ -49,7 +61,8 @@ try{
  await prompt.fill('Keep this draft while controls change');await page.waitForTimeout(100);
  assert.equal(await prompt.evaluate(el=>el.style.overflowY),'hidden');
  assert(await prompt.evaluate(el=>parseFloat(el.style.height)<168));
- await reasoning.click();assert.equal(await reasoning.getAttribute('aria-pressed'),'false');await reasoning.click();
+ await settings.click();await reasoning.uncheck();assert.equal(await reasoning.isChecked(),false);await reasoning.check();
+ await prompt.click();assert.equal(await settingsPanel.count(),0);
  await permission.selectOption('standard');assert.equal((await page.evaluate(()=>window.promptFixture.snapshot())).permission,'standard');await permission.selectOption('unrestricted');
  assert((await page.evaluate(()=>window.typingMetrics.writes))>0,'actual preference changes must still persist');
  console.log(JSON.stringify({typingMetrics,verified:['no preference writes while typing','single resize path','multiline grows and shrinks','changed preferences still persist']}));
@@ -72,9 +85,14 @@ try{
  assert.equal(await prompt.inputValue(),'Keep this draft while controls change');
  await model.click();await page.keyboard.press('Escape');assert.equal(await page.getByRole('region',{name:'Available models'}).count(),0);
  await page.screenshot({path:join(screenshots,'wide.png'),fullPage:true});
+ await settings.click();await page.screenshot({path:join(screenshots,'settings.png'),fullPage:true});
+ await page.keyboard.press('Escape');
  for(const width of [600,380,320]){
   await page.setViewportSize({width,height:900});
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+  await assertFooter();
+  await settings.click();const panel=await settingsPanel.boundingBox();assert(panel.x>=0);assert(panel.x+panel.width<=width);
+  await page.keyboard.press('Escape');
   await model.click();const box=await page.getByRole('region',{name:'Available models'}).boundingBox();assert(box.x>=-1);assert(box.x+box.width<=width+1);await page.keyboard.press('Escape');
  }
  await page.screenshot({path:join(screenshots,'narrow.png'),fullPage:true});
@@ -83,14 +101,17 @@ try{
  await page.keyboard.press('Escape');
  assert.deepEqual(await page.evaluate(()=>window.promptFixture.snapshot().calls),[]);assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
  const effort=page.getByRole('combobox',{name:'Reasoning effort',exact:true});
+ await settings.click();
  assert.equal(await effort.isDisabled(),true);
  await model.click();await search.fill('Personal model Sol');await search.press('Enter');
+ await settings.click();
  await effort.locator('option[value="medium"]').waitFor({state:'attached'});
  assert.deepEqual(await effort.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','medium']);
  await model.click();await search.fill('Fixture model B');await search.press('Enter');
+ await settings.click();
  assert.deepEqual(await effort.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','low','medium','high','xhigh','max']);
  await effort.selectOption({label:'Extra High'});await effort.selectOption({label:'Max'});
- assert.equal(await reasoning.getAttribute('aria-pressed'),'true','effort does not change the activity display preference');
+ assert.equal(await reasoning.isChecked(),true,'effort does not change the activity display preference');
  await prompt.fill('Use max effort on the fixture');await prompt.press('Enter');
  await page.waitForFunction(()=>window.promptFixture.snapshot().calls.length===1);
  const submitted=await page.evaluate(()=>window.promptFixture.submission(0));
@@ -101,11 +122,11 @@ try{
  await page.goto(origin+'/test/prompt-controls.fixture.html');
  await page.waitForFunction(()=>window.promptFixture);
  await page.evaluate(()=>window.promptFixture.select('conv-queue-fixture'));
- const multiline=page.getByRole('button',{name:'Multiline',exact:true});
+ const multiline=page.getByRole('checkbox',{name:'Multiline',exact:true});
  await prompt.fill('Start the active turn');await prompt.press('Shift+Enter');await prompt.pressSequentially('Second line');
  assert.equal(await prompt.inputValue(),'Start the active turn\nSecond line');
  assert.equal(await page.evaluate(()=>window.promptFixture.snapshot().calls.length),0);
- await multiline.click();assert.equal(await multiline.getAttribute('aria-pressed'),'true');
+ await settings.click();await multiline.check();assert.equal(await multiline.isChecked(),true);
  assert.equal(await prompt.inputValue(),'Start the active turn\nSecond line');
  await prompt.press('Enter');await prompt.pressSequentially('Third line');
  assert.equal(await page.evaluate(()=>window.promptFixture.snapshot().calls.length),0);
@@ -122,7 +143,7 @@ try{
  assert.equal(multilineQueued.queuedText,'First waiting message\nQueue line two');
  assert.equal(multilineQueued.prompt,multilineQueued.queuedText);
  await page.evaluate(()=>window.promptFixture.receipt(1,'queued'));
- await multiline.click();assert.equal(await multiline.getAttribute('aria-pressed'),'false');
+ await settings.click();await multiline.uncheck();assert.equal(await multiline.isChecked(),false);
  await prompt.fill('Second waiting message');await prompt.press('Enter');
  await page.waitForFunction(()=>window.promptFixture.snapshot().calls.length===3);
  await page.evaluate(()=>window.promptFixture.receipt(2,'queued'));
@@ -145,6 +166,27 @@ try{
  await queue.waitFor({state:'detached'});
  assert.equal(await prompt.inputValue(),'Unsent separate draft');
  assert.equal(await page.evaluate(()=>window.promptFixture.snapshot().calls.length),3,'edit/remove must not dispatch another turn');
+ await page.goto(origin+'/test/prompt-controls.fixture.html');
+ const picker=page.locator('input[type=file]');
+ const png='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+ await picker.setInputFiles({name:'not-a-screenshot.png',mimeType:'image/png',buffer:Buffer.from('<svg/>')});
+ await page.getByRole('alert').getByText('Use a PNG, JPEG, GIF, or WebP image.').waitFor();
+ await page.getByRole('button',{name:'Remove not-a-screenshot.png'}).click();
+ await picker.setInputFiles({name:'screenshot.png',mimeType:'application/octet-stream',buffer:Buffer.from(png,'base64')});
+ const imageDraft=page.getByRole('button',{name:'Remove screenshot.png'});
+ await page.getByText('Ready',{exact:true}).waitFor();
+ await page.evaluate(()=>window.promptFixture.select('conv-no-image'));
+ assert.equal(await imageDraft.count(),0,'another conversation cannot inherit this image');
+ await page.goto(origin+'/test/prompt-controls.fixture.html');
+ await picker.setInputFiles({name:'screenshot.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')});
+ await page.getByText('Ready',{exact:true}).waitFor();
+ await prompt.press('Enter');
+ await page.waitForFunction(()=>window.promptFixture.snapshot().calls.length===1);
+ const imageOnly=await page.evaluate(()=>window.promptFixture.submission(0));
+ assert.equal(imageOnly.type,'session.start');assert.equal(imageOnly.payload.prompt,'');
+ assert.deepEqual(imageOnly.payload.content,[{type:'image',source:{type:'base64',media_type:'image/png',data:png}}]);
+ assert.equal(imageOnly.payload.attachments[0].url,'');
+ assert.equal(imageOnly.payload.attachments[0].previewUrl,`data:image/png;base64,${png}`);
  assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
- console.log(JSON.stringify({fixtureOnly:true,verified:['layout across wide/narrow/fullWidth sizes','drafts and permission controls','Hosted/BYOK groups and search','catalog-specific steps and exact Max payload','multiline keyboard entry, send and queue preserve line breaks','multiple accepted queued messages, keyboard edit, removal and dispatch','no local model history or live requests']}));
+ console.log(JSON.stringify({fixtureOnly:true,screenshots,verified:['single-row footer across wide and narrow layouts','keyboard access and Escape focus restoration for composer settings','drafts and permission controls','Hosted/BYOK groups and search','catalog-specific steps and exact Max payload','multiline keyboard entry, send and queue preserve line breaks','multiple accepted queued messages, keyboard edit, removal and dispatch','scoped image drafts and native image-only payload without upload','no local model history or live requests']}));
 }finally{await browser?.close();try{process.kill(-server.pid,'SIGTERM');}catch{server.kill('SIGTERM');}}

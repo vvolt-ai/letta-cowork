@@ -192,6 +192,8 @@ function toolNameEndsWith(toolName, nativeName) {
 
 function toolMatchesArea(tool, area) {
   if (!area || area === "all") return true;
+  if (area === "native") return tool.catalog === "native";
+  if (area === "graph" || area === "knowledge_graph") return tool.catalog === "graph";
   if (area === "configured_connectors") return String(tool.name).includes("__");
   if ((MCP_DISCOVERY_AREAS[area] ?? []).some((name) => toolNameEndsWith(String(tool.name), name))) {
     return true;
@@ -221,11 +223,14 @@ function discoveryHelp(area) {
   const workflow = MCP_DISCOVERY_WORKFLOWS[area];
   return {
     ...(workflow ? { workflow } : {}),
-    next: "Call vera_mcp_list_tools again with the relevant area and includeSchemas=true, then call vera_mcp_call_tool with the exact returned tool name and schema-matching args.",
+    next: "Follow nextOffset with the same filters to see more. For invocation, discover the exact tool with includeSchemas=true, then call vera_mcp_call_tool with its returned name and schema-matching args.",
     areas: [
+      "native",
+      "graph",
       "identity",
       "channels",
       "email",
+      "conversations",
       "responses",
       "schedules",
       "knowledge",
@@ -390,30 +395,13 @@ export function registerTools(letta, client) {
     letta.tools.register({
       name: "vera_mcp_list_tools",
       description:
-        "Discover Vera-native, governed Neo4j, and configured-connector MCP tools available to the connected user. Start with area=email for live mailbox data, area=remote for remote machines, area=channels for channel lifecycle/status, or area=knowledge_graph for Neo4j. Set includeSchemas=true before invoking a tool, then use its exact returned name with vera_mcp_call_tool. Configured connectors support namespaced input for SEARCH only; exact invocation and explicit environment selection remain required.",
+        "Discover live Vera MCP tools visible to the connected user. Set includeSchemas=true before invoking a tool by exact name. Follow nextOffset with the same filters; inspect coverage before interpreting a missing tool. Select an exact configured connector for account- or environment-specific discovery.",
       parameters: {
         type: "object",
         properties: {
           area: {
             type: "string",
-            enum: [
-              "all",
-              "identity",
-              "channels",
-              "email",
-              "responses",
-              "schedules",
-              "knowledge",
-              "knowledge_graph",
-              "sandbox",
-              "organization_agents",
-              "shared_agents",
-              "profiles",
-              "remote",
-              "mcp",
-              "skills",
-              "configured_connectors",
-            ],
+            enum: ["all", ...discoveryHelp().areas],
             description:
               "Optional capability group. Use email, channels, remote, or knowledge_graph instead of guessing tool names. Defaults to all.",
           },
@@ -433,7 +421,7 @@ export function registerTools(letta, client) {
           offset: {
             type: "integer",
             minimum: 0,
-            description: "Configured-connector page offset from nextOffset; retain the same search input.",
+            description: "Page offset from nextOffset. Retain the same area, query, connector and schema options.",
           },
           includeSchemas: {
             type: "boolean",
@@ -472,26 +460,34 @@ export function registerTools(letta, client) {
             200,
             Math.max(1, Number.parseInt(String(ctx.args.limit ?? 50), 10) || 50),
           );
-          const allTools = await client.listMcpTools(ctx.signal);
+          const offset = Math.max(0, Number.parseInt(String(ctx.args.offset ?? 0), 10) || 0);
+          const { tools: allTools, catalogs, coverage } = await client.listMcpCatalog(ctx.signal);
           const matching = allTools.filter((tool) => {
             if (!toolMatchesArea(tool, area)) return false;
             if (terms.length === 0) return true;
             const searchable = `${tool.name || ""} ${tool.description || ""}`.toLowerCase();
             return terms.some((term) => searchable.includes(term));
           });
-          const tools = matching.slice(0, limit).map((tool) => ({
-            name: tool.name,
-            description: tool.description || "",
-            ...(includeSchemas ? { parameters: tool.parameters ?? {} } : {}),
-          }));
-          return formatJson({
-            area,
-            tools,
-            returned: tools.length,
-            total: matching.length,
-            truncated: matching.length > tools.length,
-            guidance: discoveryHelp(area),
-          });
+          const tools = [];
+          const page = () => {
+            const end = offset + tools.length;
+            return JSON.stringify({ area, catalogs, coverage, tools, offset,
+              returned: tools.length, total: matching.length,
+              truncated: end < matching.length,
+              nextOffset: end < matching.length ? end : null,
+              accessNote: "Discovery does not grant execution access. Vera permissions and approvals still apply.",
+              guidance: discoveryHelp(area) });
+          };
+          for (const tool of matching.slice(offset, offset + limit)) {
+            tools.push({ name: tool.name, description: tool.description || "", catalog: tool.catalog,
+              ...(includeSchemas ? { parameters: tool.parameters ?? {} } : {}) });
+            if (page().length > MAX_TOOL_OUTPUT_CHARS) {
+              // Keep at least one complete entry so even a large exact schema is reachable.
+              if (tools.length > 1) tools.pop();
+              break;
+            }
+          }
+          return page();
         } catch (error) {
           return toolError(error);
         }

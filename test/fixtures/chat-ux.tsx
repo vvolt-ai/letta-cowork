@@ -45,6 +45,17 @@ function stage(name: string) {
     .getState()
     .handleServerEvent({ type: 'session.status', payload: { sessionId: id, status: 'running' } });
   if (name === 'thinking') return;
+  if (name === 'inline-images') {
+    const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
+    useAppStore.getState().handleServerEvent({ type: 'session.history', payload: {
+      sessionId: id, status: 'completed', hasMore: false,
+      messages: [
+        { type: 'tool_result', uuid: 'image-tool', toolCallId: 'tool-image', content: 'Screenshot', isError: false, inlineImages: [image] },
+        { type: 'assistant', uuid: 'image-assistant', content: '', inlineImages: [image] },
+      ] as any,
+    } });
+    return;
+  }
   if (name === 'cold-start') {
     // Automatic app-start hydration returns after the user's accepted prompt,
     // while native startup is still emitting queue/loop messages, not text.
@@ -201,6 +212,7 @@ Object.assign(window, {
   chatFixture: {
     stage,
     calls,
+    title: () => useAppStore.getState().sessions[id]?.title,
     externalUrls,
     emit,
     append: () =>
@@ -257,6 +269,7 @@ function Fixture() {
       </div>
       <div className='flex min-h-0 flex-1'>
         <ChatWorkspace
+          workspaceScope='fixture-user:fixture-org'
           title='Conversation UX preview'
           agentName='Vera'
           agentId='agent-fixture'
@@ -308,7 +321,8 @@ function Fixture() {
                   type: 'image/png',
                 }),
                 kind: 'image',
-                status: 'uploaded',
+                scope: 'fixture',
+                status: 'ready',
                 progress: 100,
               },
             ]}

@@ -46,6 +46,16 @@ try {
   assert.deepEqual(await page.evaluate(() => window.chatFixture.externalUrls), [
     'https://chat.letta.com/chat/agent-fixture?conversation=chat-ux-fixture',
   ]);
+  await page.getByRole('button', { name: 'Rename conversation', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Conversation name', exact: true }).fill('Failed rename attempt');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Rename conversation', exact: true }).click();
+  const nameInput = page.getByRole('textbox', { name: 'Conversation name', exact: true });
+  await nameInput.fill('Named research conversation');
+  await nameInput.press('Enter');
+  assert.equal(await page.evaluate(() => window.chatFixture.title()), 'Named research conversation');
+  await page.reload();
+  await page.getByRole('heading', { name: 'Named research conversation', exact: true }).waitFor();
   assert.match(await progress.innerText(), /Your message was received/);
   assert.equal(await progress.getByTestId('activity-freshness').count(), 0);
   assert.equal(await progress.getByRole('button', { name: 'Activity details' }).count(), 0);
@@ -192,6 +202,13 @@ try {
   await stage('bare-link');
   await page.getByRole('link', { name: 'https://example.test/plain', exact: true }).waitFor();
   assert.equal(await copyLink.count(), 1);
+  await page.evaluate(() => window.chatFixture.stage('inline-images'));
+  const inlineTool = page.getByRole('button', { name: 'Preview Tool result image 1', exact: true });
+  await inlineTool.waitFor();
+  await page.getByRole('button', { name: 'Preview Vera image 1', exact: true }).waitFor();
+  await inlineTool.click();
+  await page.getByRole('dialog', { name: 'Tool result image 1', exact: true }).waitFor();
+  await page.keyboard.press('Escape');
   await stage('content');
   const runtime = page.locator('[data-message-type="runtime-event"]');
   assert.equal(await runtime.count(), 0, 'Automated records are hidden by default');

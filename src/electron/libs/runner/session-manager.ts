@@ -1,6 +1,8 @@
 import { createSdkSession, resumeSdkSession, type DesktopSdkSessionOptions } from './sdk/index.js';
 import { captureDesktopSdkScope } from './sdk/session.js';
 import { ProviderDispatchedSession } from './provider-session.js';
+import { ComputerSession } from './computer-session.js';
+import { getOwnedRuntimeSessions } from './runtime-session-ownership.js';
 import {
   DEFAULT_CWD,
   storeSession,
@@ -55,9 +57,18 @@ export function createOrResumeSession(
     ),
     scope,
   };
+  if (options.computerDeviceId != null) {
+    return new ComputerSession({ ...settings, deviceId: options.computerDeviceId,
+      scope, conversationId: options.resumeConversationId,
+      agentId: options.preferredAgentId || options.agentScopeHint || (!options.resumeConversationId
+        ? agentsByAccount.get(scope.key) || process.env.LETTA_AGENT_ID?.trim() : undefined),
+    });
+  }
   if (options.resumeConversationId) {
     if (!isValidLettaId(options.resumeConversationId))
       throw Error('Invalid conversation identity; no agent/account fallback was attempted.');
+    if (getOwnedRuntimeSessions(options.resumeConversationId).some(session => session instanceof ComputerSession))
+      throw Error('The previous computer turn must settle before switching computers.');
     if(scope.config.source==='vera')return new ProviderDispatchedSession({...settings,conversationId:options.resumeConversationId,agentId:options.preferredAgentId,agentScopeHint:options.agentScopeHint});
     return resumeSdkSession(options.resumeConversationId, {
       ...settings,

@@ -6,6 +6,7 @@ import type { ZohoEmail } from '../../../../types';
 
 export interface SidebarProps {
   connected: boolean;
+  workspaceScope?: string;
   onNewSession: (agentId?: string) => void;
   onOpenSettings?: () => void;
   onOpenMemory?: (agentId: string) => void;
@@ -95,7 +96,8 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
     <>
       <AgentWorkspaceNavigation
         connected={props.connected}
-        scopeKey={`${props.userEmail ?? ''}:${props.currentOrganizationId ?? ''}`}
+        scopeKey={props.workspaceScope ?? `${props.userEmail ?? ''}:${props.currentOrganizationId ?? ''}`}
+        recencyScope={`${props.userEmail ?? ''}:${props.currentOrganizationId ?? ''}`}
         suspended={props.isSwitchingOrganization}
         footer={footer}
         onNewChat={props.onNewSession}

@@ -138,12 +138,15 @@ interface Window {
       lettaBaseUrl?: string | null;
     }>>;
     listLettaAgents: (queryText?: string, connectionId?: string, favoritesOnly?: boolean) => Promise<any>;
+    getAgentProfilePicture?: (agentId: string) => Promise<string | null>;
+    getConversationUsage?: (conversationId: string, agentId: string, connectionId?: string) => Promise<import('../shared/conversation-usage').ConversationUsage>;
     /** Clone an existing agent as letta_v1_agent for runtime client_tools support. */
     lettaMigrateAgent: (opts: { sourceAgentId: string; newName?: string; baseTools?: string[]; }) => Promise<
       | { ok: true; data: { sourceAgentId: string; newAgentId: string; newAgentName: string; blocksCopied: number; skippedBlocks: Array<{ label: string; reason: string; }>; }; }
       | { ok: false; error: string; }
     >;
     listLettaModels: (connectionId?: string) => Promise<any>;
+    listLettaComputers: (connectionId?: string) => Promise<import('../shared/chat-computers').ChatComputerCatalog>;
     getLettaAgent: (agentId: string, connectionId?: string) => Promise<any>;
     listLettaConversations: (agentId: string, connectionId?: string) => Promise<Array<{
       id: string;
@@ -189,6 +192,7 @@ interface Window {
     getRemoteAccessState: () => Promise<any>;
     updateRemoteAccessSettings: (updates: any) => Promise<any>;
     resetRemoteAccessSettings: () => Promise<any>;
+    retryLettaRemoteAccess: () => Promise<import('../electron/services/remote-access/types').RemoteAccessState>;
     onRemoteAccessState: (callback: (state: any) => void) => (() => void);
     getProcessedUnreadEmailIds: (accountId: string, folderId: string) => Promise<string[]>;
     setProcessedUnreadEmailIds: (accountId: string, folderId: string, ids: string[]) => Promise<string[]>;

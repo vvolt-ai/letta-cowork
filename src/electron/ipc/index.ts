@@ -16,6 +16,10 @@ import {
     retrieveAgentRunById,
 } from "../services/agents/index.js";
 import { listAgentMemoryFiles } from "../services/memoryService.js";
+import { getAgentProfilePicture } from '../services/agents/profile-picture.js';
+import { getConversationUsage } from '../services/agents/conversation-usage.js';
+import { captureDesktopSdkScope } from '../libs/runner/sdk/session.js';
+import { listChatComputers } from '../services/letta-runtime/chat-computers.js';
 import {  ipcMainHandle } from "../utils/index.js";
 
 // Import individual handler registrators
@@ -101,8 +105,14 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
         return readLinkedConversation(input);
     });
     // Register session handlers via ipcMain.on for client events
-    ipcMain.on("client-event", (_: Electron.IpcMainEvent, event: ClientEvent) => {
-        void observeClientEvent(event, handleClientEvent, (error, failedEvent) => {
+    ipcMain.on("client-event", (ipcEvent: Electron.IpcMainEvent, event: ClientEvent) => {
+        void observeClientEvent(event, async request => {
+            if ((request.type === 'session.start' || request.type === 'session.continue' || request.type === 'session.stopAndContinue') && request.payload.computerDeviceId != null) {
+                const current = getMainWindow();
+                if (REMOTE_APP_ONLY || !current || current.isDestroyed() || !isStartupSender(ipcEvent.sender, ipcEvent.senderFrame, current.webContents)) throw Error('Computer routing unavailable.');
+            }
+            await handleClientEvent(request);
+        }, (error, failedEvent) => {
             const operation = failedEvent.type === 'session.stop' || failedEvent.type === 'session.stopAndContinue' ? failedEvent.type : 'client-event';
             console.warn('[ipc] client-event rejected', {operation, code:safeClientEventFailure(error)});
         });
@@ -158,6 +168,23 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
     });
 
     // Agent handlers
+    ipcMain.handle('get-agent-profile-picture', async (event, agentId: string) => {
+        const current = getMainWindow();
+        if (REMOTE_APP_ONLY || !current || current.isDestroyed() || !isStartupSender(event.sender, event.senderFrame, current.webContents)) return null;
+        return getAgentProfilePicture(agentId).catch(() => null);
+    });
+    ipcMain.handle('get-conversation-usage', (event, conversationId: string, agentId: string, connectionId?: string) => {
+        const current = getMainWindow();
+        if (REMOTE_APP_ONLY || !current || current.isDestroyed() || !isStartupSender(event.sender, event.senderFrame, current.webContents)) throw Error('Conversation usage unavailable');
+        return getConversationUsage(conversationId, agentId, connectionId);
+    });
+    ipcMain.handle('list-letta-computers', (event, connectionId?: string) => {
+        const current = getMainWindow();
+        if (REMOTE_APP_ONLY || !current || current.isDestroyed() || !isStartupSender(event.sender, event.senderFrame, current.webContents)) throw Error('Computer picker unavailable.');
+        if (connectionId !== undefined && (typeof connectionId !== 'string' || connectionId.length > 160)) throw Error('Invalid Letta connection.');
+        const scope = captureDesktopSdkScope(connectionId);
+        return listChatComputers(scope.config, scope.assertCurrent).catch(() => { throw Error('Could not list Letta computers.'); });
+    });
     ipcMain.handle("list-letta-connections", async () => {
         try {
             return await listLettaConnections();

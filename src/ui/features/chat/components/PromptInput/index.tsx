@@ -6,7 +6,9 @@ import { memo, useCallback, useEffect, useRef, useState } from "react";
 
 
 import { AttachmentPreview } from "./AttachmentPreview";
-import { useAttachments } from "./hooks/useAttachments";
+import { ComposerSettings } from './ComposerSettings';
+import { ComputerPicker } from './ComputerPicker';
+import { isReadyAttachment, useAttachments } from "./hooks/useAttachments";
 import { useModels } from "./hooks/useModels";
 import { usePromptActions } from "./hooks/usePromptActions";
 import { useSlashSuggestions } from "./hooks/useSlashCommands";
@@ -53,6 +55,8 @@ export const PromptInput = memo(function PromptInput({
     prompt,
     setPrompt,
     isRunning,
+    computerDeviceId,
+    selectComputer,
     handleSend,
     handleQueueAfterResponse,
     handleStopAndResend,
@@ -163,7 +167,7 @@ export const PromptInput = memo(function PromptInput({
     removeAttachment, handleFileInputChange, handleDragEnter, handleDragOver, handleDragLeave,
     handleDrop, handlePaste, hasReadyAttachments, hasBlockingErrors, hasPendingUploads,
     fileInputRef, triggerFilePicker,
-  } = useAttachments({ disabled, isRunning, onUploadError: setGlobalError });
+  } = useAttachments({ scope: effortScope, disabled, isRunning, onUploadError: setGlobalError });
 
   // Slash suggestions
   const { slashSuggestions } = useSlashSuggestions(prompt);
@@ -199,34 +203,31 @@ export const PromptInput = memo(function PromptInput({
     const state = useAppStore.getState();
     const currentPrompt = composerDraftKey(state) === scope ? state.prompt : state.composerDrafts[scope] ?? '';
     const trimmedPrompt = currentPrompt.trim();
-    const currentAttachments = attachmentsRef.current;
+    const currentAttachments = attachmentsRef.current.filter(attachment => attachment.scope === effortScope);
     const pendingUploads = currentAttachments.some((a) => a.status === "pending" || a.status === "uploading");
-    const blockingErrors = currentAttachments.some((a) => a.status === "error" && !a.uploaded);
-    const readyToSend = currentAttachments.filter((a) => a.status === "uploaded" && a.uploaded);
+    const blockingErrors = currentAttachments.some((a) => a.status === "error");
+    const readyToSend = currentAttachments.filter(isReadyAttachment);
 
     if (!trimmedPrompt && readyToSend.length === 0) return null;
     if (blockingErrors) { setGlobalError("Remove or replace invalid attachments before sending."); return null; }
-    if (pendingUploads) { setGlobalError("Please wait for attachments to finish uploading."); return null; }
+    if (pendingUploads) { setGlobalError("Please wait for attachments to finish preparing."); return null; }
 
-    const attachmentMetadata: ChatAttachment[] = readyToSend.map((a) => ({
+    const attachmentMetadata: ChatAttachment[] = readyToSend.map((a) => a.image ? {
+      id: a.id, name: a.file.name, mimeType: a.image.source.media_type, size: a.file.size,
+      url: '', kind: 'image', previewUrl: `data:${a.image.source.media_type};base64,${a.image.source.data}`,
+    } : {
       id: a.uploaded!.fileId, name: a.uploaded!.fileName || a.file.name,
       mimeType: a.uploaded!.mimeType || a.file.type || "application/octet-stream",
-      size: a.uploaded!.size || a.file.size, url: a.uploaded!.url, kind: a.kind,
-      // The composer owns and revokes its blob on send; sent messages use the durable URL.
-      previewUrl: a.kind === "image" ? a.uploaded!.url : undefined,
-    }));
+      size: a.uploaded!.size || a.file.size, url: a.uploaded!.url, kind: 'file',
+    });
 
     const textToSend = buildTextWithLinks(currentPrompt, attachmentMetadata);
     const messageContent: MessageContentItem[] = [];
     if (textToSend.trim()) messageContent.push({ type: "text", text: textToSend });
-    for (const attachment of attachmentMetadata) {
-      if (attachment.kind === "image") {
-        messageContent.push({ type: "image", source: { type: "url", url: attachment.url } } as unknown as MessageContentItem);
-      }
-    }
+    for (const attachment of readyToSend) if (attachment.image) messageContent.push(attachment.image);
 
     return { text: textToSend, queuedText: currentPrompt, content: messageContent, attachments: attachmentMetadata, currentAttachments };
-  }, [attachmentsRef, scope, setGlobalError]);
+  }, [attachmentsRef, effortScope, scope, setGlobalError]);
 
   const clearPreparedAttachments = useCallback((currentAttachments: typeof attachmentsRef.current) => {
     // Remove only accepted attachments. New picks made during IPC preparation
@@ -340,7 +341,7 @@ export const PromptInput = memo(function PromptInput({
         <SlashCommandSuggestions suggestions={slashSuggestions} selectedIndex={selectedSlashIndex} onSelect={applySlashSuggestion} />
         {dictation.error && <p role='alert' className='px-1 text-xs text-red-500'>{dictation.error}</p>}
         <PromptTextArea prompt={prompt} disabled={disabled} isRunning={isRunning} isUploading={isUploading} canSend={canSend}
-          multiline={multiline} onToggleMultiline={() => setMultiline(value => !value)}
+          multiline={multiline}
           placeholder={disabled ? "Approval needed" : hasEditableQueue ? 'Message… or press ↑ to edit the last queued message' : "Message…"} promptRef={promptRef}
           onPromptChange={setPrompt} onKeyDown={handleKeyDown} onPaste={handlePaste}
           onAttach={triggerFilePicker} onSend={handleSubmit} onStop={handleStop}
@@ -348,47 +349,39 @@ export const PromptInput = memo(function PromptInput({
           canAppendWhileRunning={canSend && Boolean(activeSessionId) && !isUploading}
           onMicToggle={dictation.toggle} onMicCancel={dictation.cancel}
           dictationPhase={dictation.phase} isMicSupported={dictation.supported} />
-      </div>
-      <div className={`${fullWidth ? "w-full min-w-0" : "mx-auto w-full max-w-[920px]"} promptControls relative mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-2`}>
-        <label className="group relative inline-flex shrink-0 items-center gap-2 text-xs text-muted">
-          <svg viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8">
-            <path d="M12 3 5 6v5c0 4.7 2.8 8.1 7 10 4.2-1.9 7-5.3 7-10V6l-7-3Z" />
-            <path d="m9.5 12 1.6 1.6 3.6-3.8" />
-          </svg>
-          <select
-            value={permissionMode}
-            onChange={(event) => setPermissionMode(event.target.value as PermissionMode)}
-            disabled={isRunning}
-            className="appearance-none bg-transparent pr-4 text-xs font-medium text-ink-600 outline-none transition hover:text-ink-900 disabled:cursor-not-allowed disabled:opacity-60"
-            title="Choose how Vera handles tool approvals"
-          >
-            <option value="standard">Default approvals</option>
-            <option value="acceptEdits">Auto-allow edits</option>
-            <option value="unrestricted">Full access</option>
-            <option value="strict">Strict (ask for every tool)</option>
-          </select>
-          <svg viewBox="0 0 24 24" className="pointer-events-none absolute right-0 h-3 w-3 text-muted" fill="none" stroke="currentColor" strokeWidth="2">
-            <path d="m7 10 5 5 5-5" />
-          </svg>
-        </label>
-        <ModelSelector key={effortScope} models={models} supportedEfforts={supportedEfforts} selectedModel={selectedModel} hasSelectedModelOption={hasSelectedModelOption} modelsLoading={modelsLoading} showReasoningInChat={showReasoningInChat}
-          effort={effort} onSelectEffort={(value) => setEffortChoice({ scope: effortScope, model: selectedModel, value })}
-          onSelectModel={handleSelectModel}
-          onToggleReasoning={handleToggleReasoning} />
-        {dictation.supported && (
-          <label className='inline-flex items-center gap-1 text-xs text-muted'>
-            Dictation
-            <select aria-label='Dictation language' disabled={dictation.phase !== 'idle'} value={dictationLanguage}
-              onChange={event => setDictationLanguage(event.target.value as DictationLanguage)}>
-              <option value='en'>English</option>
-              <option value='hi'>Hindi</option>
-              <option value='gu'>Gujarati</option>
-              <option value='es'>Spanish</option>
-              <option value='fr'>French</option>
-              <option value='de'>German</option>
+        <div className='promptControls relative mt-1 flex min-w-0 items-center gap-1.5 border-t border-[var(--color-border)] pt-1' role='group' aria-label='Composer controls'>
+          <ModelSelector key={effortScope} models={models} selectedModel={selectedModel}
+            hasSelectedModelOption={hasSelectedModelOption} modelsLoading={modelsLoading} onSelectModel={handleSelectModel} />
+          <ComputerPicker key={JSON.stringify([scope, activeConnectionId])} connectionId={activeConnectionId}
+            deviceId={computerDeviceId} disabled={disabled || isRunning || isUploading} select={selectComputer} />
+          <label className="relative ml-auto inline-flex min-w-0 max-w-[46%] items-center gap-1.5 rounded-lg px-1 text-xs text-muted hover:bg-[var(--color-surface-hover)]">
+            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+              <path d="M12 3 5 6v5c0 4.7 2.8 8.1 7 10 4.2-1.9 7-5.3 7-10V6l-7-3Z" />
+              <path d="m9.5 12 1.6 1.6 3.6-3.8" />
+            </svg>
+            <select
+              value={permissionMode}
+              onChange={(event) => setPermissionMode(event.target.value as PermissionMode)}
+              disabled={isRunning}
+              className="h-8 min-w-0 truncate appearance-none bg-transparent pr-4 text-xs font-medium text-ink-600 transition hover:text-ink-900 disabled:cursor-not-allowed disabled:opacity-60"
+              aria-label="Tool approval mode"
+              title="Choose how Vera handles tool approvals"
+            >
+              <option value="standard">Default approvals</option>
+              <option value="acceptEdits">Auto-allow edits</option>
+              <option value="unrestricted">Full access</option>
+              <option value="strict">Strict approvals</option>
             </select>
+            <svg viewBox="0 0 24 24" className="pointer-events-none absolute right-1 top-2.5 h-3 w-3 text-muted" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+              <path d="m7 10 5 5 5-5" />
+            </svg>
           </label>
-        )}
+          <ComposerSettings showReasoning={showReasoningInChat} onToggleReasoning={handleToggleReasoning}
+            supportedEfforts={modelsLoading ? [] : supportedEfforts} effort={effort}
+            onSelectEffort={(value) => setEffortChoice({ scope: effortScope, model: selectedModel, value })}
+            language={dictation.supported ? dictationLanguage : undefined} languageDisabled={dictation.phase !== 'idle'}
+            onSelectLanguage={setDictationLanguage} multiline={multiline} onToggleMultiline={() => setMultiline(value => !value)} />
+        </div>
       </div>
       <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileInputChange} />
     </section>

@@ -105,6 +105,7 @@ export async function handleStartSession(
             content: content as MessageContentItem[] | undefined,
             preferredAgentId: agentId,
             lettaConnectionId,
+            computerDeviceId: options.computerDeviceId,
             model,
             reasoningEffort: options.reasoningEffort,
             permissionMode,
@@ -136,6 +137,7 @@ export async function handleStartSession(
                     addStoredSession({
                         id: conversationId, agentId: resolvedAgentId, agentName: undefined,
                         lettaConnectionId: updates.lettaConnectionId ?? lettaConnectionId,
+                        computerDeviceId: options.computerDeviceId ?? null,
                         model: model?.trim() || undefined,
                         title: sessionTitle, createdAt: Date.now(), updatedAt: Date.now(),
                         isEmailSession: isEmailSession ?? false,
@@ -156,6 +158,7 @@ export async function handleStartSession(
                             isEmailSession,
                         },
                     });
+                    emit({ type: 'session.computer', payload: { sessionId: conversationId, computerDeviceId: options.computerDeviceId ?? null } });
                     emit({
                         type: "stream.user_prompt",
                         payload: { sessionId: conversationId, prompt, attachments, content, clientRequestId: options.clientRequestId },

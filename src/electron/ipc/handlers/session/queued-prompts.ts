@@ -18,7 +18,7 @@ export function registerQueuedPrompt(requestId: string, options: SessionContinue
   const links = (options.attachments ?? []).filter((value): value is PromptAttachmentLink => {
     if (!value || typeof value !== 'object') return false;
     const item = value as Partial<PromptAttachmentLink>;
-    return (item.kind === 'file' || item.kind === 'image') && typeof item.name === 'string' && typeof item.url === 'string';
+    return typeof item.name === 'string' && (item.kind === 'image' || (item.kind === 'file' && typeof item.url === 'string'));
   });
   const preview = { text: options.queuedText, attachmentNames: links.map(({ name }) => name) };
   waiting.set(requestId, { options, preview, links, version: conversationQueueVersion(options.sessionId) });
@@ -54,7 +54,10 @@ export function mutateQueuedPrompt(input: QueuedPromptMutation): {
   const prompt = buildTextWithLinks(input.text, entry.links);
   const nonText = Array.isArray(entry.options.content)
     ? entry.options.content.filter(item => item?.type !== 'text') : [];
-  entry.options = { ...entry.options, prompt, content: [{ type: 'text', text: prompt }, ...nonText] };
+  entry.options = {
+    ...entry.options, prompt,
+    content: [...(prompt.trim() ? [{ type: 'text', text: prompt }] : []), ...nonText],
+  };
   entry.preview = { ...entry.preview, text: input.text };
   return { result: 'ok', preview: entry.preview, clientRequestId };
 }

@@ -3,6 +3,7 @@ import { memo, useEffect, useState } from "react";
 import { VeraWorkspace, type VeraWorkspaceIdentity } from '../../../vera-workspace/VeraWorkspace';
 import { BusinessRoleSettings } from './BusinessRoleSettings';
 import { IntegrationList } from "../IntegrationList";
+import type { RemoteAccessSettings, RemoteAccessState } from '../../../../../electron/services/remote-access/types';
 
 interface ConfigurationTabProps {
   section?: "all" | "profile" | "communication" | "agent-tools" | "remote-access" | "administration";
@@ -31,21 +32,10 @@ interface CoworkSettings {
   showLettaEnv: boolean;
 }
 
-interface RemoteAccessSettings {
-  enabled: boolean;
-  environmentName: string;
-  allowedDirectories: string[];
-  autoApprove: boolean;
-}
-
-interface RemoteAccessState {
-  settings: RemoteAccessSettings;
-  status: "disabled" | "connecting" | "online" | "offline" | "error";
-  environmentId?: string;
-  lastHeartbeatAt?: string;
-  lastError?: string;
-  serverUrl?: string;
-}
+const lettaStatusLabel: Record<NonNullable<RemoteAccessState['letta']>['status'], string> = {
+  disabled: 'Off', connecting: 'Checking connection…', online: 'Online', offline: 'Offline', error: 'Unavailable',
+  'sign-in-required': 'Sign-in required', 'not-enrolled': 'Not connected to this workspace', stopping: 'Stopping…',
+};
 
 function Section({
   title,
@@ -138,28 +128,37 @@ export const ConfigurationTab = memo(function ConfigurationTab({
   const [mobileOtpMessage, setMobileOtpMessage] = useState<string | null>(null);
   const [remoteState, setRemoteState] = useState<RemoteAccessState | null>(null);
   const [remoteDirsText, setRemoteDirsText] = useState("");
+  const [remoteName, setRemoteName] = useState('');
+  const [remoteMode, setRemoteMode] = useState<RemoteAccessSettings['providerMode']>('vera');
   const [remoteSaving, setRemoteSaving] = useState(false);
+  const [remoteError, setRemoteError] = useState('');
   const [currentUserRole, setCurrentUserRole] = useState<string | null>(null);
 
 
   useEffect(() => {
+    let active = true;
+    let received = false;
     const loadRemoteAccessState = async () => {
       try {
         const state = await window.electron.getRemoteAccessState();
-        setRemoteState(state);
-        setRemoteDirsText((state.settings.allowedDirectories ?? []).join('\n'));
-      } catch (error) {
-        console.error("Failed to load remote access state:", error);
+        if (active && !received) setRemoteState(state);
+      } catch {
+        if (active && !received) setRemoteError('Could not load Remote Access settings.');
       }
     };
 
-    loadRemoteAccessState();
     const unsubscribe = window.electron.onRemoteAccessState?.((state: RemoteAccessState) => {
-      setRemoteState(state);
-      setRemoteDirsText((state.settings.allowedDirectories ?? []).join('\n'));
+      if (active) { received = true; setRemoteState(state); }
     });
-    return () => unsubscribe?.();
+    void loadRemoteAccessState();
+    return () => { active = false; unsubscribe?.(); };
   }, []);
+  const savedName = remoteState?.settings.environmentName ?? '';
+  const savedMode = remoteState?.settings.providerMode ?? 'vera';
+  const savedDirsText = (remoteState?.settings.allowedDirectories ?? []).join('\n');
+  useEffect(() => setRemoteName(savedName), [savedName]);
+  useEffect(() => setRemoteMode(savedMode), [savedMode]);
+  useEffect(() => setRemoteDirsText(savedDirsText), [savedDirsText]);
 
   useEffect(() => {
     const loadProfile = async () => {
@@ -282,9 +281,11 @@ export const ConfigurationTab = memo(function ConfigurationTab({
   const handleSaveRemoteAccess = async (updates: Partial<RemoteAccessSettings> = {}) => {
     if (!remoteState) return;
     setRemoteSaving(true);
+    setRemoteError('');
     try {
-      const nextSettings: RemoteAccessSettings = {
-        ...remoteState.settings,
+      const nextSettings: Partial<RemoteAccessSettings> = updates.enabled === false ? { enabled: false } : {
+        environmentName: remoteName.trim(),
+        providerMode: remoteMode,
         allowedDirectories: remoteDirsText
           .split('\n')
           .map((line) => line.trim())
@@ -293,12 +294,19 @@ export const ConfigurationTab = memo(function ConfigurationTab({
       };
       const state = await window.electron.updateRemoteAccessSettings(nextSettings);
       setRemoteState(state);
-      setRemoteDirsText((state.settings.allowedDirectories ?? []).join('\n'));
-    } catch (error) {
-      console.error("Failed to update remote access:", error);
+    } catch {
+      setRemoteError('Could not save Remote Access. For Letta, use a computer name of up to 80 characters and sign in to Vera first.');
     } finally {
       setRemoteSaving(false);
     }
+  };
+
+  const handleRetryLetta = async () => {
+    setRemoteSaving(true);
+    setRemoteError('');
+    try { setRemoteState(await window.electron.retryLettaRemoteAccess()); }
+    catch { setRemoteError('Could not start Letta Remote for this workspace.'); }
+    finally { setRemoteSaving(false); }
   };
 
   const handleAddRemoteDirectory = async () => {
@@ -469,20 +477,30 @@ export const ConfigurationTab = memo(function ConfigurationTab({
 
       {(section === "all" || section === "remote-access") ? <Section
         title="Remote access"
-        description="Expose this desktop as an online tool runner for server-routed conversations such as WhatsApp. Phase 1 uses auto-approval plus path guardrails."
+        description="Make this computer available for remote work while Cowork is running."
         hideHeading={section !== "all"}
       >
         <Panel>
           <div className="flex items-center justify-between gap-4">
             <div>
-              <p className="text-sm font-medium text-ink-900">Remote runner</p>
-              <p className="mt-0.5 text-xs leading-5 text-muted">
-                Status: <span className="font-semibold">{remoteState?.status ?? 'loading'}</span>
-                {remoteState?.environmentId ? ` · ${remoteState.environmentId}` : ''}
+              <p className="text-sm font-medium text-ink-900">Enable remote access</p>
+              <p role="status" className="mt-0.5 text-xs leading-5 text-muted">
+                Vera: <span className="font-semibold">{remoteState?.status ?? 'loading'}</span>
+                {remoteState?.letta && (savedMode === 'vera-and-letta' || remoteState.letta.status === 'stopping')
+                  ? <> · Letta: <span className="font-semibold">{lettaStatusLabel[remoteState.letta.status]}</span></> : null}
               </p>
               {remoteState?.lastError ? <p className="mt-1 text-xs text-error">{remoteState.lastError}</p> : null}
+              {remoteState?.letta?.message ? <p className="mt-1 text-xs text-muted">{remoteState.letta.message}</p> : null}
+              {remoteState?.letta?.status === 'sign-in-required' ? <div className="mt-1 text-xs text-muted">
+                {remoteState.letta.userCode ? <p>Enter this code on Letta’s sign-in page: <code className="select-all font-semibold text-ink-900">{remoteState.letta.userCode}</code></p> : <p>Waiting for a Letta sign-in code…</p>}
+                <p>If the browser page did not open, turn Remote Access off and on to retry.</p>
+              </div> : null}
             </div>
             <button
+              type="button"
+              role="switch"
+              aria-label="Enable remote access"
+              aria-checked={remoteState?.settings.enabled ?? false}
               onClick={() => handleSaveRemoteAccess({ enabled: !(remoteState?.settings.enabled ?? false) })}
               disabled={remoteSaving || !remoteState}
               className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
@@ -497,16 +515,26 @@ export const ConfigurationTab = memo(function ConfigurationTab({
 
           <div className="mt-4 grid gap-4 border-t border-[var(--color-border)] pt-4">
             <label className="block">
+              <span className="text-sm font-medium text-ink-700">Make available on</span>
+              <select value={remoteMode} onChange={event => setRemoteMode(event.target.value === 'vera-and-letta' ? 'vera-and-letta' : 'vera')}
+                disabled={!remoteState || remoteSaving}
+                className="mt-1 block w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 py-2 text-sm text-ink-900">
+                <option value="vera">Vera only</option>
+                <option value="vera-and-letta" disabled={remoteState?.lettaAvailable === false}>Vera and Letta</option>
+              </select>
+              {remoteMode === 'vera-and-letta' ? <p className="mt-1 text-xs text-muted">Letta uses its own sign-in and approvals. Vera’s allowed directories do not restrict Letta tools, which run as your macOS user.</p> : null}
+            </label>
+            <label className="block">
               <span className="text-sm font-medium text-ink-700">Environment name</span>
               <input
-                value={remoteState?.settings.environmentName ?? ''}
-                onChange={(event) => setRemoteState((prev) => prev ? { ...prev, settings: { ...prev.settings, environmentName: event.target.value } } : prev)}
+                value={remoteName}
+                onChange={(event) => setRemoteName(event.target.value)}
                 placeholder="Bhavesh MacBook"
                 className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 py-2 text-sm text-ink-900 focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
               />
             </label>
             <label className="block">
-              <span className="text-sm font-medium text-ink-700">Allowed directories</span>
+              <span className="text-sm font-medium text-ink-700">Vera allowed directories</span>
               <textarea
                 value={remoteDirsText}
                 onChange={(event) => setRemoteDirsText(event.target.value)}
@@ -514,7 +542,7 @@ export const ConfigurationTab = memo(function ConfigurationTab({
                 rows={3}
                 className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 py-2 font-mono text-xs text-ink-900 focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
               />
-              <p className="mt-1 text-xs text-muted">Tools can only read/run inside these directories.</p>
+              <p className="mt-1 text-xs text-muted">These directories apply to Vera remote tools only.</p>
             </label>
             <div className="flex items-center gap-3">
               <button
@@ -530,7 +558,15 @@ export const ConfigurationTab = memo(function ConfigurationTab({
               >
                 {remoteSaving ? 'Saving...' : 'Save remote access'}
               </button>
+              {remoteState?.settings.enabled && savedMode === 'vera-and-letta' && remoteState.lettaAvailable &&
+                ['error', 'offline', 'not-enrolled', 'disabled'].includes(remoteState.letta?.status ?? '') ? (
+                <button type="button" disabled={remoteSaving} onClick={() => void handleRetryLetta()}
+                  className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm font-medium">
+                  {remoteState.letta?.status === 'not-enrolled' ? 'Enable Letta for this workspace' : 'Reconnect Letta'}
+                </button>
+              ) : null}
             </div>
+            {remoteError && <p role="alert" className="text-xs text-error">{remoteError}</p>}
           </div>
         </Panel>
       </Section> : null}
