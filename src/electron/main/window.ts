@@ -1,9 +1,10 @@
-import { app, BrowserWindow, nativeImage } from "electron";
+import { app, BrowserWindow, nativeImage, shell } from "electron";
 import { pathToFileURL } from 'node:url';
 
 import { isDev, DEV_PORT } from "../utils/index.js";
 import { getPreloadPath, getUIPath, getIconPath } from "../utils/path-resolver.js";
 import { restrictDictationMedia } from './dictation-permissions.js';
+import { routeExternalLinks } from './external-links.js';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -49,6 +50,7 @@ export function createMainWindow(options: { show?: boolean } = {}): BrowserWindo
 
     const uiUrl = isDev() ? `http://localhost:${DEV_PORT}/` : pathToFileURL(getUIPath()).href;
     restrictDictationMedia(mainWindow.webContents, uiUrl);
+    routeExternalLinks(mainWindow.webContents, uiUrl, (url) => shell.openExternal(url));
 
     // Load the UI
     if (isDev()) {

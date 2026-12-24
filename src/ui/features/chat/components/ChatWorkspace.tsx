@@ -45,7 +45,6 @@ interface ChatWorkspaceProps {
   onToggleActivity: () => void;
   onToggleProject?: () => void;
   onOpenMemory?: () => void;
-  onViewRuns?: () => void;
 }
 
 export const ChatWorkspace = memo(function ChatWorkspace({
@@ -79,7 +78,6 @@ export const ChatWorkspace = memo(function ChatWorkspace({
   onToggleActivity,
   onToggleProject,
   onOpenMemory,
-  onViewRuns,
 }: ChatWorkspaceProps) {
   const resolvedTitle = title || (activeSessionId ? "Untitled conversation" : "New chat");
   const resolvedAgentName = agentName || "Vera";
@@ -142,7 +140,6 @@ export const ChatWorkspace = memo(function ChatWorkspace({
         projectOpen={projectOpen}
         onToggleActivity={onToggleActivity}
         onToggleProject={onToggleProject}
-        onViewRuns={onViewRuns}
         onOpenMemory={onOpenMemory}
       />
 

@@ -106,7 +106,7 @@ zero-byte download. Non-image attachment links keep their normal behavior.
 
 ## Message boundaries
 
-- Finished assistant responses show a **Copy link address** button next to each rendered web link. It copies the destination, including the query and fragment, without opening the link. The link itself still opens as before. Links are not parsed during streaming or when the large-response plain-text fallback applies.
+- Finished assistant responses show a **Copy link address** button next to each rendered web link. It copies the destination, including the query and fragment, without opening the link. Clicking an HTTP(S) link opens it in the system's default browser, not in a new Cowork window. Links are not parsed during streaming or when the large-response plain-text fallback applies.
 - API assistant message IDs identify individual messages. OTIDs identify lineage/turns and must not concatenate distinct API messages.
 - Same-message tokens still accumulate in the per-session external draft store, with 50ms publication and no per-token global session/persistence updates. Known SDK counter-ID fallbacks retain their original lineage behavior.
 - A tool call retains the preceding assistant update at its original timestamp. A new assistant message retains the previous one instead of discarding it.

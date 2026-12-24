@@ -41,6 +41,11 @@ try {
     await page.getByRole('button', { name: name + ' fixture', exact: true }).click();
   };
   await progress.getByText('Waiting for a reply', { exact: true }).waitFor();
+  assert.equal(await page.getByRole('button', { name: /^View runs$|^Runs$/i }).count(), 0);
+  await page.getByRole('button', { name: 'Open in Letta', exact: true }).click();
+  assert.deepEqual(await page.evaluate(() => window.chatFixture.externalUrls), [
+    'https://chat.letta.com/chat/agent-fixture?conversation=chat-ux-fixture',
+  ]);
   assert.match(await progress.innerText(), /Your message was received/);
   assert.equal(await progress.getByTestId('activity-freshness').count(), 0);
   assert.equal(await progress.getByRole('button', { name: 'Activity details' }).count(), 0);

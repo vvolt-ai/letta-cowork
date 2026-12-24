@@ -11,11 +11,13 @@ import '../../src/ui/index.css';
 
 const id = 'chat-ux-fixture';
 const calls: unknown[] = [];
+const externalUrls: string[] = [];
 Object.assign(window, {
   electron: {
     getLettaEnv: async () => ({}),
     listLettaModels: async () => [],
     getLettaAgent: async () => null,
+    openExternal: async (url: string) => { externalUrls.push(url); },
   },
 });
 useAppStore.setState({
@@ -199,6 +201,7 @@ Object.assign(window, {
   chatFixture: {
     stage,
     calls,
+    externalUrls,
     emit,
     append: () =>
       emit({
@@ -257,7 +260,6 @@ function Fixture() {
           title='Conversation UX preview'
           agentName='Vera'
           agentId='agent-fixture'
-          onViewRuns={() => calls.push('runs')}
           activeSessionId={id}
           visibleMessages={messages.visibleMessages}
           hasNewMessages={!follow}

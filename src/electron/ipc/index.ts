@@ -14,12 +14,6 @@ import {
     listLettaConversations,
     getLettaAgent,
     retrieveAgentRunById,
-    listAgentRuns,
-    approveRunById,
-    cancelAgentRunById,
-    approveAllPendingRuns,
-    rejectAllPendingRuns,
-    type ListAgentRunsParams,
 } from "../services/agents/index.js";
 import { listAgentMemoryFiles } from "../services/memoryService.js";
 import {  ipcMainHandle } from "../utils/index.js";
@@ -220,54 +214,6 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
 
     ipcMain.handle("get-run-status", async (_, runId: string) => {
         return await retrieveAgentRunById(runId);
-    });
-
-    // ============================================================================
-    // Runs Debugger — list, approve, reject, bulk approve/reject
-    // ============================================================================
-    ipcMain.handle("list-agent-runs", async (_, params: ListAgentRunsParams) => {
-        try {
-            return await listAgentRuns(params);
-        } catch (error) {
-            console.error("Failed to list agent runs:", error);
-            throw error;
-        }
-    });
-
-    ipcMain.handle("approve-agent-run", async (_, runId: string) => {
-        try {
-            return await approveRunById(runId);
-        } catch (error) {
-            console.error(`Failed to approve run ${runId}:`, error);
-            throw error;
-        }
-    });
-
-    ipcMain.handle("reject-agent-run", async (_, runId: string) => {
-        try {
-            return await cancelAgentRunById(runId);
-        } catch (error) {
-            console.error(`Failed to reject run ${runId}:`, error);
-            throw error;
-        }
-    });
-
-    ipcMain.handle("approve-all-agent-runs", async (_, agentId: string, conversationId?: string) => {
-        try {
-            return await approveAllPendingRuns(agentId, conversationId);
-        } catch (error) {
-            console.error(`Failed to bulk approve runs for agent ${agentId}:`, error);
-            throw error;
-        }
-    });
-
-    ipcMain.handle("reject-all-agent-runs", async (_, agentId: string, conversationId?: string) => {
-        try {
-            return await rejectAllPendingRuns(agentId, conversationId);
-        } catch (error) {
-            console.error(`Failed to bulk reject runs for agent ${agentId}:`, error);
-            throw error;
-        }
     });
 
     // Memory files

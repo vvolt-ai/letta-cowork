@@ -21,7 +21,7 @@ test('automatic UI approval replay has no backend approve, cancel or false-idle 
   );
   const replay = source.slice(
     source.indexOf('export async function recoverPendingApprovalsForSession'),
-    source.indexOf('/** Existing explicit'),
+    source.indexOf('export async function cancelRecoveredRun'),
   );
   assert.ok(replay.includes('snapshotPendingPermissionRequests'));
   assert.doesNotMatch(

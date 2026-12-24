@@ -22,7 +22,6 @@ import { ConfigurationTab } from "./features/sidebar/components/ConfigurationTab
 import { SkillsPanel } from "./features/skills/SkillsPanel";
 import { VeraWorkspace } from './features/vera-workspace/VeraWorkspace';
 import { DashboardWorkspace } from "./features/dashboard/DashboardWorkspace";
-import { RunsDebuggerPanel } from "./features/runs-debugger";
 import { SkillDownloadDialog } from "./features/settings/components/SkillDownloadDialog";
 import { useDownloadSkill } from "./hooks/useDownloadSkill";
 import { GlobalErrorToast } from "./features/system/components/GlobalErrorToast";
@@ -84,11 +83,9 @@ function FullApp() {
   const [showSkills, setShowSkills] = useState(false);
   const [showSchedules, setShowSchedules] = useState(false);
   const [showDashboard, setShowDashboard] = useState(false);
-  const [showRuns, setShowRuns] = useState(false);
   const [showSuperAdmin, setShowSuperAdmin] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsSection, setSettingsSection] = useState<SettingsSection>("profile");
-  const [runsPresetConversationId, setRunsPresetConversationId] = useState<string | undefined>(undefined);
   const [skillDownloadOpen, setSkillDownloadOpen] = useState(false);
   const [isSwitchingOrganization, setIsSwitchingOrganization] = useState(false);
   const [organizationSwitchError, setOrganizationSwitchError] = useState<string | null>(null);
@@ -108,7 +105,7 @@ function FullApp() {
   const navigationScope = `${user?.id??''}:${user?.organizationId??''}`;
   const showChat = useCallback(() => {
     setShowDashboard(false); setShowSettings(false); setShowConfiguration(false); setShowSkills(false);
-    setShowSchedules(false); setShowRuns(false); setShowSuperAdmin(false); setLettaEnvOpen(false);
+    setShowSchedules(false); setShowSuperAdmin(false); setLettaEnvOpen(false);
   }, []);
   const openLinkedChat = useCallback((chat: VerifiedLinkedConversation) => {
     if (!useAppStore.getState().openExistingConversation(chat)) return false;
@@ -285,14 +282,13 @@ function FullApp() {
     handlePartialMessagesRef.current = handlePartialMessages;
   }, [handlePartialMessages]);
 
-  // Close Configuration / Skills / Schedules / Runs panel when the user selects a conversation
+  // Close Configuration / Skills / Schedules when the user selects a conversation
   useEffect(() => {
     if (activeSessionId) {
       setShowDashboard(false);
       setShowConfiguration(false);
       setShowSkills(false);
       setShowSchedules(false);
-      setShowRuns(false);
     }
   }, [activeSessionId]);
 
@@ -313,7 +309,6 @@ function FullApp() {
     setShowConfiguration(false);
     setShowSkills(false);
     setShowSchedules(false);
-    setShowRuns(false);
     setShowSuperAdmin(false);
     void handleStartSessionClick(setLettaEnvOpen, agentId);
   }, [handleStartSessionClick, setLettaEnvOpen]);
@@ -578,9 +573,9 @@ function FullApp() {
             connected={connected}
             onAgentSelection={handleNavigationAgent}
             onShowChat={showChat}
-            onOpenDashboard={() => { setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowSchedules(false); setShowRuns(false); setShowSuperAdmin(false); setShowDashboard(true); }}
+            onOpenDashboard={() => { setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowSchedules(false); setShowSuperAdmin(false); setShowDashboard(true); }}
             onOpenMemory={(agentId) => { setMemoryTarget({agentId,connectionId:activeSession?.agentId===agentId?activeSession.lettaConnectionId:undefined,scope:navigationScope}); setIsMemoryOpen(true); }}
-            onOpenSchedules={() => { setShowDashboard(false); setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowRuns(false); setShowSuperAdmin(false); setShowSchedules(true); }}
+            onOpenSchedules={() => { setShowDashboard(false); setShowSettings(false); setShowConfiguration(false); setShowSkills(false); setShowSuperAdmin(false); setShowSchedules(true); }}
             onOpenRemoteAccess={() => { setSettingsSection('remote-access'); setShowSettings(true); }}
             onNewSession={handleStartSessionClickWithEnv}
             lettaEnvOpen={lettaEnvOpen}
@@ -623,16 +618,7 @@ function FullApp() {
           />
         }
         chat={
-          showRuns ? (
-            <RunsDebuggerPanel
-              defaultAgentId={activeSession?.agentId}
-              defaultConversationId={runsPresetConversationId}
-              onClose={() => {
-                setShowRuns(false);
-                setRunsPresetConversationId(undefined);
-              }}
-            />
-          ) : showSuperAdmin ? (
+          showSuperAdmin ? (
             <SuperAdminPanel onClose={() => setShowSuperAdmin(false)} />
           ) : showDashboard ? (
             <DashboardWorkspace key={navigationScope} identityScope={navigationScope} onClose={() => setShowDashboard(false)} />
@@ -662,7 +648,6 @@ function FullApp() {
                   setShowConfiguration(false);
                   setShowSchedules(false);
                   setShowSkills(false);
-                  setShowRuns(false);
                 }}
                 isEmailConnected={isMailConnected}
                 unreadLabel={""}
@@ -705,14 +690,6 @@ function FullApp() {
               onToggleActivity={handleToggleActivityPanel}
               onToggleProject={activeSession?.cwd ? handleToggleProjectPanel : undefined}
               onOpenMemory={() => { setMemoryTarget({agentId:activeSession?.agentId,connectionId:activeSession?.lettaConnectionId,scope:navigationScope}); setIsMemoryOpen(true); }}
-              onViewRuns={activeSessionId ? () => {
-                setRunsPresetConversationId(activeSessionId);
-                setShowRuns(true);
-                setShowSchedules(false);
-                setShowSkills(false);
-                setShowConfiguration(false);
-                setShowSuperAdmin(false);
-              } : undefined}
             />
           )
         }

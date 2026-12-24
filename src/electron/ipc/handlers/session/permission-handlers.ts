@@ -39,7 +39,7 @@ export async function recoverPendingApprovalsForSession(
   return [];
 }
 
-/** Existing explicit Runs Debugger action; never called by automatic replay. */
+/** Explicit cancellation from the chat recovery banner, not automatic replay. */
 export async function cancelRecoveredRun(runId: string): Promise<void> {
   await cancelAgentRunById(runId);
 }

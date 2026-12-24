@@ -19,7 +19,6 @@ interface ConversationHeaderProps {
   projectOpen?: boolean;
   onToggleActivity?: () => void;
   onToggleProject?: () => void;
-  onViewRuns?: () => void;
   onOpenMemory?: () => void;
 }
 
@@ -47,7 +46,6 @@ export const ConversationHeader = memo(function ConversationHeader({
   projectOpen = false,
   onToggleActivity,
   onToggleProject,
-  onViewRuns,
   onOpenMemory,
 }: ConversationHeaderProps) {
   const showFailure = status==='error'||Boolean(errorMessage&&['idle','completed'].includes(status));
@@ -63,8 +61,9 @@ export const ConversationHeader = memo(function ConversationHeader({
 
   const handleOpenInLetta = () => {
     if (agentId && sessionId) {
-      const lettaUrl = `https://chat.letta.com/projects/default-project/agents/${agentId}?conversation=${sessionId}`;
-      window.electron.openExternal(lettaUrl);
+      const lettaUrl = new URL(`https://chat.letta.com/chat/${encodeURIComponent(agentId)}`);
+      lettaUrl.searchParams.set('conversation', sessionId);
+      window.electron.openExternal(lettaUrl.href);
     }
   };
 
@@ -141,27 +140,6 @@ export const ConversationHeader = memo(function ConversationHeader({
               Files
             </button>
           ) : null}
-
-          {/* View Runs Button — opens Runs Debugger scoped to this conversation */}
-          {onViewRuns && sessionId && (
-            <button
-              onClick={onViewRuns}
-              className='inline-flex h-8 items-center gap-1.5 rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-3 text-xs font-medium text-ink-600 transition hover:bg-[var(--color-surface-hover)] hover:text-ink-900'
-              title='View runs for this conversation'
-              aria-label='View runs'
-            >
-              <svg
-                className='h-3 w-3'
-                viewBox='0 0 24 24'
-                fill='none'
-                stroke='currentColor'
-                strokeWidth='2'
-              >
-                <polyline points='22 12 18 12 15 21 9 3 6 12 2 12' />
-              </svg>
-              <span className='hidden sm:inline'>Runs</span>
-            </button>
-          )}
 
           {/* Open in Letta Button */}
           {agentId && sessionId && (

@@ -432,18 +432,6 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.invoke("api:mcp:list-tools-for-agent", agentId),
   apiMcpListEnvKeysForAgent: (agentId: string) =>
     electron.ipcRenderer.invoke("api:mcp:list-env-keys-for-agent", agentId),
-
-  // ── Runs Debugger ────────────────────────────────────────────────────────
-  listAgentRuns: (params: { agentId: string; conversationId?: string; status?: string; limit?: number; offset?: number; }) =>
-    electron.ipcRenderer.invoke("list-agent-runs", params),
-  approveAgentRun: (runId: string) =>
-    electron.ipcRenderer.invoke("approve-agent-run", runId),
-  rejectAgentRun: (runId: string) =>
-    electron.ipcRenderer.invoke("reject-agent-run", runId),
-  approveAllAgentRuns: (agentId: string, conversationId?: string) =>
-    electron.ipcRenderer.invoke("approve-all-agent-runs", agentId, conversationId),
-  rejectAllAgentRuns: (agentId: string, conversationId?: string) =>
-    electron.ipcRenderer.invoke("reject-all-agent-runs", agentId, conversationId),
 } as const);
 
 function ipcInvoke<Key extends keyof EventPayloadMapping>(key: Key, ...args: any[]): Promise<EventPayloadMapping[Key]> {
