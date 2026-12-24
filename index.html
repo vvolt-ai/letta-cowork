@@ -10,8 +10,8 @@
     style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
     font-src 'self' https://fonts.gstatic.com;
     img-src 'self' data: blob: https://filemanage.ngrok.app;
-    connect-src 'self' http://localhost:8000 https://filemanage.ngrok.app;
-    script-src 'self';">
+    connect-src 'self' http://localhost:8000 https://filemanage.ngrok.app https://huggingface.co https://*.cdn.hf.co https://cas-bridge.xethub.hf.co;
+    script-src 'self' 'wasm-unsafe-eval';">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@300..700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600&display=swap" rel="stylesheet">

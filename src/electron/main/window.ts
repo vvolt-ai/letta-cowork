@@ -1,7 +1,9 @@
 import { app, BrowserWindow, nativeImage } from "electron";
+import { pathToFileURL } from 'node:url';
 
 import { isDev, DEV_PORT } from "../utils/index.js";
 import { getPreloadPath, getUIPath, getIconPath } from "../utils/path-resolver.js";
+import { restrictDictationMedia } from './dictation-permissions.js';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -45,9 +47,12 @@ export function createMainWindow(options: { show?: boolean } = {}): BrowserWindo
         }
     });
 
+    const uiUrl = isDev() ? `http://localhost:${DEV_PORT}/` : pathToFileURL(getUIPath()).href;
+    restrictDictationMedia(mainWindow.webContents, uiUrl);
+
     // Load the UI
     if (isDev()) {
-        mainWindow.loadURL(`http://localhost:${DEV_PORT}`);
+        mainWindow.loadURL(uiUrl);
     } else {
         mainWindow.loadFile(getUIPath());
     }

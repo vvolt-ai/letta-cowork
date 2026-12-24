@@ -3,6 +3,7 @@
  */
 
 import { memo, useId } from 'react';
+import type { DictationPhase } from './hooks/useDictation';
 
 export interface PromptTextAreaProps {
   prompt: string;
@@ -25,8 +26,8 @@ export interface PromptTextAreaProps {
   canAppendWhileRunning?: boolean;
   /** Speech-to-text */
   onMicToggle?: () => void;
-  isMicListening?: boolean;
-  interimTranscript?: string;
+  onMicCancel?: () => void;
+  dictationPhase?: DictationPhase;
   isMicSupported?: boolean;
 }
 
@@ -50,16 +51,24 @@ export const PromptTextArea = memo(function PromptTextArea({
   onStopAndResend,
   canAppendWhileRunning = false,
   onMicToggle,
-  isMicListening = false,
-  interimTranscript = '',
+  onMicCancel,
+  dictationPhase = 'idle',
   isMicSupported = false,
 }: PromptTextAreaProps) {
   const keyboardHelpId = useId();
+  const isMicListening = dictationPhase === 'recording';
+  const micBusy = dictationPhase !== 'idle' && !isMicListening;
+  const dictationStatus = {
+    idle: '', permission: 'Waiting for microphone permission…', recording: 'Recording on this device…',
+    preparing: 'Preparing speech model (first use may download it)…', transcribing: 'Transcribing on this device…',
+  }[dictationPhase];
   return (
     <div className='mt-1 flex flex-col gap-1'>
-      {/* Interim transcript ghost text */}
-      {isMicListening && interimTranscript && (
-        <p className='px-4 text-xs text-muted italic truncate'>{interimTranscript}…</p>
+      {dictationStatus && (
+        <div className='flex items-center gap-2 px-1 text-xs text-muted'>
+          <span role='status'>{dictationStatus}</span>
+          <button type='button' className='underline' onClick={onMicCancel}>Cancel dictation</button>
+        </div>
       )}
       <div className='flex items-end gap-2'>
         <button
@@ -80,14 +89,14 @@ export const PromptTextArea = memo(function PromptTextArea({
           </svg>
         </button>
 
-        {/* Mic button — only rendered when Speech API is available */}
         {isMicSupported && (
           <button
             type='button'
             onClick={onMicToggle}
             title={isMicListening ? 'Stop recording' : 'Speak to write'}
             aria-label={isMicListening ? 'Stop recording' : 'Speak to write'}
-            disabled={disabled && !isRunning}
+            aria-pressed={isMicListening}
+            disabled={micBusy || (!isMicListening && disabled && !isRunning)}
             className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-[18px] border transition ${
               isMicListening
                 ? 'border-red-400 bg-red-50 text-red-500'

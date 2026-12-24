@@ -10,7 +10,7 @@ import { useAttachments } from "./hooks/useAttachments";
 import { useModels } from "./hooks/useModels";
 import { usePromptActions } from "./hooks/usePromptActions";
 import { useSlashSuggestions } from "./hooks/useSlashCommands";
-import { useSpeechToText } from "./hooks/useSpeechToText";
+import { useDictation, type DictationLanguage } from './hooks/useDictation';
 import { ModelSelector } from "./ModelSelector";
 import { PromptTextArea } from "./PromptTextArea";
 import { QueuedMessageList, type QueuedMessageListHandle } from './QueuedMessageList';
@@ -95,18 +95,14 @@ export const PromptInput = memo(function PromptInput({
   const isUploading = submittingScopes.has(scope) || Boolean(progress && !['queued', 'failed'].includes(progress.phase));
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
   const [multiline, setMultiline] = useState(false);
-  const [interimTranscript, setInterimTranscript] = useState("");
-
-  // Speech-to-text — appends final recognised text to the prompt
-  const promptSnapshotRef = useRef(prompt);
-  useEffect(() => { promptSnapshotRef.current = prompt; }, [prompt]);
-
-  const { isListening: isMicListening, toggle: toggleMic, error: micError, isSupported: isMicSupported } = useSpeechToText({
-    onFinalTranscript: (text) => {
-      const prev = promptSnapshotRef.current;
-      setPrompt(prev.endsWith(" ") || prev === "" ? prev + text : `${prev  } ${  text}`);
-    },
-    onInterimTranscript: setInterimTranscript,
+  const [dictationLanguage, setDictationLanguage] = useState<DictationLanguage>('en');
+  const dictation = useDictation(JSON.stringify([scope, activeConnectionId]), dictationLanguage, (text) => {
+    const state = useAppStore.getState();
+    if (!overrideSessionId && composerDraftKey(state) !== scope) return;
+    if (activeSessionId && state.sessions[activeSessionId]?.lettaConnectionId !== activeConnectionId) return;
+    const draft = overrideSessionId ? state.composerDrafts[scope] ?? '' : state.prompt;
+    setPrompt(draft && !/\s$/.test(draft) ? `${draft} ${text}` : draft + text);
+    promptRef.current?.focus();
   });
 
   // Get default agent ID from env
@@ -342,7 +338,7 @@ export const PromptInput = memo(function PromptInput({
       <div className={`${fullWidth ? "w-full min-w-0" : "mx-auto w-full max-w-[920px]"} rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/88 px-3 py-2 shadow-[var(--shadow-soft)] backdrop-blur-sm transition ${dragActive ? "border-[var(--color-accent)] bg-[var(--color-accent-light)]/60 ring-2 ring-[var(--color-accent)]/15" : ""}`}>
         <AttachmentPreview attachments={attachments} onRemove={removeAttachment} />
         <SlashCommandSuggestions suggestions={slashSuggestions} selectedIndex={selectedSlashIndex} onSelect={applySlashSuggestion} />
-        {micError && <p className="px-1 text-xs text-red-500">{micError}</p>}
+        {dictation.error && <p role='alert' className='px-1 text-xs text-red-500'>{dictation.error}</p>}
         <PromptTextArea prompt={prompt} disabled={disabled} isRunning={isRunning} isUploading={isUploading} canSend={canSend}
           multiline={multiline} onToggleMultiline={() => setMultiline(value => !value)}
           placeholder={disabled ? "Approval needed" : hasEditableQueue ? 'Message… or press ↑ to edit the last queued message' : "Message…"} promptRef={promptRef}
@@ -350,8 +346,8 @@ export const PromptInput = memo(function PromptInput({
           onAttach={triggerFilePicker} onSend={handleSubmit} onStop={handleStop}
           onQueueAfterResponse={handleQueueClick} onStopAndResend={handleStopAndResendClick}
           canAppendWhileRunning={canSend && Boolean(activeSessionId) && !isUploading}
-          onMicToggle={toggleMic} isMicListening={isMicListening}
-          interimTranscript={interimTranscript} isMicSupported={isMicSupported} />
+          onMicToggle={dictation.toggle} onMicCancel={dictation.cancel}
+          dictationPhase={dictation.phase} isMicSupported={dictation.supported} />
       </div>
       <div className={`${fullWidth ? "w-full min-w-0" : "mx-auto w-full max-w-[920px]"} promptControls relative mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 px-2`}>
         <label className="group relative inline-flex shrink-0 items-center gap-2 text-xs text-muted">
@@ -379,6 +375,20 @@ export const PromptInput = memo(function PromptInput({
           effort={effort} onSelectEffort={(value) => setEffortChoice({ scope: effortScope, model: selectedModel, value })}
           onSelectModel={handleSelectModel}
           onToggleReasoning={handleToggleReasoning} />
+        {dictation.supported && (
+          <label className='inline-flex items-center gap-1 text-xs text-muted'>
+            Dictation
+            <select aria-label='Dictation language' disabled={dictation.phase !== 'idle'} value={dictationLanguage}
+              onChange={event => setDictationLanguage(event.target.value as DictationLanguage)}>
+              <option value='en'>English</option>
+              <option value='hi'>Hindi</option>
+              <option value='gu'>Gujarati</option>
+              <option value='es'>Spanish</option>
+              <option value='fr'>French</option>
+              <option value='de'>German</option>
+            </select>
+          </label>
+        )}
       </div>
       <input ref={fileInputRef} type="file" multiple className="hidden" onChange={handleFileInputChange} />
     </section>

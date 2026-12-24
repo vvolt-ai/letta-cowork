@@ -35,6 +35,9 @@
         "node_modules/ws/**/*"
     ],
     "mac": {
+        "extendInfo": {
+            "NSMicrophoneUsageDescription": "Use your microphone to dictate a Cowork chat draft on this device."
+        },
         "identity": "-",
         "notarize": false,
         "target": "dmg",

@@ -1,5 +1,20 @@
 # Conversation progress and message presentation
 
+## On-device dictation
+
+Choose English, Hindi, Gujarati, Spanish, French, or German and press
+**Speak to write**. Stop to transcribe
+(recordings are limited to one minute), then edit or send the resulting draft
+yourself. Cancel, switching conversations, or hiding the window discards the
+in-progress recording. Cowork does not attach or upload the audio.
+
+Transformers.js runs Whisper Tiny in a dedicated renderer worker using WebGPU
+when available or CPU/WASM otherwise. The approximately 41 MB model downloads
+from a pinned Hugging Face revision on first use and is cached in the desktop
+profile. The ONNX runtime is bundled with the UI; neither the Vera service nor a
+platform-specific Whisper executable is needed. If cache data is cleared, the
+model must be downloaded again.
+
 The chat uses one card for live turn status and activity. While there’s no reply, it acknowledges receipt and switches to “Taking a little longer” after a quiet interval. Between actions, it shows the latest tool result and its label rather than guessing what is happening next. It shows freshness only after an observed update. The card’s chevron reveals the actual agent notes and actions, without a second disclosure in the timeline. Historical activity stays under technical history. `TurnProgress` uses accepted-input timestamps and existing SDK states; it does not invent percentages, completion estimates, startup milestones or connection health.
 
 ## Immediate send acknowledgment

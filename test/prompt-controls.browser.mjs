@@ -18,6 +18,12 @@ try{
  const model=page.getByRole('button',{name:'Select model',exact:true}),reasoning=page.getByRole('button',{name:'Reasoning',exact:true});
  const permission=page.locator('select[title="Choose how Vera handles tool approvals"]');
  await model.waitFor();await page.waitForFunction(()=>window.promptFixture.snapshot().model==='fixture/model-a');
+ const dictationLanguage=page.getByRole('combobox',{name:'Dictation language',exact:true});
+ assert.equal(await dictationLanguage.inputValue(),'en');
+ for(const [label,code] of [['Spanish','es'],['French','fr'],['German','de']]){
+  await dictationLanguage.selectOption({label});
+  assert.equal(await dictationLanguage.inputValue(),code);
+ }
  const permissionBox=await permission.boundingBox(),reasoningBox=await reasoning.boundingBox(),modelBox=await model.boundingBox();
  assert(permissionBox.x+permissionBox.width<=reasoningBox.x);assert(reasoningBox.x+reasoningBox.width<=modelBox.x);
  assert(Math.abs(modelBox.y-reasoningBox.y)<12);
