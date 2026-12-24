@@ -1,5 +1,24 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-24
+
+Letta Code **0.34.120** and Agent SDK **0.8.114** replace 0.34.117 / 0.8.111.
+The SDK requires Code `>=0.34.120 <0.35.0`. Bun lock changes are limited to
+the pair. Letta Client 1.12.1, Electron and Node requirements are unchanged.
+Registry SHA-512 integrity and the stable tags match Code
+`60363f7d9977e62ea963f8188efa354aafd00b40` and SDK
+`12f7f5c1f0fef1e9a127f6723daba0f7c2e88022`.
+
+Stock payload SHA-256: `7079560302ad8f7519b908845e7e104282e248d6007f1b6e80017c929d26bf7c`.
+Prepared payload SHA-256: `c56da3f19126641e8f61136b2965df6272c3706cccbf61bfcbefbdbdd87b0b0f`.
+Existing patch anchors still apply exactly once and preparation is idempotent.
+See the [runtime contract](desktop-agent-sdk-runtime.md#current-pair--2026-12-24-activation-separate).
+Electron and renderer checks and the isolated Vite build passed. All 120 focused
+Node tests passed with the upgrade on top of the committed session behavior.
+The current checkout retains separate local changes to session readiness; with
+those present, two MemFS readiness tests fail (118 of 120 pass).
+This upgrade does not verify live MemFS sync or activate the installed app.
+
 ## Paired runtime upgrade — 2026-12-23
 
 Exact Letta Code **0.34.117** / Agent SDK **0.8.111** replace 0.34.110 / 0.8.104.
@@ -12,7 +31,7 @@ are unchanged. Published tarball integrity and source tags match Code
 Stock payload SHA-256: `c1de8796e231630daf8ce640bd0ae01ebc2bd65fb22cba7daefe6479f851794a`.
 Prepared payload SHA-256: `5097dd1cddb7b5726bf7e78437ead331536bfc9507750fe1a6a9af13e8fafbe7`.
 All existing MemFS/Codex patch anchors still match exactly once. See the
-[runtime contract](desktop-agent-sdk-runtime.md#current-pair--2026-12-23-activation-separate)
+[runtime contract](desktop-agent-sdk-runtime.md#previous-pair--2026-12-23-historical-receipt)
 for changes and product limits. Installing dependencies does not restart Cowork.
 
 Electron/renderer build and the composer browser fixtures passed. The staged

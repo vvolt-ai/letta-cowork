@@ -78,7 +78,16 @@ After a separately authorized app restart/new session, check only
 for an authorized read-only count. No real credentials, production reads, memory
 cleanup, restart, commit, push or deployment are part of the source tests.
 
-## Current pair — 2026-12-23 (activation separate)
+## Current pair — 2026-12-24 (activation separate)
+
+Cowork pins Letta Code **0.34.120** and Agent SDK **0.8.114** together. The
+exact-version handshake, pooled host boundary, and native patch checks remain.
+The [Code release delta](https://github.com/letta-ai/letta-code/compare/v0.34.117...v0.34.120)
+includes native permission checks, listener approval and metadata handling,
+and task notification changes. It has no targeted fix for the hosted Git 429.
+Cowork's relay and credential boundary are unchanged by this dependency upgrade.
+
+## Previous pair — 2026-12-23 (historical receipt)
 
 Cowork pins Letta Code **0.34.117** and Agent SDK **0.8.111**. The native
 handshake, pool identity and bundle fingerprints have moved together. See the
@@ -368,7 +377,7 @@ The existing primary/shared checkout access, AgentMemory tool, memory dialog, sc
 Cowork tools retain trusted agent/conversation/account/CWD context, runtime secrets, patches, extensions and explicit remote routing. Children cannot recursively call Task/Agent or widen their parent's tool subset. Different-agent children do not inherit the parent's secret environment. Existing blocking-only Task behavior and its concurrency/time limits remain.
 
 The native `Agent` launch path is separate from that older managed-child path.
-On pinned 0.34.117 it launches a separate CLI process; the parent App Server's
+On the current pinned runtime it launches a separate CLI process; the parent App Server's
 callbacks are not a child tool catalog. For Vera-managed sessions, Electron
 obtains a parent grant from Vera and has Vera create the exact fork or detached
 child and bind an expiring child grant. The native process receives only the

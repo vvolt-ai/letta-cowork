@@ -49,7 +49,7 @@ test('the installed SDK resolves the requested tier and keeps the exact BYOK han
     switch (frame.type) {
       case 'app_server_info':
         reply({
-          backend: 'api', protocol_version: 1, letta_code_version: '0.34.117',
+          backend: 'api', protocol_version: 1, letta_code_version: '0.34.120',
           capabilities: { agent_management: true, conversation_management: true, memory_management: true, runtime_start: true, split_channels: false },
         });
         break;
