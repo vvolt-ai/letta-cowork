@@ -34,7 +34,7 @@ export interface UsePromptActionsResult {
   setPrompt: (prompt: string) => void;
   isRunning: boolean;
   handleSend: (options?: SendMessageOptions) => Promise<void>;
-  handleQueueAfterResponse: (options?: SendMessageOptions) => Promise<void>;
+  handleQueueAfterResponse: (options: SendMessageOptions & { queuedText: string }) => Promise<void>;
   handleStopAndResend: (options?: SendMessageOptions) => Promise<void>;
   handleStop: () => void;
   handleSlashCommand: (rawPrompt: string) => Promise<boolean>;
@@ -158,7 +158,7 @@ export function usePromptActions(
   }, [activeSessionId, pendingStart, sendEvent, setGlobalError, setPendingStart]);
 
   const handleQueueAfterResponse = useCallback(
-    async (options?: SendMessageOptions) => {
+    async (options: SendMessageOptions & { queuedText: string }) => {
       if (!activeSessionId) return;
       const text = options?.text ?? prompt;
       const trimmedText = text.trim();
@@ -170,6 +170,7 @@ export function usePromptActions(
         payload: {
           sessionId: activeSessionId,
           prompt: text,
+          queuedText: options.queuedText,
           content: options?.content,
           attachments: options?.attachments,
           cwd: overrideSessionId ? undefined : activeSession?.cwd,

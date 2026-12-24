@@ -57,6 +57,7 @@ export interface SessionStartOptions {
  */
 export interface SessionContinueOptions {
     clientRequestId?: string;
+    queuedText?: string;
     sessionId: string;
     prompt?: string;
     content?: unknown;

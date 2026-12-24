@@ -40,6 +40,9 @@ import { registerDesktopUpdateHandlers } from './handlers/desktop-update-handler
 import { registerLettaCodeTools, attachLettaCodeToolsToAgent, listRegisteredLettaCodeTools } from "../services/tools/index.js";
 import { downloadSkillsFromGitHub } from "../services/skills/index.js";
 import { handleSessionEvent, recoverPendingApprovalsForSession, cancelRecoveredRun, cleanupAllSessions } from "./handlers/session/index.js";
+import { emit } from './handlers/session/session-creation.js';
+import { mutateQueuedPrompt } from './handlers/session/queued-prompts.js';
+import type { QueuedPromptMutation } from '../../shared/chat-message-queue.js';
 import { getVeraCoworkApiClient } from "../api/index.js";
 import { getStaticData, pollResources } from "../utils/test-helper.js";
 
@@ -94,6 +97,20 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
             const operation = failedEvent.type === 'session.stop' || failedEvent.type === 'session.stopAndContinue' ? failedEvent.type : 'client-event';
             console.warn('[ipc] client-event rejected', {operation, code:safeClientEventFailure(error)});
         });
+    });
+    ipcMain.handle('session:mutate-queued-prompt', (event, input: QueuedPromptMutation) => {
+        if (event.sender !== mainWindow.webContents) return 'invalid';
+        const { result, preview, clientRequestId } = mutateQueuedPrompt(input);
+        if (result === 'ok') {
+            emit({ type: 'session.messageAdmission', payload: {
+                sessionId: input.sessionId,
+                requestId: input.requestId,
+                clientRequestId,
+                state: input.action === 'edit' ? 'edited' : 'removed',
+                queuedPrompt: preview,
+            } });
+        }
+        return result;
     });
 
     // Static data handler

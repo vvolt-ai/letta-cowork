@@ -13,6 +13,7 @@ import { useSlashSuggestions } from "./hooks/useSlashCommands";
 import { useSpeechToText } from "./hooks/useSpeechToText";
 import { ModelSelector } from "./ModelSelector";
 import { PromptTextArea } from "./PromptTextArea";
+import { QueuedMessageList, type QueuedMessageListHandle } from './QueuedMessageList';
 import { SlashCommandSuggestions } from "./SlashCommandSuggestions";
 import { buildTextWithLinks } from "./utils/formatPrompt";
 import { composerDraftKey, useAppStore, type AppState, type PermissionMode } from "../../../../store/useAppStore";
@@ -82,13 +83,18 @@ export const PromptInput = memo(function PromptInput({
   );
   const newConversationAgentId = useAppStore((state: AppState) => state.newConversationAgentId);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
+  const queueRef = useRef<QueuedMessageListHandle>(null);
   const [defaultAgentId, setDefaultAgentId] = useState<string | null>(null);
   const scope = useAppStore(state => overrideSessionId ? `chat:${overrideSessionId}` : composerDraftKey(state));
   const progress = useSendProgress(scope);
+  const hasEditableQueue = useAppStore(state => activeSessionId
+    ? !!Object.keys(state.sessions[activeSessionId]?.ephemeral.queuedPrompts ?? {}).length
+    : false);
   const submittingRef = useRef(new Set<string>());
   const [submittingScopes, setSubmittingScopes] = useState<Set<string>>(new Set());
   const isUploading = submittingScopes.has(scope) || Boolean(progress && !['queued', 'failed'].includes(progress.phase));
   const [selectedSlashIndex, setSelectedSlashIndex] = useState(0);
+  const [multiline, setMultiline] = useState(false);
   const [interimTranscript, setInterimTranscript] = useState("");
 
   // Speech-to-text — appends final recognised text to the prompt
@@ -223,7 +229,7 @@ export const PromptInput = memo(function PromptInput({
       }
     }
 
-    return { text: textToSend, content: messageContent, attachments: attachmentMetadata, currentAttachments };
+    return { text: textToSend, queuedText: currentPrompt, content: messageContent, attachments: attachmentMetadata, currentAttachments };
   }, [attachmentsRef, scope, setGlobalError]);
 
   const clearPreparedAttachments = useCallback((currentAttachments: typeof attachmentsRef.current) => {
@@ -268,13 +274,14 @@ export const PromptInput = memo(function PromptInput({
   }, [attachmentsUploading, buildCurrentSendOptions, clearPreparedAttachments, disabled, effort, handleSend, handleSlashCommand, handleStop, isRunning, onSendMessage, overrideSessionId, setGlobalError, scope]);
 
   const handleQueueClick = useCallback(async () => {
+    if (!activeSessionId || sendProgress.locked(scope)) return;
     const prepared = buildCurrentSendOptions();
     if (!prepared) return;
     try {
-      await handleQueueAfterResponse({ text: prepared.text, content: prepared.content, attachments: prepared.attachments, reasoningEffort: effort });
+      await handleQueueAfterResponse({ text: prepared.text, queuedText: prepared.queuedText, content: prepared.content, attachments: prepared.attachments, reasoningEffort: effort });
       clearPreparedAttachments(prepared.currentAttachments);
     } catch { /* The scoped send helper reports failure and preserves input. */ }
-  }, [buildCurrentSendOptions, clearPreparedAttachments, effort, handleQueueAfterResponse]);
+  }, [activeSessionId, buildCurrentSendOptions, clearPreparedAttachments, effort, handleQueueAfterResponse, scope]);
 
   const handleStopAndResendClick = useCallback(async () => {
     const prepared = buildCurrentSendOptions();
@@ -298,21 +305,25 @@ export const PromptInput = memo(function PromptInput({
 
   // Keyboard handler
   const handleKeyDown = useCallback((event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (disabled && !isRunning) return;
+    if (event.nativeEvent.isComposing || (disabled && !isRunning)) return;
     if (slashSuggestions.length > 0) {
       if (event.key === "ArrowDown") { event.preventDefault(); setSelectedSlashIndex((c) => (c + 1) % slashSuggestions.length); return; }
       if (event.key === "ArrowUp") { event.preventDefault(); setSelectedSlashIndex((c) => (c - 1 + slashSuggestions.length) % slashSuggestions.length); return; }
       if (event.key === "Tab") { event.preventDefault(); applySlashSuggestion(slashSuggestions[selectedSlashIndex] ?? slashSuggestions[0]); return; }
     }
+    if (event.key === 'ArrowUp' && !event.currentTarget.value && queueRef.current?.editLast()) {
+      event.preventDefault();
+      return;
+    }
     if (event.key !== "Enter") return;
     if (event.shiftKey || event.altKey) return;
-    if ((event.metaKey || event.ctrlKey) && !isRunning) { event.preventDefault(); void handleSubmit(); return; }
-    if (slashSuggestions.length > 0) { event.preventDefault(); applySlashSuggestion(slashSuggestions[selectedSlashIndex] ?? slashSuggestions[0]); return; }
+    const sendShortcut = event.metaKey || event.ctrlKey;
+    if (multiline && !sendShortcut) return;
+    if (!sendShortcut && slashSuggestions.length > 0) { event.preventDefault(); applySlashSuggestion(slashSuggestions[selectedSlashIndex] ?? slashSuggestions[0]); return; }
     event.preventDefault();
-    if (isRunning && canSend) { void handleQueueClick(); return; }
-    if (isRunning) { handleStop(); return; }
+    if (isRunning) { if (canSend && !isUploading) void handleQueueClick(); return; }
     void handleSubmit();
-  }, [applySlashSuggestion, canSend, disabled, handleQueueClick, handleStop, handleSubmit, isRunning, selectedSlashIndex, slashSuggestions]);
+  }, [applySlashSuggestion, canSend, disabled, handleQueueClick, handleSubmit, isRunning, isUploading, multiline, selectedSlashIndex, slashSuggestions]);
 
   return (
     <section
@@ -325,16 +336,20 @@ export const PromptInput = memo(function PromptInput({
           {progress ? sendProgressLabel(progress) : 'Preparing your message…'}
         </p>
       )}
+      {activeSessionId && <div className={fullWidth ? 'w-full min-w-0' : 'mx-auto w-full max-w-[920px]'}>
+        <QueuedMessageList key={scope} ref={queueRef} sessionId={activeSessionId} />
+      </div>}
       <div className={`${fullWidth ? "w-full min-w-0" : "mx-auto w-full max-w-[920px]"} rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)]/88 px-3 py-2 shadow-[var(--shadow-soft)] backdrop-blur-sm transition ${dragActive ? "border-[var(--color-accent)] bg-[var(--color-accent-light)]/60 ring-2 ring-[var(--color-accent)]/15" : ""}`}>
         <AttachmentPreview attachments={attachments} onRemove={removeAttachment} />
         <SlashCommandSuggestions suggestions={slashSuggestions} selectedIndex={selectedSlashIndex} onSelect={applySlashSuggestion} />
         {micError && <p className="px-1 text-xs text-red-500">{micError}</p>}
         <PromptTextArea prompt={prompt} disabled={disabled} isRunning={isRunning} isUploading={isUploading} canSend={canSend}
-          placeholder={disabled ? "Approval needed" : "Message…"} promptRef={promptRef}
+          multiline={multiline} onToggleMultiline={() => setMultiline(value => !value)}
+          placeholder={disabled ? "Approval needed" : hasEditableQueue ? 'Message… or press ↑ to edit the last queued message' : "Message…"} promptRef={promptRef}
           onPromptChange={setPrompt} onKeyDown={handleKeyDown} onPaste={handlePaste}
           onAttach={triggerFilePicker} onSend={handleSubmit} onStop={handleStop}
           onQueueAfterResponse={handleQueueClick} onStopAndResend={handleStopAndResendClick}
-          canAppendWhileRunning={canSend}
+          canAppendWhileRunning={canSend && Boolean(activeSessionId) && !isUploading}
           onMicToggle={toggleMic} isMicListening={isMicListening}
           interimTranscript={interimTranscript} isMicSupported={isMicSupported} />
       </div>

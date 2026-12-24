@@ -2,7 +2,7 @@
  * Prompt formatting utilities for the PromptInput component.
  */
 
-import type { ChatAttachment } from "../../../../../types";
+export { buildTextWithLinks } from '../../../../../../electron/utils/prompt-attachment-text';
 
 /**
  * Format bytes into a human-readable string.
@@ -49,24 +49,6 @@ export const validateFile = (file: File): string | null => {
     return "File is empty.";
   }
   return null;
-};
-
-/**
- * Build text with file links appended.
- */
-export const buildTextWithLinks = (baseText: string, metas: ChatAttachment[]): string => {
-  let text = baseText;
-  const nonImages = metas.filter((meta) => meta.kind === "file");
-  if (nonImages.length > 0) {
-    const appendix = `Attached files:\n${nonImages.map((meta) => `- ${meta.name}: ${meta.url}`).join("\n")}`;
-    text = text ? `${text}\n\n${appendix}` : appendix;
-  }
-  if (!text.trim() && metas.length > 0) {
-    text = metas
-      .map((meta) => `${meta.kind === "image" ? "Image" : "File"}: ${meta.url}`)
-      .join("\n");
-  }
-  return text;
 };
 
 /**

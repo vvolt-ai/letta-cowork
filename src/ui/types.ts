@@ -85,7 +85,7 @@ export type ServerEvent =
   | { type: 'worker.activity'; payload: { sessionId: string; activity: import('../shared/worker-activity').OwnedWorkerActivity } }
   | { type: "stream.message"; payload: { sessionId: string; message: StreamMessage } }
   | { type: "stream.user_prompt"; payload: { clientRequestId?: string; sessionId: string; prompt: string; attachments?: ChatAttachment[]; content?: MessageContentItem[]; afterStop?:boolean } }
-  | { type: "session.messageAdmission"; payload: {clientRequestId?:string;sessionId:string;requestId:string;state:'queued'|'dispatched'|'cancelled'} }
+  | { type: "session.messageAdmission"; payload: import('../shared/chat-message-queue').MessageAdmission }
   | { type: 'session.sendProgress'; payload: {clientRequestId:string;sessionId?:string;phase:'preparing'|'failed'} }
   | { type: "session.status"; payload: { sessionId: string; status: SessionStatus; title?: string; cwd?: string; error?: string; agentName?: string; agentId?: string; lettaConnectionId?: string; model?: string; background?: boolean; isEmailSession?: boolean; stopState?: 'stopping' | 'verified' | 'unverified'; stopRequestId?: string } }
   | { type: "session.list"; payload: { sessions: SessionInfo[] } }
@@ -126,7 +126,7 @@ export type ServerEvent =
 // Client -> Server events
 export type ClientEvent =
   | { type: "session.start"; payload: { clientRequestId?: string; title: string; prompt: string; content?: MessageContentItem[]; attachments?: ChatAttachment[]; cwd?: string; allowedTools?: string; agentId?: string; lettaConnectionId?: string; model?: string; reasoningEffort?: ChatReasoningEffort; permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict"; background?: boolean; isEmailSession?: boolean } }
-  | { type: "session.continue"; payload: { clientRequestId?: string; sessionId: string; prompt: string; content?: MessageContentItem[]; attachments?: ChatAttachment[]; cwd?: string; agentId?: string; lettaConnectionId?: string; model?: string; reasoningEffort?: ChatReasoningEffort; permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict" } }
+  | { type: "session.continue"; payload: { clientRequestId?: string; sessionId: string; prompt: string; queuedText?: string; content?: MessageContentItem[]; attachments?: ChatAttachment[]; cwd?: string; agentId?: string; lettaConnectionId?: string; model?: string; reasoningEffort?: ChatReasoningEffort; permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict" } }
   | { type: "session.stopAndContinue"; payload: { clientRequestId?: string; sessionId: string; prompt: string; content?: MessageContentItem[]; attachments?: ChatAttachment[]; cwd?: string; agentId?: string; lettaConnectionId?: string; model?: string; reasoningEffort?: ChatReasoningEffort; permissionMode?: "standard" | "acceptEdits" | "unrestricted" | "strict" } }
   | { type: "session.stop"; payload: { sessionId: string } }
   | { type: "session.delete"; payload: { sessionId: string } }

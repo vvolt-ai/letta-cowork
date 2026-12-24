@@ -4,6 +4,7 @@
  */
 
 import { enqueueConversationTurn, isConversationQueueShuttingDown } from "./conversation-turn-queue.js";
+import { registerQueuedPrompt, takeQueuedPrompt } from './queued-prompts.js';
 import {recordConversationMessageAdmission} from './verified-stop.js';
 import {StartupTiming} from '../../../libs/runner/sdk/startup-timing.js';
 import {
@@ -29,7 +30,7 @@ import { emitSendProgress } from './send-progress.js';
 export async function handleContinueSession(
     options: SessionContinueOptions
 ): Promise<void> {
-    const { sessionId: conversationId, prompt, content, attachments, cwd, agentId, lettaConnectionId, model, permissionMode } = options;
+    const { sessionId: conversationId } = options;
 
     // Validate we have a real conversation ID
     if (!conversationId || !/^(agent-|conv-|conversation-|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/.test(conversationId)) {
@@ -40,13 +41,14 @@ export async function handleContinueSession(
     }
 
     const admission=recordConversationMessageAdmission(conversationId);
-    emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'queued',clientRequestId:options.clientRequestId}});
+    const queuedPrompt = registerQueuedPrompt(admission.requestId, options);
+    emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'queued',clientRequestId:options.clientRequestId,queuedPrompt}});
     let dispatched=false;
-    const previewPrompt = (prompt ?? "").slice(0, 50);
+    let removed=false;
     debug("session.continue: continuing session", {
-        conversationId, prompt: previewPrompt,
-        contentType: Array.isArray(content) ? "multimodal" : "text",
-        attachments: attachments?.length ?? 0,
+        conversationId,
+        contentType: Array.isArray(options.content) ? "multimodal" : "text",
+        attachments: options.attachments?.length ?? 0,
     });
 
     const timing=new StartupTiming();timing.begin('queue_wait');
@@ -64,6 +66,9 @@ export async function handleContinueSession(
         // Stop/delete may have invalidated this queued turn while it waited for
         // the previous owner to release the conversation.
         if (isCancelled()) {timing.finish('queue_wait','skipped');return;}
+        const ready = queuedPrompt ? takeQueuedPrompt(admission.requestId) : options;
+        if (!ready) { removed=true; timing.finish('queue_wait','skipped'); return; }
+        const { prompt, content, attachments, cwd, agentId, lettaConnectionId, model, permissionMode } = ready;
         timing.finish('queue_wait');
         dispatched=true;
         emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'dispatched',clientRequestId:options.clientRequestId}});
@@ -245,5 +250,10 @@ export async function handleContinueSession(
                 },
             });
         }
-    }); } catch(error) { emitSendProgress(options, 'failed'); throw error; } finally {if(!dispatched)emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'cancelled',clientRequestId:options.clientRequestId}});}
+    }); } catch(error) { emitSendProgress(options, 'failed'); throw error; } finally {
+        if(!dispatched && !removed) {
+            takeQueuedPrompt(admission.requestId);
+            emit({type:'session.messageAdmission',payload:{sessionId:conversationId,requestId:admission.requestId,state:'cancelled',clientRequestId:options.clientRequestId}});
+        }
+    }
 }

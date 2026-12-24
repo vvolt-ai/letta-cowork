@@ -85,6 +85,8 @@ interface Window {
 
     // Client events
     sendClientEvent: (event: any) => void;
+    mutateQueuedPrompt: (input: import('../shared/chat-message-queue').QueuedPromptMutation) =>
+      Promise<import('../shared/chat-message-queue').QueuedPromptResult>;
     onServerEvent: (callback: (event: any) => void) => () => void;
     onAuthExpired: (callback: () => void) => () => void;
 

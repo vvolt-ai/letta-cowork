@@ -88,7 +88,6 @@ export const ChatWorkspace = memo(function ChatWorkspace({
   const errorMessage = activeSession?.ephemeral?.errorMessage;
   const recoveryStopLabel=stopRecoveryLabel(activeSession);
   const stopWarning=activeSession?.ephemeral?.stopWarning;
-  const queuedMessages=activeSession?.ephemeral?.queuedMessageRequests?.length??0;
   const recoveryMessage = activeSession?.ephemeral?.recoveryMessage;
   const setGlobalError = useAppStore((state) => state.setGlobalError);
   const [isCancellingRecoveredRun, setIsCancellingRecoveredRun] = useState(false);
@@ -225,7 +224,6 @@ export const ChatWorkspace = memo(function ChatWorkspace({
             </div>
           </div> : null}
           {stopWarning && stopWarning!==errorMessage ? <div role="status" className="mb-3 rounded-2xl border border-amber-300/70 bg-amber-50/80 px-4 py-3 text-sm text-amber-900"><div className="flex items-center justify-between gap-3"><strong>Previous request: stop not verified</strong><button type="button" aria-label="Dismiss previous stop warning" onClick={()=>{if(!activeSessionId)return;useAppStore.setState(state=>{const current=state.sessions[activeSessionId];return current?{sessions:{...state.sessions,[activeSessionId]:{...current,ephemeral:{...current.ephemeral,stopWarning:undefined}}}}:state;});}}>Dismiss</button></div><p className="mt-1 text-xs leading-5">{stopWarning}</p></div> : null}
-          {queuedMessages>0?<p role="status" className="mb-3 text-sm text-[var(--color-text-secondary)]">{queuedMessages} new {queuedMessages===1?'message':'messages'} accepted and queued. Waiting for the previous conversation owner to release.</p>:null}
 
           {recoveredRequests.length > 0 ? (
             <div className="mb-4 rounded-2xl border border-warning/30 bg-[var(--color-warning-light)] px-4 py-3 text-sm text-ink-800">

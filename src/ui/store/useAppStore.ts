@@ -19,6 +19,7 @@ import type {
   SDKAssistantMessage,
   CliResultMessage,
 } from "../types";
+import type { QueuedPromptPreview } from '../../shared/chat-message-queue';
 
 export type PermissionRequest = {
   toolUseId: string;
@@ -85,6 +86,7 @@ export type EphemeralState = {
   /** Historical warning only, never a lock on a new turn or composer. */
   stopWarning?:string;
   queuedMessageRequests?:string[];
+  queuedPrompts?: Record<string, QueuedPromptPreview>;
   pendingResultStatus?: "completed" | "error";
   pendingResultError?: string;
 };
@@ -509,6 +511,7 @@ function clearEphemeral(_ephemeral: EphemeralState, status: AgentDisplayStatus =
     turnStartedAt:_ephemeral.turnStartedAt,
     activityAt:_ephemeral.activityAt,
     queuedMessageRequests:_ephemeral.queuedMessageRequests,
+    queuedPrompts:_ephemeral.queuedPrompts,
     reasoning: [],
     tools: [],
     cliResults: [],
@@ -1286,8 +1289,23 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
       }
 
       case 'session.messageAdmission': {
-        const {sessionId,requestId,state:admissionState}=event.payload;
-        set(state=>{const current=state.sessions[sessionId];if(!current)return state;const queued=current.ephemeral.queuedMessageRequests??[];return {sessions:{...state.sessions,[sessionId]:{...current,ephemeral:{...current.ephemeral,queuedMessageRequests:admissionState==='queued'?[...new Set([...queued,requestId])]:queued.filter(id=>id!==requestId)}}}};});
+        const { sessionId, requestId, state: admissionState, queuedPrompt } = event.payload;
+        set(state => {
+          const current = state.sessions[sessionId];
+          if (!current) return state;
+          const queued = current.ephemeral.queuedMessageRequests ?? [];
+          if (admissionState === 'edited' && !queued.includes(requestId)) return state;
+          const previews = { ...current.ephemeral.queuedPrompts };
+          const waiting = admissionState === 'queued' || admissionState === 'edited';
+          if (waiting && queuedPrompt) previews[requestId] = queuedPrompt;
+          if (!waiting) delete previews[requestId];
+          const queuedMessageRequests = admissionState === 'queued'
+            ? [...new Set([...queued, requestId])]
+            : waiting ? queued : queued.filter(id => id !== requestId);
+          return { sessions: { ...state.sessions, [sessionId]: { ...current, ephemeral: {
+            ...current.ephemeral, queuedMessageRequests, queuedPrompts: previews,
+          } } } };
+        });
         break;
       }
       case "session.status": {

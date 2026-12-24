@@ -19,6 +19,8 @@ electron.contextBridge.exposeInMainWorld("electron", {
   sendClientEvent: (event: any) => {
     electron.ipcRenderer.send("client-event", event);
   },
+  mutateQueuedPrompt: (input: import('../shared/chat-message-queue.js').QueuedPromptMutation) =>
+    electron.ipcRenderer.invoke('session:mutate-queued-prompt', input),
   onServerEvent: (callback: (event: any) => void) => {
     const cb = (_: Electron.IpcRendererEvent, payload: string) => {
       try {

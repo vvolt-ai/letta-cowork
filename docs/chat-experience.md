@@ -19,6 +19,28 @@ shows uncertainty after 30 seconds, never automatic failure or a blind resend.
 Explicit rejection retains input and permits a deliberate retry. Accepted work
 that is subsequently cancelled is distinguished from a pre-admission failure.
 
+## Queued messages
+
+While a response is running, **Queue message** or Enter adds a message to that
+conversation's FIFO. The composer shows accepted messages above the input, in
+send order. Edit a waiting message in place (or press ↑ with an empty composer to
+edit the last one), or remove it without interrupting the agent. Text edits keep
+the original attachments, model and approval settings. Saving or removing a
+message only works while it is still waiting; a turn already dispatched cannot
+be changed from the queue. Empty Enter doesn't stop a running turn; use Stop.
+
+The queue is owned by the desktop runtime, not the composer, and is not replayed
+after a restart. Stop and conversation deletion still invalidate waiting turns.
+Queue previews do not persist in renderer preferences or change chat history.
+The queue can be tested with `test/chat-message-queue.test.ts` and the
+`test/prompt-controls.browser.mjs` composer fixture.
+
+## Multiline input
+
+By default, Enter sends or queues and Shift+Enter inserts a line break. Turn on
+**Multiline** to use Enter for line breaks and Cmd/Ctrl+Enter to send or queue.
+The buttons work in either mode, and toggling the mode does not change the draft.
+
 No permissions, approval mode, runtime ownership, model selection or backend API
 changes are implied. Update/restart the paired desktop runtime to load the additive
 Electron receipt handling; renderer hot reload alone is not a native upgrade.
@@ -65,7 +87,7 @@ Known generated leading runtime reminders (including Vera execution budgets/tool
 - Failed attempts remain visible in counts/details. Completion verification is nonterminal; approval and stop states retain their existing authority. An unverified stop is never shown as completed.
 - Activity details start collapsed. Incoming events/completion do not reopen, close or force-scroll a reader's disclosure. The existing conversation follow/latest behavior remains authoritative.
 - Earlier-history loading stays at the history boundary, not sticky over newer messages. The duplicated generic Current state banner is removed outside actionable approval states; error feedback is rendered once in the workspace.
-- Assistant prose uses the app's sans-serif font; code remains monospace. The composer has bounded growth that remeasures on column/viewport width changes, compact removable attachment chips, an explicit Queue message action and an interruption explanation/confirmation before the existing stop-and-continue callback. Backend stop/queue/approval behavior is unchanged. Progress/cursor motion respects reduced-motion preferences.
+- Assistant prose uses the app's sans-serif font; code remains monospace. The composer has bounded growth that remeasures on column/viewport width changes, compact removable attachment chips, an explicit Queue message action and an interruption explanation/confirmation before the existing stop-and-continue callback. Stop and approval behavior is unchanged. Progress/cursor motion respects reduced-motion preferences.
 
 The new card does not implement finer native-initialization telemetry. Existing console timing traces are not proof those phases have reached the renderer. That bridge remains a separate follow-up if needed.
 

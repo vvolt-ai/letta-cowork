@@ -99,14 +99,14 @@ export class SendProgressTracker {
   observe(event: ServerEvent) {
     if (event.type === 'session.sendProgress')
       this.transition(event.payload.clientRequestId, event.payload.phase, event.payload.sessionId);
-    if (event.type === 'session.messageAdmission' && event.payload.clientRequestId)
+    if (event.type === 'session.messageAdmission' && event.payload.clientRequestId && event.payload.state !== 'edited')
       this.transition(
         event.payload.clientRequestId,
         event.payload.state === 'queued'
           ? 'queued'
           : event.payload.state === 'dispatched'
             ? 'preparing'
-            : 'failed',
+            : event.payload.state === 'removed' ? 'accepted' : 'failed',
         event.payload.sessionId,
       );
     if (event.type === 'stream.user_prompt' && event.payload.clientRequestId)

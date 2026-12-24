@@ -2,7 +2,7 @@
  * PromptTextArea component - textarea with attach, mic, and send buttons.
  */
 
-import { memo } from 'react';
+import { memo, useId } from 'react';
 
 export interface PromptTextAreaProps {
   prompt: string;
@@ -18,6 +18,8 @@ export interface PromptTextAreaProps {
   onAttach: () => void;
   onSend: () => void;
   onStop: () => void;
+  multiline?: boolean;
+  onToggleMultiline?: () => void;
   onQueueAfterResponse?: () => void;
   onStopAndResend?: () => void;
   canAppendWhileRunning?: boolean;
@@ -42,6 +44,8 @@ export const PromptTextArea = memo(function PromptTextArea({
   onAttach,
   onSend,
   onStop,
+  multiline = false,
+  onToggleMultiline,
   onQueueAfterResponse,
   onStopAndResend,
   canAppendWhileRunning = false,
@@ -50,6 +54,7 @@ export const PromptTextArea = memo(function PromptTextArea({
   interimTranscript = '',
   isMicSupported = false,
 }: PromptTextAreaProps) {
+  const keyboardHelpId = useId();
   return (
     <div className='mt-1 flex flex-col gap-1'>
       {/* Interim transcript ghost text */}
@@ -110,6 +115,7 @@ export const PromptTextArea = memo(function PromptTextArea({
           rows={1}
           className='min-w-0 flex-1 min-h-[44px] max-h-[168px] resize-none border-0 bg-transparent px-2 py-2.5 text-sm leading-6 text-ink-900 placeholder:text-muted focus:outline-none focus:ring-0 disabled:cursor-not-allowed disabled:opacity-60'
           aria-label='Message'
+          aria-describedby={onToggleMultiline ? keyboardHelpId : undefined}
           placeholder={isMicListening ? 'Listening…' : placeholder}
           value={prompt}
           onChange={(e) => onPromptChange(e.target.value)}
@@ -153,6 +159,15 @@ export const PromptTextArea = memo(function PromptTextArea({
           )}
         </button>
       </div>
+      {onToggleMultiline && (
+        <div className='flex flex-wrap items-center gap-x-2 gap-y-1 px-2 text-xs text-muted'>
+          <button type='button' aria-pressed={multiline} onClick={() => { onToggleMultiline(); promptRef.current?.focus(); }}
+            className='rounded-md px-1.5 py-1 font-medium hover:bg-[var(--color-surface-hover)] aria-pressed:bg-[var(--color-accent-light)] aria-pressed:text-ink-900'>
+            Multiline
+          </button>
+          <span id={keyboardHelpId}>{multiline ? `Enter for a new line · Cmd/Ctrl+Enter to ${isRunning ? 'queue' : 'send'}` : 'Shift+Enter for a new line'}</span>
+        </div>
+      )}
       {isRunning && canAppendWhileRunning ? (
         <div className='flex flex-wrap justify-end gap-2 pt-1'>
           <button
