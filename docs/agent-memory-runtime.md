@@ -2,6 +2,10 @@
 
 Cowork has distinct **native MemFS** and legacy/manual-cache adapters. Current memory-enabled desktop [SDK execution](desktop-agent-sdk-runtime.md) reads the native runtime-bound checkout; deliberately disabled/legacy paths retain the scoped manual-cache behavior documented below. Their capabilities are not interchangeable.
 
+For the embedded Letta Code process, the canonical MemFS Git base is `https://api.letta.com`. The separate `LETTA_MEMFS_GIT_PROXY_BASE_URL` routes Git traffic through Cowork's session-local relay, which authenticates upstream using the selected provider. The cloud origin stays stable across sessions; relay ports and credentials are not Git remote settings.
+
+On HTTP 429, the desktop relay can retry Git clone/fetch negotiation once within a two-second wait budget. It honors a supplied `Retry-After` within that budget and returns longer waits to Git unchanged. Pushes are never retried by this policy. Persistent 429s remain failures and are distinguishable from local relay errors in `[sdk-provider-relay]` logs. A failed initial shared checkout can still block native shell tools; this retry does not bypass checkout readiness.
+
 ## Native status contract
 
 The desktop native adapter supports only `status`, `list`, `read`, and `search`. Status reports `adapter: native`, `adapterReadOnly: true` and explicit capabilities, including `sync: false`, `commit: false`, `push: false`. Adapter read-only describes this interface, not independent proof of OS write permissions. It does not mean native MemFS itself is disabled or every other runtime lacks publication support.

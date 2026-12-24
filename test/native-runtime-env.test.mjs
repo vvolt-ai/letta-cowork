@@ -31,6 +31,8 @@ test('native child receives only explicit application credentials and keeps host
     NODE_OPTIONS: '--inspect',
     LD_PRELOAD: '/wrong',
     HTTP_PROXY: 'https://wrong.invalid',
+    LETTA_MEMFS_BASE_URL: 'https://wrong.invalid',
+    LETTA_MEMFS_GIT_PROXY_BASE_URL: 'https://wrong.invalid',
   };
   const env = desktopNativeEnvironment(
     '/owned-home',
@@ -43,6 +45,8 @@ test('native child receives only explicit application credentials and keeps host
   assert.equal(env.HOME, '/owned-home');
   assert.equal(env.LETTA_API_KEY, 'synthetic-relay');
   assert.equal(env.LETTA_BASE_URL, 'http://127.0.0.1:1234');
+  assert.equal(env.LETTA_MEMFS_BASE_URL, 'https://api.letta.com');
+  assert.equal(env.LETTA_MEMFS_GIT_PROXY_BASE_URL, 'http://127.0.0.1:1234');
   for (const key of [
     'AGENT_ID',
     'MEMORY_DIR',

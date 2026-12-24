@@ -12,6 +12,7 @@ import type { WorkerActivityPacket } from '../../../shared/worker-activity.js';
 import type { CodexWorkerSettings } from '../../../shared/codex-worker.js';
 
 import { nativeRelayAuthorization } from './native-git-auth.js';
+import { fetchNativeGit } from './native-git-retry.js';
 import { assertNativeMemoryPrepared } from './native-memory.js';
 import { snapshotNativeRuntimeEnv } from './native-runtime-env.js';
 
@@ -157,7 +158,10 @@ export function desktopNativeEnvironment(
     COWORK_NATIVE_CHILD_TOOLS: '1',
     COWORK_RUNTIME_SECRET_NAMES: Object.keys(scopedRuntime).join(','),
     LETTA_BASE_URL: providerURL,
-    LETTA_MEMFS_BASE_URL: providerURL,
+    // Keep Git origins independent of the native host's ephemeral port.
+    // Letta Code rewrites Git traffic to the relay, where its local token is valid.
+    LETTA_MEMFS_BASE_URL: 'https://api.letta.com',
+    LETTA_MEMFS_GIT_PROXY_BASE_URL: providerURL,
     ...(memoryEnabled ? { VERA_MANAGED_MEMFS_PRESERVE: '1' } : {}),
     LETTA_API_KEY: token,
   };
@@ -382,15 +386,18 @@ export async function startDesktopAppServer(
         const value = req.headers[key];
         if (typeof value === 'string') headers.set(key, value);
       }
-      options.assertCurrent();
       phase = 'upstream_fetch';
-      const response = await (options.provider.fetch ?? fetch)(target, {
-        method: req.method,
-        headers,
-        body: size ? Buffer.concat(chunks) : undefined,
-        signal: ctrl.signal,
-        redirect: 'manual',
-      });
+      const body = size ? Buffer.concat(chunks, size) : undefined;
+      const request = () => {
+        ctrl.signal.throwIfAborted();
+        options.assertCurrent();
+        return (options.provider.fetch ?? fetch)(target, {
+          method, headers, body, signal: ctrl.signal, redirect: 'manual',
+        });
+      };
+      const response = await (requestKind === 'memory_git'
+        ? fetchNativeGit(target, method, ctrl.signal, request)
+        : request());
       phase = 'upstream_response';
       options.assertCurrent();
       if (response.status >= 300 && response.status < 400) {
@@ -401,6 +408,13 @@ export async function startDesktopAppServer(
       for (const key of ['content-type', 'cache-control']) {
         const value = response.headers.get(key);
         if (value) out[key] = value;
+      }
+      if (requestKind === 'memory_git' && response.status === 429) {
+        const retryAfter = response.headers.get('retry-after');
+        if (retryAfter) out['retry-after'] = retryAfter;
+        console.warn('[sdk-provider-relay] ' + JSON.stringify({
+          event: 'upstream_rate_limited', requestKind, status: response.status,
+        }));
       }
       if (registerChild && response.ok) {
         // Record the exact provider receipt before the launcher can start a
