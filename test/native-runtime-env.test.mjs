@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import {
   snapshotNativeRuntimeEnv,
   nativeRuntimeEnvBoundary,
@@ -82,6 +83,20 @@ test('worker boundary changes on rotation or removal, is order independent and n
   assert.notEqual(boundary, nativeRuntimeEnvBoundary({ SECOND_KEY: first.SECOND_KEY }));
   assert.equal(nativeRuntimeEnvBoundary(), nativeRuntimeEnvBoundary({}));
   assert(!boundary.includes('synthetic'));
+});
+test('the login home can be shared without sharing Letta state or changing relay ownership', () => {
+  const profile = '/fixture/private-worker';
+  const login = '/fixture/login-home';
+  const env = desktopNativeEnvironment(profile, 'http://127.0.0.1:1234', 'synthetic-relay', true, {
+    HOME: '/not-the-login-home', LETTA_CONFIG_DIR: '/not-the-profile', GIT_CONFIG_GLOBAL: '/not-the-git-config',
+    SHIPMENT_TRACKER_TOKEN: 'synthetic-tracker-fixture',
+  }, login);
+  assert.equal(env.HOME, login);
+  assert.equal(env.USERPROFILE, login);
+  assert.equal(env.LETTA_CONFIG_DIR, join(profile, '.letta'));
+  assert.equal(env.GIT_CONFIG_GLOBAL, join(profile, '.gitconfig'));
+  assert.equal(env.LETTA_API_KEY, 'synthetic-relay');
+  assert.equal(env.SHIPMENT_TRACKER_TOKEN, 'synthetic-tracker-fixture');
 });
 test('invalid names, NUL, oversized values and ambiguous case fail without disclosing input', () => {
   for (const input of [

@@ -27,6 +27,7 @@
         }
     ],
     "asarUnpack": [
+        "dist-electron/native/cowork-runtime-keychain",
         "dist-electron/services/letta-runtime/native-codex-worker.cjs",
         "dist-electron/services/letta-runtime/native-worker-progress.cjs",
         "node_modules/sharp/**/*",

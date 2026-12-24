@@ -8,6 +8,7 @@
 import { BaseHttpClient } from "./base-client.js";
 import type { BusinessRole, BusinessRoleProfile, SaveBusinessRoleProfile } from '../types/business-role.js';
 import { RuntimeSecretCache, logRuntimeSecretEvent, type RuntimeSecretCacheOutcome } from './runtime-secret-cache.js';
+import type { RuntimeSecretKeychain } from './runtime-secret-keychain.js';
 import { ChannelEndpoints } from "../endpoints/channels.js";
 import { ConnectorEndpoints } from "../endpoints/connectors.js";
 import { EmailEndpoints } from "../endpoints/emails.js";
@@ -54,9 +55,25 @@ import type {
  */
 export class VeraCoworkApiClient extends BaseHttpClient {
   private runtimeSecretEnvCache?: RuntimeSecretCache;
+  private lastRuntimeKeychainScope?: ReturnType<VeraCoworkApiClient['runtimeKeychainScope']>;
+
+  constructor(baseUrl?: string, private readonly runtimeSecretKeychain?: RuntimeSecretKeychain) { super(baseUrl); }
 
   protected override onAuthContextInvalidated(): void {
     this.runtimeSecretEnvCache?.clear('auth_context_changed');
+    // Some account changes are observed only after the client user changes.
+    this.invalidateRuntimeSecretKeychain(this.lastRuntimeKeychainScope ?? this.runtimeKeychainScope());
+    this.lastRuntimeKeychainScope = undefined;
+  }
+
+  private runtimeKeychainScope() {
+    const user = this.currentUser;
+    const organizationId = user?.currentOrganization?.organizationId ?? user?.organizationId;
+    if (this.accessToken && user?.id && organizationId) return { server: this.apiBaseUrl, userId: user.id, organizationId };
+  }
+
+  private invalidateRuntimeSecretKeychain(scope = this.runtimeKeychainScope()): void {
+    if (scope) this.runtimeSecretKeychain?.invalidate(scope);
   }
 
   private runtimeSecretContext(): string | undefined {
@@ -305,10 +322,15 @@ export class VeraCoworkApiClient extends BaseHttpClient {
   }
 
   async upsertAgentSecret(input: UpsertAgentSecretInput): Promise<AgentSecret> {
+    const scope = this.runtimeKeychainScope();
     this.runtimeSecretEnvCache?.clear('secret_write');
+    if (scope) this.invalidateRuntimeSecretKeychain(scope);
     try {
       return await this.request<AgentSecret>("/agent-secrets", { method: "POST", body: input });
-    } finally { this.runtimeSecretEnvCache?.clear('secret_write'); }
+    } finally {
+      this.runtimeSecretEnvCache?.clear('secret_write');
+      if (scope) this.invalidateRuntimeSecretKeychain(scope);
+    }
   }
 
   async getAgentSecretRuntimeEnv(agentId: string, options: {
@@ -318,12 +340,21 @@ export class VeraCoworkApiClient extends BaseHttpClient {
     onCacheOutcome?: (outcome: RuntimeSecretCacheOutcome) => void;
   } = {}): Promise<Record<string, string>> {
     const context = this.runtimeSecretContext();
+    const keychainScope = this.runtimeKeychainScope();
     const load = async (signal?: AbortSignal) => {
       const result = await this.request<{ env: Record<string, string> }>(
         "/agent-secrets/runtime-env", { method: "POST", body: { agentId }, signal },
       );
       if (this.runtimeSecretContext() !== context) throw Error('API_AUTH_STATE_CHANGED');
-      return result.env ?? {};
+      const env = result.env ?? {};
+      // Copy only freshly fetched, authenticated data. Never use Keychain as
+      // a fallback input, and never block the turn on Keychain availability.
+      if (context && keychainScope && !signal?.aborted) {
+        this.lastRuntimeKeychainScope = keychainScope;
+        this.runtimeSecretKeychain?.store(keychainScope, env,
+          () => !signal?.aborted && this.runtimeSecretContext() === context);
+      }
+      return env;
     };
     if (!context) {
       this.runtimeSecretEnvCache?.clear('missing_verified_context');
@@ -349,10 +380,15 @@ export class VeraCoworkApiClient extends BaseHttpClient {
   }
 
   async deleteAgentSecret(id: string): Promise<{ success: boolean; }> {
+    const scope = this.runtimeKeychainScope();
     this.runtimeSecretEnvCache?.clear('secret_delete');
+    if (scope) this.invalidateRuntimeSecretKeychain(scope);
     try {
       return await this.request<{ success: boolean }>(`/agent-secrets/${encodeURIComponent(id)}`, { method: "DELETE" });
-    } finally { this.runtimeSecretEnvCache?.clear('secret_delete'); }
+    } finally {
+      this.runtimeSecretEnvCache?.clear('secret_delete');
+      if (scope) this.invalidateRuntimeSecretKeychain(scope);
+    }
   }
 
   // ============================================

@@ -56,6 +56,13 @@ names, NUL values, ambiguous case aliases or snapshots above 64 KiB fail with a
 generic code, not key names or values. Existing ambient credential isolation stays
 intact. Do not fetch/copy credentials into chat to compensate for a load failure.
 
+On macOS, the local SDK worker uses the OS account's home for `HOME` and
+`USERPROFILE`, independent of a caller's environment. `LETTA_CONFIG_DIR`
+still points at the private worker profile for Letta settings, memory and
+other Letta state. Startup CWD, cleanup, scoped relay credentials and worker
+Git global configuration remain private. This changes home resolution, not
+filesystem permissions or which Vera secrets a remote listener can use.
+
 Pool reuse now also requires identical effective environment contents. The
 signature is process-private/keyed and never logged. Secret rotation/removal on a
 new session/lease acquisition creates a different worker; idle older snapshots for
@@ -428,7 +435,23 @@ Use cold/subsequent-turn live traces to identify the remaining critical path bef
 
 ### Runtime-secret RAM cache — 2026-11-17
 
-User-directed update: successful runtime environments, including empty environments, are reused across chat turns in Electron main-process RAM. The cache is private to the Vera API-client instance and scoped by server, authentication epoch, user, organization and known role/membership snapshot; entries additionally separate agent and selected Letta connection. No secret values are persisted, logged, injected into global `process.env`, or added to agent memory. At most128 entries are retained with LRU eviction; there is no periodic refresh or time-based expiry of successful entries.
+Successful runtime environments, including empty environments, are reused across chat turns in Electron main-process RAM. The cache is private to the Vera API-client instance and scoped by server, authentication epoch, user, organization and known role/membership snapshot; entries additionally separate agent and selected Letta connection. No values are logged, injected into global `process.env`, or added to agent memory. At most128 entries are retained with LRU eviction; there is no periodic refresh or time-based expiry of successful entries.
+
+On macOS, Cowork also saves a freshly fetched, validated application-secret
+snapshot to the login Keychain. Vera remains authoritative: the Keychain item
+is a write-only replica, not a cache read or offline fallback. The item is
+scoped to the Vera HTTPS server, user and organization. Only environment keys
+eligible for local worker injection are included. The native helper receives
+values over stdin and has no read command. Cowork does not send them to Letta
+Vault, the renderer, the listener or another computer. Non-macOS behavior is
+unchanged and a locked or unavailable Keychain does not block a chat turn.
+
+Fresh Vera responses replace the snapshot (an empty response removes it).
+Auth invalidation and local secret writes/deletes queue removal of the affected
+snapshot. Uncertain or failed Keychain operations are logged using fixed codes
+without names or values. No live cross-device revocation is implied; a saved
+snapshot is not proof of current access. A future listener lookup must verify
+the caller and current permissions independently before using any secret.
 
 Concurrent first reads share one bounded10s transport read. A cancelled caller stops waiting without cancelling another reader; if it was the only reader, the read may finish and fill this same authenticated cache. Auth/cache invalidation and the shared deadline still reject late data. Failed, malformed and timed-out reads never populate the cache and can be tried again on the next explicit chat turn. Existing per-turn actor validation, empty-environment degradation and child inheritance remain.
 

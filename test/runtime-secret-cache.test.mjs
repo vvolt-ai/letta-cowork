@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RuntimeSecretCache, logRuntimeSecretEvent } from '../dist-electron/api/client/runtime-secret-cache.js';
 import { VeraCoworkApiClient } from '../dist-electron/api/client/letta-client.js';
+import { RuntimeSecretKeychain } from '../dist-electron/api/client/runtime-secret-keychain.js';
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const deferred = () => { let resolve, reject; const promise = new Promise((yes, no) => { resolve = yes; reject = no; }); return { promise, resolve, reject }; };
 
@@ -157,6 +158,32 @@ test('client replacement never reuses another instance cache', async () => {
   assert.equal(first.count(), 1); assert.equal(second.count(), 1);
   first.client.runtimeSecretEnvCache.clear(); second.client.runtimeSecretEnvCache.clear();
 });
+test('API mirrors a verified fresh read once and removes the old Keychain scope when the user changes', async () => {
+  const f = clientFixture(), writes = [];
+  f.client.runtimeSecretKeychain = new RuntimeSecretKeychain(async (op, account, bytes) => {
+    writes.push({ op, account, value: bytes ? JSON.parse(bytes.toString()) : undefined });
+  });
+  await f.client.getAgentSecretRuntimeEnv('agent-a');
+  await f.client.getAgentSecretRuntimeEnv('agent-a');
+  assert.equal(writes.length, 1);
+  assert.deepEqual(writes[0].value, { FIXTURE: 'synthetic value' });
+  f.client.tokens.user.id = 'changed-fixture-user';
+  f.client.saveTokens();
+  await f.client.getAgentSecretRuntimeEnv('agent-a');
+  assert.deepEqual(writes.map(entry => entry.op), ['store', 'remove', 'store']);
+  assert.equal(writes[0].account, writes[1].account);
+  assert.notEqual(writes[0].account, writes[2].account);
+});
+test('Keychain failure has no bearing on chat credentials and raw errors are not logged', async () => {
+  await captureDiagnostics(async events => {
+    const f = clientFixture();
+    f.client.runtimeSecretKeychain = new RuntimeSecretKeychain(async () => { throw Error('PRIVATE_FIXTURE_ERROR'); });
+    assert.deepEqual(await f.client.getAgentSecretRuntimeEnv('agent-a'), { FIXTURE: 'synthetic value' });
+    await tick();
+    assert(events.some(entry => entry.event === 'keychain_store_failed'));
+    assert(!JSON.stringify(events).includes('PRIVATE_FIXTURE_ERROR'));
+  });
+});
 test('secret create/update/delete/list refresh invalidate cache even when a mutation has uncertain failure', async () => {
   for (const operation of [c => c.upsertAgentSecret({ name: 'FIXTURE', value: 'synthetic value' }), c => c.deleteAgentSecret('fixture-id'), c => c.listAgentSecrets()]) {
     const f = clientFixture(); await f.client.getAgentSecretRuntimeEnv('agent'); await operation(f.client);
@@ -168,10 +195,13 @@ test('secret create/update/delete/list refresh invalidate cache even when a muta
 });
 test('late API response after actor changes is rejected and never cached', async () => {
   const f = clientFixture(), pending = deferred(); f.client.request = async () => pending.promise;
+  const writes = [];
+  f.client.runtimeSecretKeychain = new RuntimeSecretKeychain(async op => { writes.push(op); });
   const first = f.client.getAgentSecretRuntimeEnv('agent'), rejected = assert.rejects(first, /AUTH_STATE_CHANGED|INVALIDATED/);
   await tick(); f.client.tokens.user.id = 'new-fixture-user'; f.client.saveTokens();
   pending.resolve({ env: { OLD: 'synthetic value' } }); await rejected;
   assert.equal(f.client.runtimeSecretEnvCache.entries.size, 0);
+  assert(!writes.includes('store'));
 });
 test('a cache hit cannot return credentials across an actor switch in the same microtask window', async () => {
   const f = clientFixture();

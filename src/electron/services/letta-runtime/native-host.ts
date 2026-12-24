@@ -3,8 +3,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs, existsSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { createRequire } from 'node:module';
-import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { homedir, tmpdir, userInfo } from 'node:os';
+import { isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { snapshotCodexWorker } from './native-codex-worker.cjs';
 import { workerProgressDecoder } from './worker-progress-router.js';
@@ -124,11 +124,12 @@ export function resolveNativeCli(path = require.resolve('@letta-ai/letta-code'))
   return unpacked !== path && existsSync(unpacked) ? unpacked : path;
 }
 export function desktopNativeEnvironment(
-  home: string,
+  profileHome: string,
   providerURL: string,
   token: string,
   memoryEnabled = false,
   runtimeEnv: Readonly<Record<string, string>> = {},
+  userHome = profileHome,
 ): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
   for (const key of [
@@ -151,8 +152,12 @@ export function desktopNativeEnvironment(
   return {
     ...env,
     ...scopedRuntime,
-    HOME: home,
-    USERPROFILE: home,
+    HOME: userHome,
+    USERPROFILE: userHome,
+    LETTA_CONFIG_DIR: join(profileHome, '.letta'),
+    // Moving HOME must not make managed Git pick up user credential helpers or
+    // URL rewrites from the login home. Keep the prior private global config.
+    ...(userHome !== profileHome ? { GIT_CONFIG_GLOBAL: join(profileHome, '.gitconfig') } : {}),
     ELECTRON_RUN_AS_NODE: '1',
     LETTA_DISABLE_CRON_SCHEDULER: '1',
     COWORK_NATIVE_CHILD_TOOLS: '1',
@@ -270,10 +275,14 @@ export async function startDesktopAppServer(
   // All production hosts need the verified worker hook, even with memory off.
   // Explicit fixture CLIs remain a trusted test-only port.
   if (memoryEnabled || !options.cliPath) await assertNativeMemoryPrepared(resolveNativeCli(options.cliPath));
+  // Resolve the real login home without trusting an inherited HOME override.
+  // Scratch, cleanup and memory paths below must never refer to that home.
+  const loginHome = process.platform === 'darwin' ? userInfo().homedir : undefined;
+  if (loginHome !== undefined && !isAbsolute(loginHome)) throw Error('SDK_NATIVE_LOGIN_HOME_INVALID');
   const root = options.profileRoot ?? (memoryEnabled ? join(homedir(), '.letta', 'cowork-native') : tmpdir());
   await fs.mkdir(root, { recursive: true, mode: 0o700 });
-  const home = await fs.mkdtemp(join(root, 'cowork-sdk-'));
-  await fs.chmod(home, 0o700);
+  const profileHome = await fs.mkdtemp(join(root, 'cowork-sdk-'));
+  await fs.chmod(profileHome, 0o700);
   const relayToken = randomBytes(32).toString('hex');
   const authToken = randomBytes(32).toString('hex');
   const sockets = new Set<Socket>();
@@ -500,8 +509,8 @@ export async function startDesktopAppServer(
         await new Promise<void>((resolve) => relay.close(() => resolve()));
       }
       // Own fresh scratch only; never an existing user checkout/profile.
-      if (!memoryEnabled) await fs.rm(home, { recursive: true, force: true });
-      // Native memory and any unpushed edits remain in this private home.
+      if (!memoryEnabled) await fs.rm(profileHome, { recursive: true, force: true });
+      // Native memory and any unpushed edits remain in this private profile.
     })();
     void stopping.catch(() => undefined);
     return stopping;
@@ -514,13 +523,13 @@ export async function startDesktopAppServer(
     const port = await listen(relay);
     options.signal.throwIfAborted();
     options.assertCurrent();
-    await fs.mkdir(join(home, '.letta'), { mode: 0o700 });
+    await fs.mkdir(join(profileHome, '.letta'), { mode: 0o700 });
     const settings = {
       createDefaultAgents: false,
       reflectionTrigger: 'off',
       agents: [{ agentId: options.agentId, baseUrl: `127.0.0.1:${port}`, memfs: memoryEnabled }],
     };
-    await fs.writeFile(join(home, '.letta', 'settings.json'), JSON.stringify(settings), {
+    await fs.writeFile(join(profileHome, '.letta', 'settings.json'), JSON.stringify(settings), {
       mode: 0o600,
       flag: 'wx',
     });
@@ -542,9 +551,9 @@ export async function startDesktopAppServer(
         createHash('sha256').update(authToken).digest('hex'),
       ],
       {
-        cwd: home,
+        cwd: profileHome,
         env: {
-          ...desktopNativeEnvironment(home, `http://127.0.0.1:${port}`, relayToken, memoryEnabled, runtimeEnv),
+          ...desktopNativeEnvironment(profileHome, `http://127.0.0.1:${port}`, relayToken, memoryEnabled, runtimeEnv, loginHome),
           COWORK_RUNTIME_CODEX_MODULE: fileURLToPath(new URL('./native-codex-worker.cjs', import.meta.url))
             .replace(/app\.asar([/\\])/, 'app.asar.unpacked$1'),
           COWORK_RUNTIME_CODEX_CONFIG: JSON.stringify(snapshotCodexWorker(options.codexWorker ?? {
@@ -591,7 +600,7 @@ export async function startDesktopAppServer(
     options.signal.throwIfAborted();
     options.assertCurrent();
     options.signal.removeEventListener('abort', abortStartup);
-    return { url, authToken, secretValues: [relayToken, authToken, ...Object.values(runtimeEnv)], memoryDirectory: memoryEnabled ? join(home, '.letta', 'agents', options.agentId, 'memory') : null, close,
+    return { url, authToken, secretValues: [relayToken, authToken, ...Object.values(runtimeEnv)], memoryDirectory: memoryEnabled ? join(profileHome, '.letta', 'agents', options.agentId, 'memory') : null, close,
       isAlive: () => !closed && Boolean(child?.pid) && child?.exitCode === null && child?.signalCode === null };
   } catch (error) {
     await close();

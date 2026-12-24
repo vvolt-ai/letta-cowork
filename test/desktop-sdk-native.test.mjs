@@ -238,7 +238,10 @@ async function run(useTool, options = {}) {
     else assert.equal(api.requests.length, useTool ? 2 : 1);
     if (options.registry) { assert(registryAdmissions >= 2); assert.equal(session.agentId, A); assert.equal(session.conversationId, C); assert.equal(createdConversations, options.newConversation ? 1 : 0); }
     if(options.nativeCommand){
-      assert.match(JSON.stringify(api.requests[1]),/present[^a-zA-Z]{1,10}true/);
+      const result = JSON.stringify(api.requests[1]);
+      assert.match(result,/present[^a-zA-Z]{1,10}true/);
+      assert.match(result,/privateLettaConfig[^a-zA-Z]{1,10}true/);
+      assert.match(result,/expectedHome[^a-zA-Z]{1,10}true/);
       assert(!JSON.stringify(events).includes('synthetic-native-exec-fixture'));
       assert(!JSON.stringify(api.requests).includes('synthetic-native-exec-fixture'));
     }
@@ -308,9 +311,13 @@ test(
   { timeout: 60000 },
   () => run(false, { stopReason: 'llm_api_error' }),
 );
-test('actual native exec_command sees scoped token presence without exposing its value', {timeout:30000},()=>
-  run(true,{nativeCommand:JSON.stringify(process.execPath)+" -e 'console.log(JSON.stringify({present:Boolean(process.env.SHIPMENT_TRACKER_TOKEN)}))'"}),
-);
+test('actual native exec_command uses the login home on macOS and the private Letta config', {timeout:30000},()=> {
+  const check = `const os=require("node:os"),path=require("node:path"),env=process.env;
+    const privateLettaConfig=path.basename(path.dirname(env.LETTA_CONFIG_DIR||".")).startsWith("cowork-sdk-");
+    const expectedHome=process.platform==="darwin" ? env.HOME===os.userInfo().homedir : env.HOME===path.dirname(env.LETTA_CONFIG_DIR||".");
+    console.log(JSON.stringify({present:Boolean(env.SHIPMENT_TRACKER_TOKEN),privateLettaConfig,expectedHome}));`;
+  return run(true,{nativeCommand:JSON.stringify(process.execPath)+" -e '"+check+"'"});
+});
 test('native child environment excludes ambient credentials and agent memory', () => {
   const before = process.env.COWORK_TOKEN;
   process.env.COWORK_TOKEN = 'fixture-private-parent-token';

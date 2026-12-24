@@ -5,6 +5,7 @@
  */
 
 import { VeraCoworkApiClient } from "./letta-client.js";
+import { RuntimeSecretKeychain } from './runtime-secret-keychain.js';
 import { ProcessedEmailEndpoints } from "../endpoints/processed-emails.js";
 
 import type { AutoSyncEmailConfig, ProcessedEmailRecord, EmailTokens } from "../types.js";
@@ -14,17 +15,18 @@ import type { AutoSyncEmailConfig, ProcessedEmailRecord, EmailTokens } from "../
 // ============================================
 
 let apiClientInstance: VeraCoworkApiClient | null = null;
+const runtimeSecretKeychain = new RuntimeSecretKeychain();
 
 export function getVeraCoworkApiClient(): VeraCoworkApiClient {
   if (!apiClientInstance) {
-    apiClientInstance = new VeraCoworkApiClient();
+    apiClientInstance = new VeraCoworkApiClient(undefined, runtimeSecretKeychain);
   }
   return apiClientInstance;
 }
 
 export function setVeraCoworkApiUrl(url: string): void {
   apiClientInstance?.retireAuthenticationContext();
-  apiClientInstance = new VeraCoworkApiClient(url);
+  apiClientInstance = new VeraCoworkApiClient(url, runtimeSecretKeychain);
 }
 
 export function setAuthExpiredCallback(callback: (() => void) | null): void {
