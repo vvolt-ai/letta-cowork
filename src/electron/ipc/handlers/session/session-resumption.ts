@@ -28,7 +28,8 @@ import type { MessageContentItem } from "@letta-ai/letta-agent-sdk";
 import { emitSendProgress } from './send-progress.js';
 
 export async function handleContinueSession(
-    options: SessionContinueOptions
+    options: SessionContinueOptions,
+    chatBrowserGrant?: string,
 ): Promise<void> {
     const { sessionId: conversationId } = options;
 
@@ -164,6 +165,7 @@ export async function handleContinueSession(
                 reasoningEffort: ready.reasoningEffort,
                 computerDeviceId,
                 isComputerSendCancelled: isCancelled,
+                chatBrowserGrant: computerDeviceId == null ? chatBrowserGrant : undefined,
                 permissionMode,
                 session: {
                     id: conversationId,

@@ -57,6 +57,8 @@ export type RunnerOptions = {
   agentScopeHint?: string;
   lettaConnectionId?: string;
   computerDeviceId?: string | null;
+  /** Main-owned capability captured when the foreground turn was submitted. */
+  chatBrowserGrant?: string;
   /** Queue ownership check, immediately before sending to a registered computer. */
   isComputerSendCancelled?: () => boolean;
   model?: string;

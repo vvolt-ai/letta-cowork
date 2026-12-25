@@ -16,7 +16,7 @@ export function WorkspaceChannels({ user, agents }: {user: AuthUser; agents: Let
   const [channels, setChannels] = useState<Channel[]>([]);
   const [organizationChannels, setOrganizationChannels] = useState<Channel[]>([]);
   const [runtime, setRuntime] = useState<Record<string, RuntimeStatus>>({});
-  const [mail, setMail] = useState<EmailTokenMetadata | null>(null);
+  const [mail, setMail] = useState<Record<string, EmailTokenMetadata>>({});
   const [users, setUsers] = useState<OrganizationUser[]>([]);
   const [senders, setSenders] = useState<WhatsappBusinessSender[]>([]);
   const [organizationUsersLoading, setOrganizationUsersLoading] = useState(false);
@@ -36,14 +36,21 @@ export function WorkspaceChannels({ user, agents }: {user: AuthUser; agents: Let
     const id = ++loadId.current;
     const statusRevision = ++runtimeId.current;
     try {
-      const [all, org, status, email] = await Promise.all([
+      const [all, org, status] = await Promise.all([
         api<Channel[]>('/channels/accessible'), api<Channel[]>('/channels/organization').catch(() => []),
         api<{channels: RuntimeStatus[]}>('/channels/runtime/status').catch(() => ({ channels: [] })),
-        api<EmailTokenMetadata>('/channels/email/tokens').catch(() => null),
       ]);
       if (loadId.current !== id) return;
-      setChannels(all); setOrganizationChannels(org); setMail(email);
       if (runtimeId.current === statusRevision) setRuntime(Object.fromEntries(status.channels.map(item => [item.channelId, item])));
+      const mailboxes = all.filter(channel => channel.provider === 'email' && channel.access?.owner !== false && channel.hasCredentials);
+      const metadata = await Promise.allSettled(mailboxes.map(async ({ id: channelId }) => {
+        const result = await api<EmailTokenMetadata>(`/channels/${segment(channelId)}/credentials`);
+        if (result?.channelId !== channelId) throw Error('Mailbox metadata did not match the channel.');
+        return [channelId, result] as const;
+      }));
+      if (loadId.current !== id) return;
+      setChannels(all); setOrganizationChannels(org);
+      setMail(Object.fromEntries(metadata.flatMap(result => result.status === 'fulfilled' ? [result.value] : [])));
     } finally { if (loadId.current === id) setLoading(false); }
   }, [api]);
   const refresh = useCallback(() => reload().catch(() => setNotice({text: 'Could not load messaging channels.', error: true})), [reload]);
@@ -142,7 +149,7 @@ export function WorkspaceChannels({ user, agents }: {user: AuthUser; agents: Let
       onDeleteChannel={channel => { if (window.confirm(`Delete channel “${channel.name}”? This cannot be undone.`)) void change(() => api(`/channels/${segment(channel.id)}`, {method:'DELETE'}), 'Channel deleted.'); }}
       onStartChannel={channel => void change(() => api(`/channels/${segment(channel.id)}/start`, {method:'POST'}), 'Channel start requested.')}
       onStopChannel={channel => void change(() => api(`/channels/${segment(channel.id)}/stop`, {method:'POST'}), 'Channel stop requested.')}
-      onConnectZohoMail={() => void change(connectZoho, 'Complete Zoho sign-in in your browser, then click Refresh here.')}
+      onConnectZohoMail={(channel, mailboxEmail) => void change(() => connectZoho(channel.id, mailboxEmail), 'Complete Zoho sign-in in your browser, then click Refresh here.')}
       onDisconnectZohoMail={channel => { if (window.confirm('Disconnect Zoho Mail from this workspace?')) void change(() => api(`/channels/${segment(channel.id)}/credentials`, {method:'DELETE'}), 'Zoho Mail disconnected.'); }}
       onRefreshZohoMail={() => void refresh()}
     />}

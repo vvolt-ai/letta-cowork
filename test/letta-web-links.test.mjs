@@ -3,10 +3,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
 const cases = [
-  ['chat header', 'src/ui/features/chat/components/ConversationHeader.tsx', '${agentId}', '${sessionId}'],
   ['conversation viewer', 'src/ui/features/chat/components/ConversationViewer/index.tsx', '${session.agentId}', '${sessionId}'],
-  ['email conversation', 'src/ui/features/email/components/EmailInboxModal/hooks/useEmailInbox.ts', '${effectiveAgentId}', '${conversationId}'],
 ];
+test('chat header opens the editor with encoded agent and conversation identifiers', () => {
+  const source = readFileSync(new URL('../src/ui/features/chat/components/ConversationHeader.tsx', import.meta.url), 'utf8');
+  assert.ok(source.includes('https://chat.letta.com/chat/${encodeURIComponent(agentId)}'));
+  assert.ok(source.includes("lettaUrl.searchParams.set('conversation', sessionId)"));
+  assert.ok(source.includes('openExternal(lettaUrl.href)'));
+  assert.equal(source.includes('https://app.letta.com/'), false);
+});
 for (const [name, file, agent, conversation] of cases) {
   test(`${name} uses chat.letta.com while retaining the existing agent path and conversation query`, () => {
     const source = readFileSync(new URL('../' + file, import.meta.url), 'utf8');

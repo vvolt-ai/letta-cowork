@@ -104,28 +104,7 @@ interface Window {
     openExternal: (url: string) => Promise<void>;
     veraWorkspaceScope: (userId: string, organizationId: string) => Promise<string>;
     veraWorkspaceRequest: (scope: string, method: string, path: string, body?: string) => Promise<{ok: true; value: unknown} | {ok: false; status: number; message: string}>;
-    veraWorkspaceConnectZoho: (scope: string) => Promise<void>;
-
-    // Email
-    fetchEmails: (accountId: string, params?: any) => Promise<any>;
-    fetchFolders: () => Promise<any>;
-    fetchAccounts: () => Promise<any>;
-
-    // Email Channel Configuration (Server-Side)
-    setEmailChannelId: (channelId: string | null) => Promise<{ success: boolean; }>;
-    getEmailChannelId: () => Promise<string | null>;
-    triggerEmailSync: () => Promise<{ success: boolean; }>;
-
-    onEmailConnected: (callback: (data: { success: boolean; }) => void) => () => void;
-    connectEmail: () => Promise<any>;
-    disconnectEmail: () => Promise<any>;
-    checkAlreadyConnected: () => Promise<any>;
-    fetchEmailById: (accountId: string, folderId: string, messageId: string) => Promise<any>;
-    fetchEmailDetails: (accountId: string, folderId: string, messageId: string) => Promise<any>;
-    uploadEmailAttachmentToAgent: (folderId: string, messageId: string, accountId: string, agentId: string) => Promise<any>;
-    downloadEmailAttachment: (folderId: string, messageId: string, accountId: string) => Promise<any>;
-    markMessagesAsRead: (accountId: string, messageIds: (number | string)[]) => Promise<any>;
-    searchEmails: (accountId: string, params: any) => Promise<any>;
+    veraWorkspaceConnectZoho: (scope: string, channelId: string, mailboxEmail: string) => Promise<void>;
 
     // Letta
     getLettaEnv: () => Promise<any>;
@@ -186,28 +165,11 @@ interface Window {
     probeCodexWorker: (scope: string, settings: import('../shared/codex-worker.js').CodexWorkerSettings) => Promise<import('../shared/codex-worker.js').CodexWorkerDiagnostic>;
     updateCoworkSettings: (updates: any) => Promise<any>;
     resetCoworkSettings: () => Promise<any>;
-    getAutoSyncUnreadConfig: () => Promise<any>;
-    updateAutoSyncUnreadConfig: (updates: any) => Promise<any>;
-    resetAutoSyncUnreadConfig: () => Promise<any>;
     getRemoteAccessState: () => Promise<any>;
     updateRemoteAccessSettings: (updates: any) => Promise<any>;
     resetRemoteAccessSettings: () => Promise<any>;
     retryLettaRemoteAccess: () => Promise<import('../electron/services/remote-access/types').RemoteAccessState>;
     onRemoteAccessState: (callback: (state: any) => void) => (() => void);
-    getProcessedUnreadEmailIds: (accountId: string, folderId: string) => Promise<string[]>;
-    setProcessedUnreadEmailIds: (accountId: string, folderId: string, ids: string[]) => Promise<string[]>;
-    clearProcessedUnreadEmailIds: (accountId: string, folderId: string) => Promise<void>;
-    updateEmailConversationId: (accountId: string, folderId: string, messageId: string, conversationId: string, agentId?: string) => Promise<void>;
-    getProcessedUnreadEmailDebugInfo: (accountId: string, folderId: string, limit?: number) => Promise<any>;
-    getProcessedEmailDetailsFromServer: (accountId: string, folderId: string) => Promise<Array<{
-      id: string;
-      messageId: string;
-      conversationId: string | null;
-      agentId: string | null;
-      processedAt: string;
-    }>>;
-    getEmailConversationBinding: (accountId: string, folderId: string, messageId: string, verify?: boolean) => Promise<import('../electron/api/endpoints/email-binding').EmailBindingResult>;
-
     // ============================================
     // Vera Cowork API Integration
     // ============================================
@@ -501,6 +463,13 @@ interface Window {
     schedulerList: () => Promise<any[]>;
     personalDashboardRead: (scope: string) => Promise<import("../shared/personal-dashboard").PersonalDashboard | null>;
     personalDashboardsCapabilities?: (scope: string) => Promise<import('../shared/personal-dashboard').DashboardCapabilities>;
+    chatBrowserOpen?: (target: import('../shared/chat-browser').ChatBrowserTarget, url: string) => Promise<import('../shared/chat-browser').ChatBrowserState>;
+    chatBrowserBounds: (id: string, bounds: import('../shared/chat-browser').ChatBrowserBounds | null) => Promise<void>;
+    chatBrowserReload: (id: string) => Promise<void>;
+    onChatBrowserState: (callback: (state: import('../shared/chat-browser').ChatBrowserState) => void) => () => void;
+    chatBrowserShare: (id: string, value: boolean) => Promise<void>;
+    chatBrowserAllowNavigation?: (id: string, value: boolean) => Promise<void>;
+    chatBrowserClose: (id: string) => Promise<void>;
     personalDashboardsList: (scope: string, offset?: number) => Promise<{ dashboards: import('../shared/personal-dashboard').DashboardSummary[]; nextOffset: number | null }>;
     personalDashboardsRead: (scope: string, id: string) => Promise<import('../shared/personal-dashboard').PersonalDashboard>;
     personalDashboardsCreate: (scope: string, config: import('../shared/personal-dashboard').DashboardConfiguration) => Promise<import('../shared/personal-dashboard').PersonalDashboard>;

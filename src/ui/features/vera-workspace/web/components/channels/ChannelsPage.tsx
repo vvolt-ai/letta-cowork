@@ -5,7 +5,7 @@ type ChannelsPageProps = {
   channels: Channel[];
   allChannels: Channel[];
   runtimeStatuses: Record<string, RuntimeStatus>;
-  emailTokenMetadata: EmailTokenMetadata | null;
+  emailTokenMetadata: Record<string, EmailTokenMetadata>;
   displayedAgents: LettaAgent[];
   saving: boolean;
   onRefresh: () => void;
@@ -15,7 +15,7 @@ type ChannelsPageProps = {
   onDeleteChannel: (channel: Channel) => void;
   onStartChannel: (channel: Channel) => void;
   onStopChannel: (channel: Channel) => void;
-  onConnectZohoMail: () => void;
+  onConnectZohoMail: (channel: Channel, mailboxEmail: string) => void;
   onDisconnectZohoMail: (channel: Channel) => void;
   onRefreshZohoMail: () => void;
 };
@@ -54,7 +54,7 @@ export function ChannelsPage({
             runtime={runtimeStatuses[channel.id]}
             allChannels={allChannels}
             runtimeStatuses={runtimeStatuses}
-            emailTokenMetadata={emailTokenMetadata}
+            emailTokenMetadata={emailTokenMetadata[channel.id] ?? null}
             displayedAgents={displayedAgents}
             saving={saving}
             onEdit={onEditChannel}

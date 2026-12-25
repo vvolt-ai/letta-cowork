@@ -80,7 +80,6 @@ export function RemoteOnlyApp() {
     <ConfigurationTab key={`${auth.user?.id}:${auth.user?.organizationId}`} section={section}
       coworkSettings={hiddenIntegrations} lettaEnvOpen={false} onLettaEnvOpenChange={noAction}
       onOpenSkillDownload={noAction} onOpenLettaCli={noAction} onOpenMcpServers={noAction}
-      isEmailConnected={false} unreadLabel="" onConnectEmail={noAction} onDisconnectEmail={noAction}
-      onOpenEmailView={noAction} onRefreshEmails={noAction} />
+      />
   </RemoteOnlyHome>;
 }

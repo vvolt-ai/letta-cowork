@@ -10,10 +10,9 @@ It is written for agents and developers who need to quickly understand:
 - how the main subsystems fit together
 - where key code lives
 - how the major runtime flows work
-- how the unread email pipeline behaves today
 - which improvements are safe to make first
 
-This file intentionally goes beyond the email feature. The unread email auto-sync pipeline is documented here as one important subsystem inside the larger desktop app.
+For current channel and email setup, see [Messaging channels and automations](docs/vera-workspace-parity.md).
 
 ---
 
@@ -25,7 +24,7 @@ It combines several capabilities in one app:
 
 1. **Interactive chat sessions with Letta agents**
 2. **Persistent conversation/session management**
-3. **Email ingestion and email-to-agent workflows**
+3. **Vera-managed Zoho Mail channels**
 4. **Vera-managed messaging channels**
    - WhatsApp
    - Telegram
@@ -45,7 +44,7 @@ At a high level, this project is an **agent operations cockpit** for desktop use
 │                        React Renderer                       │
 │                                                             │
 │  App.tsx                                                    │
-│  Sidebar / Chat UI / Settings / Email UI / Channel UI       │
+│  Sidebar / Chat UI / Settings / Channel UI       │
 │  Hooks: useIPC, useSessionController, useAutoSyncUnread     │
 │  Store: Zustand (useAppStore)                               │
 └───────────────────────┬─────────────────────────────────────┘
@@ -58,7 +57,7 @@ At a high level, this project is an **agent operations cockpit** for desktop use
 │  ipc-handlers.ts                                            │
 │  envManager.ts / settings.ts                               │
 │  runner.ts / runtime-state.ts                              │
-│  email APIs / Vera channel APIs / skill downloader         │
+│  Vera channel APIs / skill downloader         │
 └───────────────┬─────────────────────┬───────────────────────┘
                 │                     │
                 │                     │
@@ -79,7 +78,7 @@ At a high level, this project is an **agent operations cockpit** for desktop use
 
 If you need one sentence to orient yourself, use this:
 
-> Vera Cowork is a desktop shell around Letta Code agents that lets users chat with agents, route external messages into agents, automate unread email intake, and manage agent-adjacent integrations from one Electron/React application.
+> Vera Cowork is a desktop shell around Letta Code agents that lets users chat with agents, route external messages into agents through Vera Server, and manage agent-adjacent integrations from one Electron/React application.
 
 ---
 
@@ -100,7 +99,6 @@ Key files:
 - `src/ui/App.tsx`
   - application wiring
   - top-level state
-  - email automation settings persistence
 - `src/ui/store/useAppStore.ts`
   - global session store via Zustand
   - server-event handling
@@ -172,23 +170,7 @@ Key behavior:
 
 ## 4. Email integration
 
-Primary purpose:
-
-- connect to Zoho Mail
-- fetch folders/accounts/emails
-- fetch message content by ID
-- download/upload attachments
-- support manual email-to-agent flow
-- support unread email auto-sync pipeline
-
-Key files:
-
-- `src/electron/emails/fetchEmails.ts`
-- `src/electron/emails/zohoApi.ts`
-- `src/electron/emails/express.ts`
-- `src/ui/hooks/useZohoEmail.ts`
-- `src/ui/hooks/useProcessEmailToAgent.ts`
-- `src/ui/hooks/useAutoSyncUnread.ts`
+Connect the primary Zoho mailbox on its channel card in **Settings → Messaging channels**. Vera Server verifies the owned channel and mailbox, handles the OAuth callback and stores credentials. Use the Zoho extension for email conversation work and Vera tools for authorized mailbox operations. There is no Desktop Inbox, local mail OAuth callback, or local Express listener.
 
 ---
 
@@ -252,7 +234,6 @@ letta-cowork/
 │   │   ├── settings.ts
 │   │   ├── lettaAgents.ts
 │   │   ├── skillDownloader.ts
-│   │   ├── emails/
 │   │   └── libs/
 │   └── ui/
 │       ├── App.tsx
@@ -357,67 +338,11 @@ Channel bridge sends response back to platform
 
 ---
 
-## Flow 4: unread email auto-sync pipeline
-
-```text
-Auto-sync enabled in UI
-        │
-        ▼
-useAutoSyncUnread polls Zoho unread emails
-        │
-        ▼
-Filter out already processed IDs + older-than since-date
-        │
-        ▼
-Resolve target agents via routing rules or fallback list
-        │
-        ▼
-For each email / target agent:
-    fetch full content
-    download+upload attachments
-    build markdown prompt
-    start Letta session
-    wait for session completion
-        │
-        ▼
-If every routed session completes successfully
-        │
-        ▼
-mark email as read in Zoho
-persist processed ID locally
-```
-
-### Important current behavior
-
-This pipeline is still:
-
-- polling-based
-- renderer-driven
-- local-state-backed
-
-It is **not yet** a durable background queue or worker engine.
-
----
-
 ## Configuration and Persistence
 
 ## 1. Renderer localStorage
 
-Used for UI-scoped settings, especially email automation.
-
-Examples:
-
-- `auto_sync_unread_enabled`
-- `auto_sync_selected_agent_ids`
-- `auto_sync_routing_rules`
-- `auto_sync_since_date`
-- `auto_sync_processed_unread_<accountId>_<folderId>`
-
-Used for:
-
-- unread pipeline config
-- local processed email tracking
-- lightweight user preferences
+Used for lightweight renderer preferences. Mailbox configuration and email automation belong to Vera Server.
 
 ---
 
@@ -474,15 +399,6 @@ Notes:
 - `src/electron/ipc-handlers.ts`
 - `src/electron/libs/runner.ts`
 
-## Email subsystem
-
-- `src/ui/hooks/useZohoEmail.ts`
-- `src/ui/hooks/useProcessEmailToAgent.ts`
-- `src/ui/hooks/useAutoSyncUnread.ts`
-- `src/electron/emails/fetchEmails.ts`
-- `src/electron/emails/zohoApi.ts`
-- `src/electron/emails/fileManager.ts`
-
 ## Vera-managed channel subsystem
 
 - `src/ui/features/channels/`
@@ -500,50 +416,6 @@ Notes:
 - `src/electron/envManager.ts`
 - `src/ui/hooks/useCoworkSettings.ts`
 - `src/ui/components/CoworkSettingsDialog.tsx`
-
----
-
-## Email Pipeline Deep Dive
-
-The unread email auto-sync feature is exposed in the UI as:
-
-- **Auto-sync unread**
-
-Key renderer files:
-
-- `src/ui/components/sidebar/IntegrationList.tsx`
-- `src/ui/components/sidebar/NewMailPipelineSetting.tsx`
-- `src/ui/hooks/useAutoSyncUnread.ts`
-
-Key backend files:
-
-- `src/electron/preload.cts`
-- `src/electron/main.ts`
-- `src/electron/emails/fetchEmails.ts`
-- `src/electron/ipc-handlers.ts`
-
-### Current behavior summary
-
-- polls unread Zoho emails every minute
-- fetches up to 100 unread emails per poll
-- routes each email by sender-rule or fallback agents
-- fetches full content and uploads attachments
-- creates a Letta session per email/agent pair
-- waits for those sessions to complete successfully
-- marks the email as read only if all routed sessions succeed
-- stores processed message IDs locally in localStorage
-
-### Why this matters
-
-This makes the current pipeline safer than a dispatch-only design, because a failed agent run does not immediately cause the email to be marked read.
-
-### Remaining limitations
-
-- still renderer-bound
-- no durable queue/state machine
-- no retry engine
-- processed IDs are still local-only
-- large unread backlogs still depend on paginated fetch improvements
 
 ---
 
@@ -591,7 +463,6 @@ If an agent is dropped into this project and needs to move fast, read in this or
 5. `src/electron/main.ts`
 6. `src/electron/ipc-handlers.ts`
 7. subsystem-specific files for the task
-   - email: `src/ui/hooks/useAutoSyncUnread.ts`, `src/electron/emails/fetchEmails.ts`
    - channels: `src/ui/features/channels/`, `src/electron/ipc/handlers/api-handlers.ts`
    - sessions: `src/electron/libs/runner.ts`
 
@@ -614,7 +485,6 @@ Usually involve:
 - `src/ui/App.tsx`
 - `src/ui/store/useAppStore.ts`
 - `src/ui/hooks/useSessionController.ts`
-- `src/ui/hooks/useAutoSyncUnread.ts`
 
 These affect user workflows and runtime coordination.
 
@@ -627,7 +497,6 @@ Usually involve:
 - `src/electron/main.ts`
 - `src/electron/envManager.ts`
 - `src/electron/api/`
-- `src/electron/emails/fetchEmails.ts`
 
 These can affect cross-process behavior, credentials, external integrations, or session lifecycle.
 
@@ -639,16 +508,6 @@ These can affect cross-process behavior, credentials, external integrations, or 
 
 1. Session and integration behavior is split across renderer + Electron, which increases coordination complexity.
 2. Some settings are localStorage-based while others use electron-store, so persistence is split.
-3. Channel bridges and email automation are feature-rich but not yet unified under one job/state model.
-
-## Unread email pipeline limitations
-
-1. not a durable queue
-2. no retry policy yet
-3. processed IDs are client-local
-4. no dead-letter/failure inbox
-5. 100-email poll limit
-6. renderer lifecycle still controls execution
 
 ## Operational caution areas
 
@@ -660,14 +519,6 @@ These can affect cross-process behavior, credentials, external integrations, or 
 ---
 
 ## Recommended Next Improvements
-
-## Email pipeline
-
-1. persist pipeline state outside localStorage
-2. add retry / failure tracking
-3. add pipeline observability UI
-4. support pagination/backfill for larger unread inboxes
-5. eventually move scheduling to a more durable background process
 
 ## Sessions
 
@@ -684,7 +535,6 @@ These can affect cross-process behavior, credentials, external integrations, or 
 ## Docs / onboarding
 
 1. keep `AGENT-README.md` in sync with architecture changes
-2. add subsystem-specific docs for bridges and email pipeline retries when implemented
 
 ---
 
@@ -697,13 +547,8 @@ Read:
 - `src/electron/ipc-handlers.ts`
 - `src/electron/libs/runner.ts`
 
-### If the task is about unread email auto-sync
-Read:
-
-- `src/ui/hooks/useAutoSyncUnread.ts`
-- `src/ui/components/sidebar/NewMailPipelineSetting.tsx`
-- `src/electron/emails/fetchEmails.ts`
-- `src/electron/preload.cts`
+### If the task is about Zoho Mail login
+Read [Messaging channels and automations](docs/vera-workspace-parity.md) and `src/electron/ipc/handlers/vera-workspace-handlers.ts`.
 
 ### If the task is about channel bots
 Read:
@@ -730,5 +575,4 @@ This document was expanded into a full-project guide and now includes:
 - subsystem map
 - text diagrams / flowcharts
 - runtime flow descriptions
-- unread email pipeline behavior
 - change-risk guidance for future agents

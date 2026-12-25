@@ -12,7 +12,7 @@ Core capabilities:
 
 - chat with Letta agents in a desktop UI
 - manage/persist session metadata
-- connect Zoho Mail and route emails into agents
+- connect Zoho Mail through Vera Server’s Messaging Channels
 - manage messaging channels through Vera; no local Slack, WhatsApp, Telegram or Discord bridge runs in the desktop
 - download/use project skills
 
@@ -36,7 +36,6 @@ Electron main
       ├─ preload.cts
       ├─ ipc-handlers.ts
       ├─ libs/runner/index.ts
-      └─ emails/
 ```
 
 ---
@@ -59,12 +58,6 @@ Electron main
 - `src/electron/ipc/index.ts`
 - `src/ui/store/useAppStore.ts`
 
-### Email automation
-- `src/ui/hooks/useAutoSyncUnread.ts`
-- `src/ui/hooks/useProcessEmailToAgent.ts`
-- `src/electron/emails/fetchEmails.ts`
-- `src/ui/components/sidebar/NewMailPipelineSetting.tsx`
-
 ### Vera-managed channels
 - `src/ui/features/channels/`
 - `src/electron/ipc/handlers/api-handlers.ts`
@@ -85,18 +78,6 @@ Electron main
 UI -> sendClientEvent(session.start) -> ipc-handlers -> runner.ts -> native Agent SDK -> useAppStore -> chat UI
 ```
 
-### Unread email auto-sync
-```text
-useAutoSyncUnread
-  -> fetch unread Zoho emails
-  -> filter processed IDs
-  -> route to agents
-  -> fetch full email + attachments
-  -> start Letta session(s)
-  -> wait for successful completion
-  -> mark email read
-```
-
 ### Channel response
 ```text
 Vera-managed channel -> Vera server runtime -> authorized agent -> channel response
@@ -107,7 +88,7 @@ Vera-managed channel -> Vera server runtime -> authorized agent -> channel respo
 ## Persistence model
 
 ### localStorage
-Used mainly for email auto-sync config and processed unread IDs.
+Used for renderer preferences and UI state.
 
 ### electron-store
 Used for cowork settings and stored session metadata.
@@ -120,20 +101,9 @@ Used for Letta environment configuration and user-level app env persistence.
 ## Important cautions
 
 1. Renderer and Electron responsibilities are split; cross-process changes need care.
-2. Unread email automation is useful but still not a full durable queue.
 3. Attachment handling touches both Zoho fetch and Letta file upload flows.
 4. Avoid exposing secrets when touching env/config code.
 5. Session metadata and session status behavior are central to many flows.
-
----
-
-## Current pipeline note
-
-The first safety improvement in the unread email pipeline is:
-
-- **mark email as read only after the auto-created Letta session(s) complete successfully**
-
-This reduces false-success cases where a session starts but later fails.
 
 ---
 

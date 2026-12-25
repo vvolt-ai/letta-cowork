@@ -16,6 +16,7 @@ import {
     cleanupAllSessions,
 } from "./session-lifecycle.js";
 import { handleContinueSession } from "./session-resumption.js";
+import { snapshotChatBrowserGrant } from '../../../services/chat-browser.js';
 import { debug } from "./utils.js";
 import { emitSendProgress } from './send-progress.js';
 import { assertChatImageInputs } from '../../../libs/chat-image-input.js';
@@ -29,7 +30,7 @@ export { cleanupAllSessions, recoverPendingApprovalsForSession, cancelRecoveredR
 /**
  * Handle session-related client events
  */
-export async function handleSessionEvent(event: ClientEvent): Promise<void> {
+export async function handleSessionEvent(event: ClientEvent, fromWorkspace = false): Promise<void> {
     // Prompt payloads can include private inline images; never log them.
     debug(`handleClientEvent: ${event.type}`);
     if (event.type === 'session.start' || event.type === 'session.continue' || event.type === 'session.stopAndContinue') {
@@ -61,16 +62,18 @@ export async function handleSessionEvent(event: ClientEvent): Promise<void> {
 
     if (event.type === "session.continue") {
         emitSendProgress(event.payload, 'preparing');
-        await handleContinueSession(event.payload as Parameters<typeof handleContinueSession>[0]);
+        await handleContinueSession(event.payload as Parameters<typeof handleContinueSession>[0],
+            fromWorkspace ? snapshotChatBrowserGrant(event.payload.sessionId) : undefined);
         return;
     }
 
     if (event.type === "session.stopAndContinue") {
         emitSendProgress(event.payload, 'preparing');
         const payload = event.payload as Parameters<typeof handleContinueSession>[0];
+        const chatBrowserGrant = fromWorkspace ? snapshotChatBrowserGrant(payload.sessionId) : undefined;
         try { await handleStopSession(payload.sessionId); }
         catch (error) { emitSendProgress(payload, 'failed'); throw error; }
-        await handleContinueSession(payload);
+        await handleContinueSession(payload, chatBrowserGrant);
         return;
     }
 

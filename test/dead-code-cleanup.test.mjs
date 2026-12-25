@@ -18,6 +18,10 @@ const retired = [
   'emails/lettaProxy',
   'emails/pdfConverter',
   'emails/express/odoo-handlers',
+  'emails/express',
+  'emails/express/server',
+  'emails/fetchEmails',
+  'ipc/handlers/email-handlers',
   'services/client-tools/runners/fs',
   'services/skill-sync/index',
 ];
@@ -46,7 +50,7 @@ test('canonical feature entrypoints and externally usable compatibility types re
     'src/electron/services/remote-access/remoteAccessSettings.ts',
     'src/ui/features/channels/components/CreateChannelModal.tsx',
     'src/ui/features/chat/components/ConversationViewer/index.tsx',
-    'src/ui/features/email/components/EmailInboxModal/index.tsx',
+    'src/ui/features/vera-workspace/WorkspaceChannels.tsx',
   ])
     assert.ok(existsSync(new URL('../' + file, import.meta.url)), file);
   const ipc = readFileSync(new URL('../src/electron/ipc/index.ts', import.meta.url), 'utf8');

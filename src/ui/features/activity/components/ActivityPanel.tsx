@@ -1,14 +1,20 @@
+import { useState } from 'react';
 import type { PermissionRequest, EphemeralState, AgentDisplayStatus, CoworkSettings } from "../../../store/useAppStore";
 import type { CanUseToolResponse } from "../../../types";
 import { ConversationUsage } from './ConversationUsage';
+import { ChatBrowserPanel } from './ChatBrowserPanel';
 
 interface ActivityPanelProps {
   usageScope?: { conversationId: string; agentId: string; connectionId?: string };
+  browserScope?: string;
+  browserHidden?: boolean;
+  expanded?: boolean;
+  onExpand?: () => void;
+  onClose?: () => void;
   status: AgentDisplayStatus;
   ephemeral?: EphemeralState;
   permissionRequests: PermissionRequest[];
   coworkSettings: CoworkSettings;
-  isEmailConnected: boolean;
   onPermissionResult?: (
     toolUseId: string,
     result: CanUseToolResponse,
@@ -109,17 +115,28 @@ function PermissionsPanel({
 
 export function ActivityPanel({
   usageScope,
+  browserScope,
+  browserHidden,
+  expanded,
+  onExpand,
+  onClose,
   status: _status,
   ephemeral: _ephemeral,
   permissionRequests,
   coworkSettings: _coworkSettings,
-  isEmailConnected: _isEmailConnected,
   onPermissionResult,
 }: ActivityPanelProps) {
+  const [activityOpen, setActivityOpen] = useState(false);
+  const browser = Boolean(browserScope && usageScope && window.electron.chatBrowserOpen);
+  const showActivity = !browser || activityOpen || permissionRequests.length > 0;
   return (
-    <aside className="flex h-full w-full flex-col gap-6 overflow-y-auto px-5 py-6">
-      <PermissionsPanel permissionRequests={permissionRequests} onPermissionResult={onPermissionResult} />
-      {usageScope && <ConversationUsage key={JSON.stringify(usageScope)} {...usageScope} />}
+    <aside className="flex h-full min-h-0 w-full flex-col overflow-hidden">
+      {browser && usageScope && <ChatBrowserPanel key={JSON.stringify([browserScope, usageScope])} target={usageScope} hidden={browserHidden}
+        expanded={expanded} onExpand={onExpand} onClose={onClose} onActivity={() => setActivityOpen(value => !value)} activityOpen={showActivity} />}
+      {showActivity && <div className={`space-y-4 overflow-y-auto px-4 py-3 ${browser ? 'max-h-56 shrink-0 border-t border-[var(--color-border)]' : ''}`}>
+          <PermissionsPanel permissionRequests={permissionRequests} onPermissionResult={onPermissionResult} />
+          {usageScope && <ConversationUsage key={JSON.stringify(usageScope)} {...usageScope} />}
+      </div>}
     </aside>
   );
 }

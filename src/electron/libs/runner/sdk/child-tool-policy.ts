@@ -1,10 +1,12 @@
 import type { getVeraCoworkApiClient } from '../../../api/index.js';
+import { CHAT_BROWSER_TOOLS } from '../../../services/chat-browser-policy.js';
 
 export type ChildVeraApi = Pick<ReturnType<typeof getVeraCoworkApiClient>,
   'isAuthenticated' | 'mcpFetchVisibleTools' | 'mcpInvokeVisibleTool'>;
 
 export const veraGateways = new Set(['VeraMcpListTools', 'VeraMcpCallTool']);
 const ownerOnly = new Set([
+  ...CHAT_BROWSER_TOOLS,
   'Agent', 'Task', 'TaskOutput', 'TaskStop', 'Dispatch', 'Handoff', 'SendAgentMessage',
   'AgentMemory', 'SetWorkingDirectory', 'Wake', 'AskUserQuestion',
   // These start arbitrary subprocesses in Electron's ambient environment.

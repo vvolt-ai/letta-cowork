@@ -38,10 +38,16 @@ the authenticated workspace, and does not transfer login tokens to the renderer.
 It rejects redirects for authenticated requests and does not replay writes on
 authentication failure. Incoming credentials are write-only; the web flow’s new
 webhook capability URL is shown only in the current editor. Zoho consent opens
-at the verified provider in the system browser. No channel bridge runs locally.
+at the verified provider in the system browser. Choose an owned channel and
+enter its primary Zoho mailbox address. The desktop posts both to Vera Server,
+checks the returned channel ID, and opens the returned Zoho consent URL. After
+consent, **Refresh** reads each connected channel’s mailbox metadata separately.
+Vera Server handles the callback and credentials; there is no local Inbox,
+Express listener on port 4321, or desktop OAuth fallback. Existing local data is
+not deleted. No channel bridge runs locally.
 
 ```sh
 bun run transpile:electron
-node --test test/vera-workspace-routes.test.mjs test/vera-workspace-local-scheduler.test.mjs
+node --test test/vera-workspace-routes.test.mjs test/vera-workspace-zoho.test.mjs test/vera-workspace-local-scheduler.test.mjs
 node test/vera-workspace-parity.browser.mjs
 ```

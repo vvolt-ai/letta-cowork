@@ -7,6 +7,7 @@ import { spawn, type ChildProcess } from "child_process";
 import { randomUUID } from "crypto";
 import path from "path";
 import { ipcMain, dialog, shell } from "electron";
+import { getCoworkSettings, updateCoworkSettings, resetCoworkSettings } from "../services/settings/index.js";
 import {
     listLettaConnections,
     listLettaAgents,
@@ -23,11 +24,10 @@ import { listChatComputers } from '../services/letta-runtime/chat-computers.js';
 import {  ipcMainHandle } from "../utils/index.js";
 
 // Import individual handler registrators
-import { registerEmailHandlers } from "./handlers/email-handlers.js";
-import { registerAttachmentHandlers } from "./handlers/attachment-handlers.js";
 import { registerSchedulerHandlers } from "./handlers/scheduler-handlers.js";
 import { registerVeraWorkspaceHandlers } from './handlers/vera-workspace-handlers.js';
 import { registerPersonalDashboardHandlers } from "./handlers/personal-dashboard-handlers.js";
+import { registerChatBrowserHandlers } from './handlers/chat-browser-handlers.js';
 import { registerCodexWorkerHandlers } from './handlers/codex-worker-handlers.js';
 import { registerSkillSyncHandlers } from "./handlers/skill-sync-handlers.js";
 import { registerAgentMigrationHandlers } from "./handlers/agent-migration-handlers.js";
@@ -85,8 +85,8 @@ const lettaCliProcesses = new Map<string, ChildProcess>();
  * Handle all client events (session, permission, etc.)
  * This is the main entry point for IPC event handling
  */
-async function handleClientEvent(event: ClientEvent): Promise<void> {
-    return handleSessionEvent(event);
+async function handleClientEvent(event: ClientEvent, fromWorkspace = false): Promise<void> {
+    return handleSessionEvent(event, fromWorkspace);
 }
 
 /**
@@ -107,11 +107,12 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
     // Register session handlers via ipcMain.on for client events
     ipcMain.on("client-event", (ipcEvent: Electron.IpcMainEvent, event: ClientEvent) => {
         void observeClientEvent(event, async request => {
+            const current = getMainWindow();
+            const fromWorkspace = !REMOTE_APP_ONLY && !!current && !current.isDestroyed() && isStartupSender(ipcEvent.sender, ipcEvent.senderFrame, current.webContents);
             if ((request.type === 'session.start' || request.type === 'session.continue' || request.type === 'session.stopAndContinue') && request.payload.computerDeviceId != null) {
-                const current = getMainWindow();
-                if (REMOTE_APP_ONLY || !current || current.isDestroyed() || !isStartupSender(ipcEvent.sender, ipcEvent.senderFrame, current.webContents)) throw Error('Computer routing unavailable.');
+                if (!fromWorkspace) throw Error('Computer routing unavailable.');
             }
-            await handleClientEvent(request);
+            await handleClientEvent(request, fromWorkspace);
         }, (error, failedEvent) => {
             const operation = failedEvent.type === 'session.stop' || failedEvent.type === 'session.stopAndContinue' ? failedEvent.type : 'client-event';
             console.warn('[ipc] client-event rejected', {operation, code:safeClientEventFailure(error)});
@@ -569,11 +570,13 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
     });
 
     // Register domain-specific handlers
-    registerEmailHandlers();
-    registerAttachmentHandlers();
+    ipcMain.handle("get-cowork-settings", () => getCoworkSettings());
+    ipcMain.handle("update-cowork-settings", (_, updates) => updateCoworkSettings(updates));
+    ipcMain.handle("reset-cowork-settings", () => resetCoworkSettings());
     registerSchedulerHandlers();
     registerVeraWorkspaceHandlers();
     registerPersonalDashboardHandlers();
+    registerChatBrowserHandlers();
     registerCodexWorkerHandlers(mainWindow);
     registerSkillSyncHandlers();
     registerAgentMigrationHandlers();

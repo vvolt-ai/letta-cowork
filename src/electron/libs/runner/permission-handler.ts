@@ -4,9 +4,11 @@ import {
   recordAttachmentApproval,
 } from '../../services/client-tools/runners/_shared/attachmentApproval.js';
 import type { RunnerSession } from './types.js';
+import { CHAT_BROWSER_TOOLS } from '../../services/chat-browser-policy.js';
 import type { CanUseToolResponse } from '@letta-ai/letta-agent-sdk';
 
 export type SendPermissionRequest = (toolUseId: string, toolName: string, input: unknown) => void;
+const BROKERED_BROWSER_TOOLS = new Set<string>(CHAT_BROWSER_TOOLS);
 const READ_ONLY_TOOLS = new Set([
   'DesktopListTools',
   'Read',
@@ -76,6 +78,9 @@ export function createCanUseToolHandler(
 ): (toolName: string, input: unknown, signal?: AbortSignal) => Promise<CanUseToolResponse> {
   return async (toolName, input, signal) => {
     if (signal?.aborted) return { behavior: 'deny', message: 'Cancelled.' };
+    // The tab broker verifies the current page and prompts for mutations even
+    // in Full Access, without accepting reusable session/tool grants.
+    if (BROKERED_BROWSER_TOOLS.has(toolName)) return { behavior: 'allow' };
     // Neither Full Access nor prior grants authorize a question answer or an
     // original-attachment business write. Both need a fresh exact human reply.
     const alwaysHuman =

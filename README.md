@@ -20,14 +20,15 @@ See [per-agent memory checkout, shared mounts and freshness](docs/agent-memory-r
 
 ### Remote-only build
 
-Set `REMOTE_APP_ONLY=true` at build time to show only **Profile** and **Remote Access**, without mounting the full chat/email workspace or starting local email/channel/scheduler automation. GitHub Actions → **Build Electron App** → **Run workflow** exposes a `remote_app_only` checkbox; unchecked/push/PR builds remain full Cowork. See [build flag, CI artifacts and compatibility](docs/remote-app-only.md).
+Set `REMOTE_APP_ONLY=true` at build time to show only **Profile** and **Remote Access**, without mounting the full chat workspace or starting local scheduler automation. GitHub Actions → **Build Electron App** → **Run workflow** exposes a `remote_app_only` checkbox; unchecked/push/PR builds remain full Cowork. See [build flag, CI artifacts and compatibility](docs/remote-app-only.md).
 
 ### Native Agent SDK runtime
 
 The SDK owns chat and delegated-agent model execution, while Cowork preserves its tools, UI approvals, selected account, memory access and remote routing. The copied WS/SSE execution engine is removed; there is no legacy execution fallback.
 
 See [desktop SDK architecture, cancellation, packaging and checks](docs/desktop-agent-sdk-runtime.md).
-The [agent-first workspace](docs/agent-workspace-navigation.md) provides a compact agent rail, complete conversation navigation and direct Memory/Schedules/Remote Access/Emails actions.
+See [browser sharing in desktop chat](docs/chat-browser.md) to let an agent work with a tab from the Activity sidebar.
+The [agent-first workspace](docs/agent-workspace-navigation.md) provides a compact agent rail, complete conversation navigation and direct Memory/Schedules/Remote Access actions.
 See [conversation UX and truthful progress](docs/chat-experience.md) for message boundaries, compact activity details and composer behavior.
 Discover native Vera, governed graph and configured connector tools with [authenticated catalog coverage and access diagnostics](docs/vera-native-tool-access.md). Authentication does not bypass resource permissions, sharing, confirmation or remote-machine readiness.
 Configure MCP servers with the [desktop/web create/edit form contract](docs/mcp-settings.md), including static/OAuth fields and secret-preserving edits.
@@ -59,12 +60,6 @@ letta-cowork/
 │   │   │   ├── telegramBridge.ts
 │   │   │   ├── discordBridge.ts
 │   │   │   └── slackBridge.ts
-│   │   ├── emails/              # Email integration
-│   │   │   ├── express.ts       # Local OAuth server
-│   │   │   ├── fetchEmails.ts   # Email API operations
-│   │   │   ├── helper.ts        # Email utilities
-│   │   │   ├── types.ts         # Email type definitions
-│   │   │   └── zohoApi.ts       # Zoho Mail API
 │   │   └── libs/                # Core libraries
 │   │       ├── runner/          # Native SDK runner and lifecycle adapter
 │   │       └── runtime-state.ts # Runtime state management
@@ -115,15 +110,15 @@ local settings/session files remain untouched; channel execution belongs to Vera
 ### Email Integration
 
 Agents use [Vera MCP](docs/vera-native-tool-access.md) with an authorized Zoho
-email channel for mailbox reads, attachments, and drafts. There is no local
-HTTP mailbox API or agent email sending. The existing desktop email UI and its
-local OAuth callback on port 4321 are separate.
+email channel for mailbox reads, attachments, and drafts. Connect the primary
+mailbox under **Settings → Messaging channels**; Vera Server handles OAuth,
+credential storage and mailbox validation. The Desktop Inbox and local Express
+listener on port 4321 are retired.
 
 ### Agent Skills
 
 | Skill | Description | Documentation |
 |-------|-------------|---------------|
-| **mails** | Zoho Mail local operations | [skills/mails/SKILL.md](skills/mails/SKILL.md) |
 | **neo4j-email** | Neo4j email schema integration | [skills/neo4j-email/SKILL.md](skills/neo4j-email/SKILL.md) |
 | **odoo** | Odoo ERP operations | [skills/odoo/SKILL.md](skills/odoo/SKILL.md) |
 | **pdf-reader** | PDF document processing | [skills/pdf-reader/SKILL.md](skills/pdf-reader/SKILL.md) |
@@ -230,12 +225,6 @@ Without a complete saved key and endpoint, the usual environment fallback applie
 # LETTA_API_KEY=dummy  # Local server ignores this
 ```
 
-**Email Server Configuration:**
-
-```bash
-EMAIL_SERVER_BASE_URL=http://localhost:8000
-```
-
 **Note:** A signed-in Vera account is the normal runtime path. For local development without Vera, see `.env.example` for direct Letta configuration.
 
 ---
@@ -322,7 +311,7 @@ Vera Cowork uses [`@letta-ai/letta-code-sdk`](https://www.npmjs.com/package/@let
 - **Electron Main Process**: Handles IPC, window management, native integrations
 - **React Frontend**: UI components built with React 19, Zustand for state management
 - **Bridge System**: Modular messaging platform integrations (WhatsApp, Telegram, Discord, Slack)
-- **Email System**: Local Express server for OAuth and Zoho Mail API operations
+- **Email System**: Vera-managed Zoho channels and server-side OAuth
 - **Skill System**: Downloadable agent skills for specialized tasks
 
 ---
@@ -343,7 +332,6 @@ Each messaging platform can be configured through the UI:
 | `LETTA_API_KEY` | Optional direct Letta key for offline/local fallback | Not required when signed in to Vera |
 | `LETTA_BASE_URL` | Direct fallback Letta endpoint | `https://api.letta.com` |
 | `LETTA_AGENT_ID` | Optional direct fallback agent | Selected in Cowork |
-| `EMAIL_SERVER_BASE_URL` | Email server URL | `http://localhost:8000` |
 | `DEBUG_IPC` | Enable IPC debugging | `false` |
 | `LETTA_NO_SYNC` | Disable sync | `false` |
 

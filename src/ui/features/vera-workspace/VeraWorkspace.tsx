@@ -63,7 +63,7 @@ function ScopedWorkspace({ mode, user, organizationId, portal }: { mode: Mode; u
     return {
       portal,
       token: () => session,
-      connectZoho: () => window.electron.veraWorkspaceConnectZoho(session),
+      connectZoho: (channelId: string, mailboxEmail: string) => window.electron.veraWorkspaceConnectZoho(session, channelId, mailboxEmail),
       async api<T>(path: string, options: RequestInit = {}): Promise<T> {
         options.signal?.throwIfAborted();
         if (options.body !== undefined && typeof options.body !== 'string') throw Error('Expected a JSON request.');

@@ -129,7 +129,7 @@ function AfterSaveNote({ activeSetupProvider, isWhatsAppRoute, editingChannel }:
   } else if (activeSetupProvider === 'whatsapp_business') {
     body = 'Vera will use the company-managed Meta app, access token, Graph API version, and webhook settings. No QR scan is needed.';
   } else if (activeSetupProvider === 'email') {
-    body = 'Click Connect Zoho Mail on the saved channel card to authorize the mailbox. The channel is not fully connected until OAuth is completed.';
+    body = 'Enter the primary Zoho mailbox address on the saved channel card, then click Connect Zoho Mail. Vera verifies the selected mailbox before connecting it.';
   }
 
   return (

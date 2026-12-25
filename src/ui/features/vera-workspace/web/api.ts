@@ -8,7 +8,7 @@ type WorkspaceTransport = {
   api: <T>(path: string, options?: RequestInit, retryOnUnauthorized?: boolean) => Promise<T>;
   /** Non-secret identity epoch used by the matching web components. */
   token: () => string;
-  connectZoho: () => Promise<void>;
+  connectZoho: (channelId: string, mailboxEmail: string) => Promise<void>;
   portal: HTMLElement;
 };
 

@@ -61,13 +61,23 @@ export function registerVeraWorkspaceHandlers() {
     }
   });
 
-  register('connect-zoho', async (session) => {
+  register('connect-zoho', async (session, channelId, mailboxEmail) => {
     const api = getVeraCoworkApiClient();
     if (!api.isAuthenticated() || workspaceSession(api) !== session) throw Error('Workspace session changed');
-    const result = await api.request<{ auth_url?: string; authUrl?: string }>('/channels/email/oauth/connect', { rejectRedirects: true, retryAuthentication: false }).catch(() => {
-      throw Error('Vera could not confirm Zoho connection setup. Refresh channel status before trying again.');
+    if (typeof channelId !== 'string' || !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(channelId) ||
+        typeof mailboxEmail !== 'string' || mailboxEmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(mailboxEmail)) {
+      throw Error('Select a channel and enter its primary Zoho mailbox address.');
+    }
+    const result = await api.request<{ channelId?: string; auth_url?: string; authUrl?: string }>('/channels/email/oauth/connect', {
+      method: 'POST', body: { channelId, mailboxEmail }, rejectRedirects: true, retryAuthentication: false,
+    }).catch((error: { httpStatus?: number }) => {
+      const status = error?.httpStatus;
+      if (status === 401) throw Error('Sign in to Vera again.');
+      if (status === 403) throw Error('You do not have permission to connect this channel.');
+      throw Error(`Vera could not start Zoho connection${Number.isInteger(status) ? ` (HTTP ${status})` : ''}. Refresh channel status before trying again.`);
     });
-    if (api !== getVeraCoworkApiClient() || workspaceSession(api) !== session) throw Error('Workspace session changed');
+    if (api !== getVeraCoworkApiClient() || !api.isAuthenticated() || workspaceSession(api) !== session) throw Error('Workspace session changed');
+    if (result?.channelId !== channelId) throw Error('Vera did not confirm the selected Zoho channel.');
     try {
       const url = new URL(result.auth_url || result.authUrl || '');
       if (url.protocol !== 'https:' || url.port || url.username || url.password || url.pathname !== '/oauth/v2/auth' || !/^accounts\.zoho\.(?:com|eu|in|com\.au|jp|ca|sa|com\.cn)$/.test(url.hostname)) throw Error('Invalid OAuth URL');

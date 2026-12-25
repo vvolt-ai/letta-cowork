@@ -11,6 +11,7 @@ const local = 'b0000000-0000-4000-8000-000000000004';
 const delivery = 'b0000000-0000-4000-8000-000000000005';
 const run = 'b0000000-0000-4000-8000-000000000006';
 const draft = 'b0000000-0000-4000-8000-000000000007';
+const connectedMail = 'b0000000-0000-4000-8000-000000000008';
 const agent = { id: 'agent-fixture', name: 'Fixture assistant' };
 const now = new Date().toISOString();
 const task = { id: inbound, name: 'Fixture inbound', scheduleType: 'inbound_webhook', executionTarget: 'server', processingMode: 'jev', agentId: agent.id, cronExpression: '', enabled: true };
@@ -24,7 +25,10 @@ globals.electron = {
     if (user !== 'fixture-user' || org !== 'fixture-org') throw Error('Wrong identity');
     return 'fixture-session';
   },
-  veraWorkspaceConnectZoho: async () => { calls.push({ method: 'OPEN', path: 'zoho' }); },
+  veraWorkspaceConnectZoho: async (session, channelId, mailboxEmail) => {
+    if (session !== 'fixture-session') throw Error('Wrong session');
+    calls.push({ method: 'OPEN', path: 'zoho', body: { channelId, mailboxEmail } });
+  },
   veraWorkspaceRequest: async (session, method, path, json) => {
     if (session !== 'fixture-session') return { ok: false, status: 401, message: 'Wrong session' };
     calls.push({method, path, body: json ? JSON.parse(json) : undefined});
@@ -34,9 +38,10 @@ globals.electron = {
       {id: owned, name: 'Fixture Discord', provider: 'discord', config: {defaultAgentId:agent.id}, hasCredentials: true, access: {owner:true}},
       {id: shared, name: 'Shared Telegram', provider: 'telegram', config: {defaultAgentId:agent.id}, access: {owner:false,permission:'read'}},
       {id: draft, name: 'Fixture mail', provider: 'email', config: {}, hasCredentials: false, access: {owner:true}},
+      {id: connectedMail, name: 'Other connected mailbox', provider: 'email', config: {}, hasCredentials: true, access: {owner:true}},
     ]);
     if (url.pathname === '/channels/runtime/status') return add({channels:[{channelId:owned,status:'connected'}]});
-    if (url.pathname === '/channels/email/tokens') return add(null);
+    if (url.pathname === `/channels/${connectedMail}/credentials`) return add({ channelId: connectedMail, email: 'connected@example.invalid', hasCredentials: true });
     if (['/channels/organization','/users/organization','/channels/whatsapp-business/senders','/letta/connections','/letta/conversations',`/channels/${owned}/shares`].includes(url.pathname)) return add([]);
     if (url.pathname === '/schedules' && method === 'GET') {
       const type = url.searchParams.get('scheduleType');

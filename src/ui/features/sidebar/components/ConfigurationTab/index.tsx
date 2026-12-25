@@ -2,7 +2,6 @@ import { memo, useEffect, useState } from "react";
 
 import { VeraWorkspace, type VeraWorkspaceIdentity } from '../../../vera-workspace/VeraWorkspace';
 import { BusinessRoleSettings } from './BusinessRoleSettings';
-import { IntegrationList } from "../IntegrationList";
 import type { RemoteAccessSettings, RemoteAccessState } from '../../../../../electron/services/remote-access/types';
 
 interface ConfigurationTabProps {
@@ -15,12 +14,6 @@ interface ConfigurationTabProps {
   onOpenLettaCli: () => void;
   onOpenMcpServers: () => void;
   onOpenSuperAdmin?: () => void;
-  isEmailConnected: boolean;
-  unreadLabel: string;
-  onConnectEmail: () => void;
-  onDisconnectEmail: () => void;
-  onOpenEmailView: () => void;
-  onRefreshEmails: () => void;
 }
 
 interface CoworkSettings {
@@ -104,13 +97,7 @@ function Panel({ children, className = "" }: { children: React.ReactNode; classN
 export const ConfigurationTab = memo(function ConfigurationTab({
   section = "all",
   onOpenSuperAdmin,
-  isEmailConnected,
-  unreadLabel,
-  onConnectEmail,
-  onDisconnectEmail,
-  onOpenEmailView,
   workspaceUser,
-  onRefreshEmails,
 }: ConfigurationTabProps) {
   const [profile, setProfile] = useState({
     firstName: '',
@@ -455,22 +442,12 @@ export const ConfigurationTab = memo(function ConfigurationTab({
 
       {(section === "all" || section === "communication") ? <Section
         title="Communication"
-        description="Connect where Cowork should listen and respond. Channels are for chat platforms; email automation handles mailbox workflows."
+        description="Connect chat platforms and Zoho Mail through Vera Server."
         hideHeading={section !== "all"}
       >
         <div className="grid gap-3">
           <Panel className="md:col-span-2">
             <VeraWorkspace mode="channels" user={workspaceUser ?? null} />
-          </Panel>
-          <Panel className="md:col-span-2">
-            <IntegrationList
-              isEmailConnected={isEmailConnected}
-              unreadLabel={unreadLabel}
-              onConnect={onConnectEmail}
-              onDisconnect={onDisconnectEmail}
-              onOpenInbox={onOpenEmailView}
-              onRefresh={onRefreshEmails}
-            />
           </Panel>
         </div>
       </Section> : null}

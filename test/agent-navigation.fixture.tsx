@@ -161,7 +161,6 @@ function Fixture() {
           }}
           onOpenSchedules={() => setView('Schedules')}
           onOpenRemote={() => setView('Remote Access')}
-          onOpenEmails={() => setView('Emails')}
           onOpenSettings={() => setView('Settings')}
         />
       </div>

@@ -12,12 +12,9 @@ import { Sidebar } from "./features/sidebar/components/Sidebar";
 import { useAutoRecoverStuckRuns } from "./hooks/useAutoRecoverStuckRuns";
 import { useIPC } from "./hooks/useIPC";
 import { useMessageWindow } from "./hooks/useMessageWindow";
-import { useZohoEmail } from "./hooks/useZohoEmail";
 import { useAppStore } from "./store/useAppStore";
 import type { ServerEvent } from "./types";
 import type { VerifiedLinkedConversation } from '../shared/cowork-conversation-link';
-import { useEmailAsInput } from "./hooks/useEmailAsInput";
-import { useEmailSelection } from "./hooks/useEmailSelection";
 import { ConfigurationTab } from "./features/sidebar/components/ConfigurationTab";
 import { SkillsPanel } from "./features/skills/SkillsPanel";
 import { VeraWorkspace } from './features/vera-workspace/VeraWorkspace';
@@ -25,7 +22,6 @@ import { DashboardWorkspace } from "./features/dashboard/DashboardWorkspace";
 import { SkillDownloadDialog } from "./features/settings/components/SkillDownloadDialog";
 import { useDownloadSkill } from "./hooks/useDownloadSkill";
 import { GlobalErrorToast } from "./features/system/components/GlobalErrorToast";
-import { EmailDetailsDialog } from "./features/email/components/EmailDetailsDialog";
 import { MemoryDialog } from "./features/settings/components/MemoryDialog";
 import { McpSettings } from "./features/settings/components/McpSettings";
 import { SecretManager } from "./features/settings/components/SecretManager/SecretManager";
@@ -33,7 +29,6 @@ import { EnvironmentSettings } from "./features/settings/components/EnvironmentS
 import { ChangeEnv } from "./features/settings/components/ChangeEnv";
 import { useSessionController } from "./hooks/useSessionController";
 import { useCoworkSettings } from "./hooks/useCoworkSettings";
-import { useProcessEmailToAgent } from "./hooks/useProcessEmailToAgent";
 import { useAuth } from "./hooks/useAuth";
 import { SessionNotifications } from "./features/system/components/SessionNotifications";
 import {AppUpdateNotice,AppUpdatesPanel} from './features/updates/DesktopUpdates';
@@ -78,6 +73,7 @@ function FullApp() {
   const [hasNewMessages, setHasNewMessages] = useState(false);
   const [lettaEnvOpen, setLettaEnvOpen] = useState(false);
   const [isActivityOpen, setIsActivityOpen] = useState(false);
+  const [isActivityExpanded, setIsActivityExpanded] = useState(false);
   const [isProjectOpen, setIsProjectOpen] = useState(false);
   const [showConfiguration, setShowConfiguration] = useState(false);
   const [showSkills, setShowSkills] = useState(false);
@@ -128,69 +124,6 @@ function FullApp() {
   const handleServerEvent = useAppStore((s) => s.handleServerEvent);
   const hasEmptySessionList = useAppStore((s) => s.sessionsLoaded && !s.activeSessionId && Object.keys(s.sessions).length === 0);
   const { coworkSettings, updateCoworkSettings } = useCoworkSettings();
-
-  // Email APIs
-  const {
-    accountId,
-    folderId,
-    emails: zohoEmailsResponse,
-    fetchEmailById: loadEmailById,
-    markMessagesAsRead,
-    isMailConnected,
-    isFetchingEmailContent,
-    refetchEmails,
-    refreshEmailsForFolder,
-    connectEmail,
-    disconnectEmail,
-    fetchMoreEmails,
-    hasMoreEmails,
-    isLoadingMoreEmails,
-  } = useZohoEmail();
-
-  // State to track newly created conversations for email modal
-  const [newlyCreatedConversations, setNewlyCreatedConversations] = useState<Map<string, { conversationId: string; agentId?: string; }>>(new Map());
-
-  // Debug: log when state changes
-  useEffect(() => {
-    console.log(`[App] newlyCreatedConversations updated, size: ${newlyCreatedConversations.size}`);
-    newlyCreatedConversations.forEach((value, key) => {
-      console.log(`[App]   - ${key}: ${value.conversationId}`);
-    });
-  }, [newlyCreatedConversations]);
-
-  const { processEmailToAgent, processingEmailId, awaitingConversationEmailId, errorEmailId } = useProcessEmailToAgent(
-    useCallback((emailKey: string, conversationId: string, agentId?: string) => {
-      console.log(`[App] Conversation created callback for email ${emailKey}: ${conversationId}`);
-      setNewlyCreatedConversations(prev => {
-        const newMap = new Map(prev);
-        newMap.set(emailKey, { conversationId, agentId });
-        console.log(`[App] Updated newlyCreatedConversations, new size: ${newMap.size}`);
-        return newMap;
-      });
-    }, [])
-  );
-
-  const { setEmailAsInput, isLoading: isProcessingEmailInput } = useEmailAsInput();
-  const {
-    isEmailDetailsOpen,
-    isEmailDetailsLoading,
-    emailDetailsError,
-    viewingEmail,
-    emailDetails,
-    setIsEmailDetailsOpen,
-    handleViewEmail: _handleViewEmail,
-  } = useEmailSelection({
-    fetchEmailById: loadEmailById,
-    markMessagesAsRead,
-    refreshEmailsForFolder,
-  });
-  const emails = zohoEmailsResponse?.data ?? [];
-  // Handler for loading more emails
-  const handleLoadMoreEmails = useCallback(() => {
-    if (folderId && hasMoreEmails && !isLoadingMoreEmails) {
-      fetchMoreEmails(folderId);
-    }
-  }, [folderId, hasMoreEmails, isLoadingMoreEmails, fetchMoreEmails]);
 
   // Store handlePartialMessages in a ref so it can be used in onEvent before useMessageWindow is called
   const handlePartialMessagesRef = useRef<((event: ServerEvent) => void) | null>(null);
@@ -564,6 +497,8 @@ function FullApp() {
       <WorkspaceLayout
         sidebarWidth={sidebarWidth}
         activityWidthClassName={isProjectOpen ? "lg:w-[400px] xl:w-[480px]" : undefined}
+        resizableActivity={isActivityOpen && !isProjectOpen}
+        activityExpanded={isActivityExpanded}
         minSidebarWidth={MIN_SIDEBAR_WIDTH}
         maxSidebarWidth={MAX_SIDEBAR_WIDTH}
         onSidebarWidthChange={handleSidebarWidthChange}
@@ -582,29 +517,11 @@ function FullApp() {
             lettaEnvOpen={lettaEnvOpen}
             onLettaEnvOpenChange={setLettaEnvOpen}
             onDeleteSession={handleDeleteSession}
-            onConnectEmail={connectEmail}
-            onDisconnectEmail={disconnectEmail}
-            isEmailConnected={isMailConnected}
-            refetchEmails={refetchEmails}
-            emails={emails}
-            onUseEmailAsInput={setEmailAsInput}
-            isProcessingEmailInput={isProcessingEmailInput}
-            isFetchingEmails={isFetchingEmailContent}
-            accountId={accountId}
-            folderId={folderId}
-            onProcessEmailToAgent={processEmailToAgent}
-            processingEmailId={processingEmailId}
-            awaitingConversationEmailId={awaitingConversationEmailId}
-            errorEmailId={errorEmailId}
-            newlyCreatedConversations={newlyCreatedConversations}
             onOpenSettings={() => {
               setSettingsSection("profile");
               setShowSettings(true);
               setIsActivityOpen(false);
             }}
-            hasMoreEmails={hasMoreEmails}
-            isLoadingMoreEmails={isLoadingMoreEmails}
-            onLoadMoreEmails={handleLoadMoreEmails}
             userEmail={user?.email}
             organizations={(user?.memberships ?? []).map((membership) => ({
               id: membership.organizationId,
@@ -650,12 +567,6 @@ function FullApp() {
                   setShowSchedules(false);
                   setShowSkills(false);
                 }}
-                isEmailConnected={isMailConnected}
-                unreadLabel={""}
-                onConnectEmail={connectEmail}
-                onDisconnectEmail={disconnectEmail}
-                onOpenEmailView={() => setShowConfiguration(false)}
-                onRefreshEmails={refetchEmails}
               />
             </InnerPageLayout>
           ) : (
@@ -701,11 +612,15 @@ function FullApp() {
           ) : isActivityOpen ? (
             <ActivityPanel
               usageScope={activeSessionId && activeSession?.agentId ? { conversationId: activeSessionId, agentId: activeSession.agentId, connectionId: activeSession.lettaConnectionId } : undefined}
+              browserScope={isAuthenticated && !isSwitchingOrganization && !activeSession?.computerDeviceId && !showDashboard ? navigationScope : undefined}
+              browserHidden={showSettings || isMemoryOpen || showConfiguration || showSkills || showSchedules || showSuperAdmin}
+              expanded={isActivityExpanded}
+              onExpand={() => setIsActivityExpanded(value => !value)}
+              onClose={() => { setIsActivityExpanded(false); setIsActivityOpen(false); }}
               status={agentStatus}
               ephemeral={ephemeralState}
               permissionRequests={permissionRequests}
               coworkSettings={coworkSettings}
-              isEmailConnected={isMailConnected}
               onPermissionResult={handlePermissionResult}
             />
           ) : null
@@ -773,12 +688,6 @@ function FullApp() {
                 onOpenLettaCli={() => { }}
                 onOpenMcpServers={() => { }}
                 onOpenSuperAdmin={() => setSettingsSection("administration")}
-                isEmailConnected={isMailConnected}
-                unreadLabel=""
-                onConnectEmail={connectEmail}
-                onDisconnectEmail={disconnectEmail}
-                onOpenEmailView={() => setShowSettings(false)}
-                onRefreshEmails={refetchEmails}
               />
             </InnerPageLayout>
           )}
@@ -824,14 +733,6 @@ function FullApp() {
         onReset={resetSkillForm}
       />
 
-      <EmailDetailsDialog
-        open={isEmailDetailsOpen}
-        onOpenChange={setIsEmailDetailsOpen}
-        email={viewingEmail}
-        details={emailDetails}
-        loading={isEmailDetailsLoading}
-        error={emailDetailsError}
-      />
     </>
   );
 }

@@ -15,6 +15,7 @@ import { agentMemoryTool } from './runners/agentMemory.js';
 import { setWorkingDirectoryTool } from "./runners/setWorkingDirectory.js";
 import { bashTool } from "./runners/bash.js";
 import { browserTools } from "./runners/browser.js";
+import { chatBrowserTools } from './runners/chat-browser.js';
 import { fileManagerTools } from "./runners/fileManager.js";
 import { codingTools } from "./runners/coding.js";
 import { lettaCodeTools } from "./runners/letta_tools/index.js";
@@ -80,6 +81,7 @@ for (const tool of codingTools) register(tool);
 for (const tool of veraMcpTools) register(tool);
 register(safetyAuditListOwnTool);
 for (const tool of browserTools) register(tool);
+for (const tool of chatBrowserTools) register(tool);
 for (const tool of fileManagerTools) register(tool);
 register(toolTraceSearchTool);
 register(runTimelineTool);
@@ -110,8 +112,10 @@ const NATIVE_AUTO_REPLACEMENTS = new Set([
     ...lettaCodeTools.filter(tool => tool.name !== 'AskUserQuestion').map(tool => tool.name),
     'Bash', 'Agent', 'SetWorkingDirectory',
 ]);
-export function getClientToolsForWire(options?: { nativeAuto?: boolean }): ClientToolWireDef[] {
-    return Array.from(registry.values()).filter(tool => !LEGACY_DELEGATION_TOOLS.has(tool.name) && (!options?.nativeAuto || !NATIVE_AUTO_REPLACEMENTS.has(tool.name))).map((t) => ({
+const sharedBrowserNames = new Set(chatBrowserTools.map(tool => tool.name));
+const standaloneBrowserNames = new Set(browserTools.map(tool => tool.name));
+export function getClientToolsForWire(options?: { nativeAuto?: boolean; chatBrowser?: boolean }): ClientToolWireDef[] {
+    return Array.from(registry.values()).filter(tool => (!sharedBrowserNames.has(tool.name) || options?.chatBrowser) && (!options?.chatBrowser || !standaloneBrowserNames.has(tool.name)) && !LEGACY_DELEGATION_TOOLS.has(tool.name) && (!options?.nativeAuto || !NATIVE_AUTO_REPLACEMENTS.has(tool.name))).map((t) => ({
         name: t.name,
         description: t.description,
         parameters: t.parameters,
@@ -121,6 +125,8 @@ export function getClientToolsForWire(options?: { nativeAuto?: boolean }): Clien
 import { localToolFailure } from './tool-error-details.js';
 
 export async function runClientTool(name: string, args: Record<string, unknown>, ctx: ToolRunContext): Promise<ToolRunResult> {
+    // Keep website content and input out of extension hooks and local tool traces.
+    if (sharedBrowserNames.has(name)) return registry.get(name)!.run(args, ctx);
     if(ctx.agentId&&ctx.agentMemory){try{const memory=await ctx.agentMemory.snapshot();ctx=memory.agentId===ctx.agentId?{...ctx,memoryDir:memory.memoryDir??undefined}:{...ctx,memoryDir:undefined,agentMemory:undefined};}catch{ctx={...ctx,memoryDir:undefined};}}
     return runWithRuntimeContext({
         ...getRuntimeContext(),

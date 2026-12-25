@@ -12,7 +12,6 @@ export type LettaEnvConfig = {
 };
 
 const USER_ENV_PATH = join(homedir(), ".letta-cowork.env");
-const DEFAULT_EMAIL_SERVER_BASE_URL = "https://zoho.ngrok.app";
 
 function quoteEnvValue(value: string): string {
   if (/^[A-Za-z0-9_./:-]+$/.test(value)) return value;
@@ -88,9 +87,6 @@ export function initializeLettaEnv(): void {
     else delete process.env.LETTA_AGENT_ID;
   }
 
-  if (!process.env.EMAIL_SERVER_BASE_URL?.trim()) {
-    process.env.EMAIL_SERVER_BASE_URL = DEFAULT_EMAIL_SERVER_BASE_URL;
-  }
 
   if (!process.env.LETTA_BASE_URL) {
     process.env.LETTA_BASE_URL = "https://api.letta.com";

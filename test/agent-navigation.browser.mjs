@@ -1,31 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
 import { mkdir } from 'node:fs/promises';
+import { createServer } from 'vite';
 const { chromium } = await import(process.argv[2] || 'playwright');
-const origin = 'http://127.0.0.1:5197';
-const dev = spawn(
-  'bun',
-  ['run', 'dev:react', '--host', '127.0.0.1', '--port', '5197', '--strictPort'],
-  { detached: true, stdio: ['ignore', 'pipe', 'pipe'] },
-);
-let output = '';
-dev.stdout.on('data', (v) => (output += v));
-dev.stderr.on('data', (v) => (output += v));
+const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false } });
 let browser;
 try {
-  let ready = false;
-  for (let i = 0; i < 100; i++) {
-    if (dev.exitCode !== null) throw Error('Fixture server stopped: ' + output.slice(-1000));
-    try {
-      const r = await fetch(origin + '/test/agent-navigation.fixture.html');
-      if (r.ok) {
-        ready = true;
-        break;
-      }
-    } catch {}
-    await new Promise((r) => setTimeout(r, 100));
-  }
-  assert(ready, 'Local fixture server did not start');
+  await server.listen();
+  const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
   browser = await chromium.launch({ headless: true, channel: 'chrome' });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } }),
     outside = [],
@@ -79,7 +60,7 @@ try {
   const actions = await page.locator('.agentActions button').allTextContents();
   assert.deepEqual(
     actions.map((s) => s.trim()),
-    ['Dashboards', 'Schedules', 'Remote Access', 'Emails', 'New chat'],
+    ['Dashboards', 'Schedules', 'Remote Access', 'New chat'],
   );
   await chat.fill('Draft on active research');
   await choose('Shelly').click();
@@ -100,7 +81,7 @@ try {
   await page.getByRole('button', { name: 'New chat', exact: true }).click();
   assert.equal(await page.evaluate(() => window.navigationFixture.snapshot().modelCalls), 0);
   assert((await page.evaluate(() => window.navigationFixture.calls)).includes('new-chat:agent-b'));
-  for (const view of ['Schedules', 'Remote Access', 'Emails']) {
+  for (const view of ['Schedules', 'Remote Access']) {
     await page.getByRole('button', { name: view, exact: true }).click();
     await page.getByRole('heading', { name: view, exact: true }).waitFor();
   }
@@ -228,7 +209,5 @@ try {
   );
 } finally {
   await browser?.close();
-  try {
-    process.kill(-dev.pid, 'SIGTERM');
-  } catch {}
+  await server.close();
 }

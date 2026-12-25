@@ -5,8 +5,8 @@ const id = '[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}';
 const match = (value: string) => new RegExp(`^${value}$`);
 const rules: Partial<Record<WorkspaceMethod, RegExp[]>> = {
   GET: [
-    match('/channels/(accessible|organization|runtime/status|email/tokens|whatsapp-business/senders)'),
-    match(`/channels/${id}/shares`), match('/letta/(agents|connections|conversations)'), match('/users/organization'),
+    match('/channels/(accessible|organization|runtime/status|whatsapp-business/senders)'),
+    match(`/channels/${id}/(shares|credentials)`), match('/letta/(agents|connections|conversations)'), match('/users/organization'),
     match('/public-access'), match('/user-backgrounds/me'), match('/schedules(/jev/status)?'),
     match(`/schedules/${id}(/webhook|/history|/webhook-input-shape|/flow-executions/${id})?`),
   ],

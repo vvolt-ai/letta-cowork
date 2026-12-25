@@ -1,8 +1,6 @@
-import { memo, useCallback, useEffect, useState } from 'react';
-import { EmailInboxModal } from '../../../email/components/EmailInboxModal';
+import { memo, useState } from 'react';
 import { ResumeSessionDialog } from '../index';
 import { AgentWorkspaceNavigation } from '../AgentWorkspaceNavigation';
-import type { ZohoEmail } from '../../../../types';
 
 export interface SidebarProps {
   connected: boolean;
@@ -18,25 +16,6 @@ export interface SidebarProps {
   lettaEnvOpen: boolean;
   onLettaEnvOpenChange: (open: boolean) => void;
   onDeleteSession: (sessionId: string) => void;
-  onConnectEmail: () => void;
-  onDisconnectEmail: () => void;
-  isEmailConnected: boolean;
-  refetchEmails: () => void;
-  emails: ZohoEmail[];
-  onUseEmailAsInput: (email: ZohoEmail) => void;
-  isProcessingEmailInput?: boolean;
-  isFetchingEmails: boolean;
-  accountId: string;
-  folderId: string;
-  selectedAgentId?: string;
-  onProcessEmailToAgent?: (email: ZohoEmail, agentId: string) => void;
-  processingEmailId?: string | null;
-  awaitingConversationEmailId?: string | null;
-  errorEmailId?: string | null;
-  newlyCreatedConversations?: Map<string, { conversationId: string; agentId?: string }>;
-  hasMoreEmails?: boolean;
-  isLoadingMoreEmails?: boolean;
-  onLoadMoreEmails?: () => void;
   userEmail?: string;
   organizations?: Array<{ id: string; name: string; role: string }>;
   currentOrganizationId?: string;
@@ -45,20 +24,9 @@ export interface SidebarProps {
   onOrganizationChange?: (id: string) => void | Promise<void>;
   onLogout?: () => void;
 }
+const ignoreAgentSelection = () => {};
 export const Sidebar = memo(function Sidebar(props: SidebarProps) {
   const [resumeSessionId, setResumeSessionId] = useState<string | null>(null);
-  const [showEmailView, setShowEmailView] = useState(false),
-    [selectedAgent, setSelectedAgent] = useState(props.selectedAgentId ?? '');
-  useEffect(() => {
-    if (!props.isEmailConnected) setShowEmailView(false);
-  }, [props.isEmailConnected]);
-  const handleAgent = useCallback(
-    (id: string, name?: string) => {
-      setSelectedAgent(id);
-      props.onAgentSelection?.(id, name);
-    },
-    [props.onAgentSelection],
-  );
   const footer = (
     <div className='agentAccountControls'>
       {(props.organizations?.length ?? 0) > 0 ? (
@@ -108,9 +76,8 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         onOpenSchedules={() => props.onOpenSchedules?.()}
         onOpenDashboard={() => props.onOpenDashboard?.()}
         onOpenRemote={() => props.onOpenRemoteAccess?.()}
-        onOpenEmails={() => setShowEmailView(true)}
         onShowChat={() => props.onShowChat?.()}
-        onSelectedAgentChange={handleAgent}
+        onSelectedAgentChange={props.onAgentSelection ?? ignoreAgentSelection}
       />
       <ResumeSessionDialog
         open={!!resumeSessionId}
@@ -118,28 +85,6 @@ export const Sidebar = memo(function Sidebar(props: SidebarProps) {
         onOpenChange={(open) => {
           if (!open) setResumeSessionId(null);
         }}
-      />
-      <EmailInboxModal
-        open={showEmailView}
-        onOpenChange={setShowEmailView}
-        emails={props.emails}
-        isServerConnected={props.connected}
-        isEmailConnected={props.isEmailConnected}
-        isFetching={props.isFetchingEmails}
-        onUseEmailAsInput={props.onUseEmailAsInput}
-        isProcessingEmailInput={props.isProcessingEmailInput}
-        selectedAgentId={selectedAgent}
-        onProcessEmailToAgent={props.onProcessEmailToAgent}
-        processingEmailId={props.processingEmailId}
-        awaitingConversationEmailId={props.awaitingConversationEmailId}
-        errorEmailId={props.errorEmailId}
-        newlyCreatedConversations={props.newlyCreatedConversations}
-        onRefresh={props.refetchEmails}
-        hasMore={props.hasMoreEmails}
-        isLoadingMore={props.isLoadingMoreEmails}
-        onLoadMore={props.onLoadMoreEmails}
-        accountId={props.accountId || undefined}
-        folderId={props.folderId || undefined}
       />
     </>
   );

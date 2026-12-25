@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { CHANNEL_PROVIDERS } from '../../constants';
 import type { Channel, EmailTokenMetadata, LettaAgent, RuntimeStatus } from '../../types';
 import { displayChannelAgentName, displayEmailIdentity, getRuntimeDotClass, getRuntimeLabel } from '../../utils';
@@ -15,7 +16,7 @@ type ChannelCardProps = {
   onDelete: (channel: Channel) => void;
   onStart: (channel: Channel) => void;
   onStop: (channel: Channel) => void;
-  onConnectZohoMail: () => void;
+  onConnectZohoMail: (channel: Channel, mailboxEmail: string) => void;
   onDisconnectZohoMail: (channel: Channel) => void;
   onRefreshZohoMail: () => void;
 };
@@ -37,6 +38,7 @@ export function ChannelCard({
   onDisconnectZohoMail,
   onRefreshZohoMail,
 }: ChannelCardProps) {
+  const [mailboxEmail, setMailboxEmail] = useState('');
   const provider = CHANNEL_PROVIDERS.find((item) => item.provider === channel.provider);
   const isEmail = channel.provider === 'email';
   const metadataMatchesChannel = emailTokenMetadata?.channelId === channel.id;
@@ -66,6 +68,15 @@ export function ChannelCard({
         {isEmail && connectedEmail ? <p>Connected email: {connectedEmail}</p> : null}
         {isEmail && !connectedEmail && connectedAccount ? <p>Connected account: {connectedAccount}</p> : null}
         {isEmail && metadataMatchesChannel && emailTokenMetadata?.updatedAt ? <p>Connected updated: {new Date(emailTokenMetadata.updatedAt).toLocaleString()}</p> : null}
+        {isOwner && isEmail ? (
+          <form onSubmit={(event) => {
+            event.preventDefault();
+            if (!saving && mailboxEmail.trim()) onConnectZohoMail(channel, mailboxEmail.trim());
+          }}>
+            <label>Primary Zoho mailbox address <input type="email" value={mailboxEmail} onChange={(event) => setMailboxEmail(event.target.value)} maxLength={254} autoComplete="off" required disabled={saving} /></label>
+            <button className="primarySmall" type="submit" disabled={saving || !mailboxEmail.trim()}>{hasZohoCredentials ? 'Reconnect Zoho Mail' : 'Connect Zoho Mail'}</button>
+          </form>
+        ) : null}
         <p>Agent: {agentName}</p>
         {isWhatsAppRoute ? (
           <p>
@@ -90,7 +101,7 @@ export function ChannelCard({
         {isOwner && isEmail ? (
           <>
             <button className="secondaryButton" onClick={onRefreshZohoMail} disabled={saving}>Refresh</button>
-            {hasZohoCredentials ? <button className="dangerButton" onClick={() => onDisconnectZohoMail(channel)} disabled={saving}>Disconnect</button> : <button className="primarySmall" onClick={onConnectZohoMail} disabled={saving}>Connect Zoho Mail</button>}
+            {hasZohoCredentials ? <button className="dangerButton" onClick={() => onDisconnectZohoMail(channel)} disabled={saving}>Disconnect</button> : null}
           </>
         ) : isOwner && !isWhatsAppRoute ? (
           <>

@@ -30,7 +30,6 @@ src/electron/                   Privileged Electron main process
   api/                          Backend/API clients
   libs/runner/                  Letta streaming/session runtime
   services/                     Domain services and client tools
-  emails/                       Zoho/local email integration
 
 skills/                         Bundled agent skills
 extensions/                     Trusted local runtime extensions
@@ -142,10 +141,7 @@ falling back silently.
 
 ### Channels and email
 
-Messaging channels are Vera-managed (`src/ui/features/channels/` and
-`src/electron/api/`); do not restore retired local bridges. Email integration lives under
-`src/electron/emails/` and UI email features. Background sync is not a durable job
-queue, so only mark work complete after its downstream agent operation succeeds.
+Messaging channels, including Zoho Mail, are Vera-managed (`src/ui/features/vera-workspace/` and `src/electron/api/`). Zoho OAuth is channel-scoped and handled by Vera Server; do not restore the retired Desktop Inbox, local Express listener or local mail credentials.
 
 ## Documentation Coupling
 

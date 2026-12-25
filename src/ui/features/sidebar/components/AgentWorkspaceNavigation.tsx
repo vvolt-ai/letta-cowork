@@ -34,7 +34,6 @@ type Props = {
   onOpenSchedules: () => void;
   onOpenDashboard?: () => void;
   onOpenRemote: () => void;
-  onOpenEmails: () => void;
   onOpenSettings?: () => void;
   onShowChat: () => void;
   onSelectedAgentChange: (agentId: string, name?: string) => void;
@@ -53,12 +52,6 @@ function Icon({ name }: { name: string }) {
       <>
         <rect x='3' y='4' width='18' height='13' rx='2' />
         <path d='M8 21h8m-4-4v4' />
-      </>
-    ),
-    emails: (
-      <>
-        <rect x='3' y='5' width='18' height='14' rx='2' />
-        <path d='m3 6 9 7 9-7' />
       </>
     ),
     settings: (
@@ -497,7 +490,6 @@ export function AgentWorkspaceNavigation(props: Props) {
           {action('Dashboards', 'dashboard', () => props.onOpenDashboard?.())}
           {action('Schedules', 'schedules', props.onOpenSchedules)}
           {action('Remote Access', 'remote', props.onOpenRemote)}
-          {action('Emails', 'emails', props.onOpenEmails)}
           <button
             type='button'
             className='agent-nav-action agentNewChat'

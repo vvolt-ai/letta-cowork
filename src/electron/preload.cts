@@ -63,44 +63,6 @@ electron.contextBridge.exposeInMainWorld("electron", {
   lettaMigrateAgent: (opts: { sourceAgentId: string; newName?: string; baseTools?: string[]; }) =>
     electron.ipcRenderer.invoke("letta:migrate-agent", opts),
 
-  // Email Channel Configuration (Server-Side)
-  setEmailChannelId: (channelId: string | null) =>
-    electron.ipcRenderer.invoke("set-email-channel-id", channelId),
-  getEmailChannelId: () =>
-    electron.ipcRenderer.invoke("get-email-channel-id"),
-  triggerEmailSync: () =>
-    electron.ipcRenderer.invoke("trigger-email-sync"),
-
-  // Email Operations
-  fetchEmails: (accountId: string, params?: EmailListParams) =>
-    electron.ipcRenderer.invoke("fetch-emails", accountId, params),
-  fetchFolders: () =>
-    electron.ipcRenderer.invoke("fetch-folders"),
-  fetchAccounts: () =>
-    electron.ipcRenderer.invoke("fetch-accounts"),
-  onEmailConnected: (callback: (data: { success: boolean; }) => void) => {
-    const cb = (_: any, payload: { success: boolean; }) => callback(payload);
-    electron.ipcRenderer.on("email-connected", cb);
-    return () => electron.ipcRenderer.off("email-connected", cb);
-  },
-  connectEmail: () =>
-    electron.ipcRenderer.invoke("connect-email"),
-  disconnectEmail: () =>
-    electron.ipcRenderer.invoke("disconnect-email"),
-  checkAlreadyConnected: () =>
-    electron.ipcRenderer.invoke("is-email-already-connected"),
-  fetchEmailById: (accountId: string, folderId: string, messageId: string) =>
-    electron.ipcRenderer.invoke("fetch-email-by-id", accountId, folderId, messageId),
-  fetchEmailDetails: (accountId: string, folderId: string, messageId: string) =>
-    electron.ipcRenderer.invoke("fetch-email-details", accountId, folderId, messageId),
-  uploadEmailAttachmentToAgent: (folderId: string, messageId: string, accountId: string, agentId: string) =>
-    electron.ipcRenderer.invoke("upload-email-attachment-to-agent", folderId, messageId, accountId, agentId),
-  downloadEmailAttachment: (folderId: string, messageId: string, accountId: string) =>
-    electron.ipcRenderer.invoke("download-email-attachment", folderId, messageId, accountId),
-  markMessagesAsRead: (accountId: string, messageIds: (number | string)[]) =>
-    electron.ipcRenderer.invoke("update-messages", accountId, { mode: "markAsRead", messageId: messageIds }),
-  searchEmails: (accountId: string, params: any) =>
-    electron.ipcRenderer.invoke("search-emails", accountId, params),
   getLettaEnv: () =>
     electron.ipcRenderer.invoke("get-letta-env"),
   listLettaConnections: () =>
@@ -154,12 +116,6 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.invoke("update-cowork-settings", updates),
   resetCoworkSettings: () =>
     electron.ipcRenderer.invoke("reset-cowork-settings"),
-  getAutoSyncUnreadConfig: () =>
-    electron.ipcRenderer.invoke("get-auto-sync-unread-config"),
-  updateAutoSyncUnreadConfig: (updates: any) =>
-    electron.ipcRenderer.invoke("update-auto-sync-unread-config", updates),
-  resetAutoSyncUnreadConfig: () =>
-    electron.ipcRenderer.invoke("reset-auto-sync-unread-config"),
   getRemoteAccessState: () =>
     electron.ipcRenderer.invoke("remote-access:get-state"),
   updateRemoteAccessSettings: (updates: any) =>
@@ -172,21 +128,6 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.on("remote-access:state", cb);
     return () => electron.ipcRenderer.off("remote-access:state", cb);
   },
-  getProcessedUnreadEmailIds: (accountId: string, folderId: string) =>
-    electron.ipcRenderer.invoke("get-processed-unread-email-ids", accountId, folderId),
-  setProcessedUnreadEmailIds: (accountId: string, folderId: string, ids: string[]) =>
-    electron.ipcRenderer.invoke("set-processed-unread-email-ids", accountId, folderId, ids),
-  clearProcessedUnreadEmailIds: (accountId: string, folderId: string) =>
-    electron.ipcRenderer.invoke("clear-processed-unread-email-ids", accountId, folderId),
-  updateEmailConversationId: (accountId: string, folderId: string, messageId: string, conversationId: string, agentId?: string) =>
-    electron.ipcRenderer.invoke("update-email-conversation-id", accountId, folderId, messageId, conversationId, agentId),
-  getProcessedUnreadEmailDebugInfo: (accountId: string, folderId: string, limit?: number) =>
-    electron.ipcRenderer.invoke("get-processed-unread-email-debug-info", accountId, folderId, limit),
-  getProcessedEmailDetailsFromServer: (accountId: string, folderId: string) =>
-    electron.ipcRenderer.invoke("get-processed-email-details-from-server", accountId, folderId),
-  getEmailConversationBinding: (accountId: string, folderId: string, messageId: string, verify = false) =>
-    electron.ipcRenderer.invoke('get-email-conversation-binding', accountId, folderId, messageId, verify),
-
   // ============================================
   // Letta CLI Execution
   // ============================================
@@ -373,6 +314,17 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.invoke("api:admin:list-channel-shares"),
 
   // ── Scheduler ────────────────────────────────────────────────────────────
+  chatBrowserOpen: (target: import('../shared/chat-browser.js').ChatBrowserTarget, url: string) => electron.ipcRenderer.invoke('chat-browser:open', target, url),
+  chatBrowserBounds: (id: string, bounds: import('../shared/chat-browser.js').ChatBrowserBounds | null) => electron.ipcRenderer.invoke('chat-browser:bounds', id, bounds),
+  chatBrowserReload: (id: string) => electron.ipcRenderer.invoke('chat-browser:reload', id),
+  onChatBrowserState: (callback: (state: import('../shared/chat-browser.js').ChatBrowserState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: import('../shared/chat-browser.js').ChatBrowserState) => callback(state);
+    electron.ipcRenderer.on('chat-browser:state', listener);
+    return () => electron.ipcRenderer.removeListener('chat-browser:state', listener);
+  },
+  chatBrowserShare: (id: string, value: boolean) => electron.ipcRenderer.invoke('chat-browser:share', id, value),
+  chatBrowserAllowNavigation: (id: string, value: boolean) => electron.ipcRenderer.invoke('chat-browser:allow-navigation', id, value),
+  chatBrowserClose: (id: string) => electron.ipcRenderer.invoke('chat-browser:close', id),
   personalDashboardRead: (scope: string) => electron.ipcRenderer.invoke("personal-dashboard:read", scope),
   personalDashboardConfigure: (scope: string, config: import("../shared/personal-dashboard.js").DashboardConfiguration) => electron.ipcRenderer.invoke("personal-dashboard:configure", scope, config),
   personalDashboardsCapabilities: (scope: string) => electron.ipcRenderer.invoke('personal-dashboards:capabilities', scope),
@@ -391,7 +343,8 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.invoke('vera-workspace:scope', userId, organizationId),
   veraWorkspaceRequest: (scope: string, method: string, path: string, body?: string) =>
     electron.ipcRenderer.invoke('vera-workspace:request', scope, method, path, body),
-  veraWorkspaceConnectZoho: (scope: string) => electron.ipcRenderer.invoke('vera-workspace:connect-zoho', scope),
+  veraWorkspaceConnectZoho: (scope: string, channelId: string, mailboxEmail: string) =>
+    electron.ipcRenderer.invoke('vera-workspace:connect-zoho', scope, channelId, mailboxEmail),
   schedulerCreate: (dto: Record<string, unknown>) =>
     electron.ipcRenderer.invoke("scheduler:create", dto),
   schedulerUpdate: (id: string, dto: Record<string, unknown>) =>

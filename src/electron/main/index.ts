@@ -7,7 +7,6 @@ import path from "path";
 
 import { app, type BrowserWindow } from "electron";
 
-import { REMOTE_APP_ONLY } from '../app-mode.js';
 
 // Initialize environment before importing other modules
 initializeLettaEnv();
@@ -69,7 +68,6 @@ import { setupMenu } from "./menu.js";
 import { supportsLoginItems } from './startup-policy.js';
 import { setupTray } from "./tray.js";
 import { createMainWindow, getMainWindow, setMainWindow } from "./window.js";
-import { expressServer } from "../emails/express/index.js";
 import { initializeApiIpcHandlers, setupApiStatusBridge } from "../ipc/handlers/api-handlers.js";
 import { registerAllIpcHandlers, startResourcePolling } from "../ipc/index.js";
 import { initializeLettaEnv } from "../services/env/index.js";
@@ -114,11 +112,6 @@ export function initializeDesktop(): BrowserWindow {
 
     // Register all IPC handlers
     registerAllIpcHandlers(mainWindow);
-
-    // Remote-only builds must not revive hidden email automation.
-    if (!REMOTE_APP_ONLY) {
-        expressServer(mainWindow);
-    }
 
     // Initialize API IPC handlers for vera-cowork-server
     initializeApiIpcHandlers();

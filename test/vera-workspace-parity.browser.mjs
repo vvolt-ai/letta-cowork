@@ -40,9 +40,18 @@ try {
   const shared = page.getByRole('article').filter({hasText:'Shared Telegram'});
   assert.equal(await shared.getByRole('button').count(), 0);
   assert.match(await shared.innerText(), /Shared read access/);
-  await button('Connect Zoho Mail').click();
+  const mail = page.getByRole('article').filter({ hasText: 'Fixture mail' });
+  const otherMail = page.getByRole('article').filter({ hasText: 'Other connected mailbox' });
+  await otherMail.getByText('Connected email: connected@example.invalid', { exact: true }).waitFor();
+  assert.equal(await mail.getByText('Connected email: connected@example.invalid', { exact: true }).count(), 0);
+  const connect = mail.getByRole('button', { name: 'Connect Zoho Mail', exact: true });
+  assert.equal(await connect.isEnabled(), false);
+  await mail.getByRole('textbox', { name: 'Primary Zoho mailbox address' }).fill('fixture@example.invalid');
+  await connect.click();
   await page.getByText('Complete Zoho sign-in in your browser, then click Refresh here.', {exact:true}).waitFor();
-  assert.equal(await page.evaluate(() => window.parityCalls.filter(call => call.method==='OPEN' && call.path==='zoho').length), 1);
+  assert.deepEqual(await page.evaluate(() => window.parityCalls.filter(call => call.method==='OPEN' && call.path==='zoho')), [{
+    method: 'OPEN', path: 'zoho', body: { channelId: 'b0000000-0000-4000-8000-000000000007', mailboxEmail: 'fixture@example.invalid' },
+  }]);
   await page.getByRole('article').filter({hasText:'Fixture Discord'}).getByRole('button', {name:'Share', exact:true}).click();
   await page.getByRole('heading', {name:'Share Fixture Discord', exact:true}).waitFor();
   await page.reload();

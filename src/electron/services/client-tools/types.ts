@@ -8,6 +8,7 @@
  */
 
 import type { SessionMemoryAccess } from '../memfs/scoped-memory.js';
+import type { ChatBrowserExecutor } from './runners/chat-browser.js';
 
 /** JSON Schema parameter spec, the format Letta's `client_tools` array expects. */
 export type JsonSchema = Record<string, unknown>;
@@ -25,6 +26,8 @@ export interface ClientToolDefinition {
 }
 
 export interface ToolRunContext {
+    /** Per-turn main-owned tab capability; never a tool argument. */
+    chatBrowser?: ChatBrowserExecutor;
     /** Cancellation signal — runners should bail out promptly. */
     signal: AbortSignal;
     /** Execution-host directory, supplied by the trusted session, not tool arguments. */

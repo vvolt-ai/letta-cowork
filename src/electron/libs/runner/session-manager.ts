@@ -46,6 +46,7 @@ export function createOrResumeSession(
   const scope = captureDesktopSdkScope(options.lettaConnectionId);
   const settings = {
     timing:options.timing,
+    chatBrowserGrant: options.computerDeviceId == null ? options.chatBrowserGrant : undefined,
     onWorkerActivity: options.onWorkerActivity,
     reasoningEffort: options.reasoningEffort,
     ...createSessionOptions(
