@@ -5,9 +5,9 @@
     "": {
       "name": "vera-cowork",
       "dependencies": {
-        "@letta-ai/letta-agent-sdk": "0.8.114",
+        "@letta-ai/letta-agent-sdk": "0.8.115",
         "@letta-ai/letta-client": "1.12.1",
-        "@letta-ai/letta-code": "0.34.120",
+        "@letta-ai/letta-code": "0.34.121",
         "@radix-ui/react-dialog": "^1.3.4",
         "@radix-ui/react-dropdown-menu": "^2.2.4",
         "@tailwindcss/vite": "^4.3.5",
@@ -345,11 +345,11 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@letta-ai/letta-agent-sdk": ["@letta-ai/letta-agent-sdk@0.8.114", "", { "dependencies": { "@letta-ai/letta-client": "^1.12.1", "ajv": "^8.20.0" }, "peerDependencies": { "@letta-ai/letta-code": ">=0.34.120 <0.35.0" } }, "sha512-RIw9jVfBfSe49oceC21EzRBwP1cE4SJYh4dd9t1d48UH/uGyOeWYGKfx4FXdCEx/G1Oh7CpYBT5ROILQonW9oQ=="],
+    "@letta-ai/letta-agent-sdk": ["@letta-ai/letta-agent-sdk@0.8.115", "", { "dependencies": { "@letta-ai/letta-client": "^1.12.1", "ajv": "^8.20.0" }, "peerDependencies": { "@letta-ai/letta-code": ">=0.34.121 <0.35.0" } }, "sha512-mWE7HQBjricVYig/2zkLRbDEhKnEfgrq8Q7iO7V5FogkVSc4Cn7rOrzLtXysPiXTNBxEMlkBQ/mlRhAFqCoXug=="],
 
     "@letta-ai/letta-client": ["@letta-ai/letta-client@1.12.1", "", {}, "sha512-rYjXMXpkfssj7VBBX3qCp6mdpNRv6YPNrliYsjkhWoQDqGg3J9bsgIQ28ZhQTddabYxRUIwcdzuaizFx8pvZ7A=="],
 
-    "@letta-ai/letta-code": ["@letta-ai/letta-code@0.34.120", "", { "dependencies": { "@cursor/sdk": "1.1.0", "@earendil-works/pi-ai": "^1.6.0", "@letta-ai/letta-agent-sdk": "0.8.91", "@letta-ai/letta-client": "^1.10.2", "@letta-ai/trajectory": "0.2.0", "@modelcontextprotocol/client": "2.4.0", "@modelcontextprotocol/sdk": "1.32.2", "@pierre/diffs": "1.2.2", "@scarf/scarf": "^1.4.0", "@shikijs/langs": "4.0.2", "ajv": "8.20.0", "cron-parser": "^5.6.1", "cross-spawn": "^7.0.6", "glob": "^14.0.6", "ink": "5.2.1", "ink-link": "^4.1.0", "minimatch": "^11.0.8", "node-pty": "^1.1.0", "open": "^10.2.0", "react": "18.3.1", "sharp": "^0.35.5", "shiki": "^4.0.2", "strip-ansi": "^7.2.0", "ws": "^8.19.0", "zod": "4.6.7" }, "optionalDependencies": { "@vscode/ripgrep": "^1.17.0" }, "bin": { "letta": "dist/letta.js" } }, "sha512-q7ne4rNXLyLpXXNS+KlBJAc501SBAEzdhKef9h34UoiwkScgKf677pOS88rPAsduGaJkBAlcHiZiwEpcS8U88A=="],
+    "@letta-ai/letta-code": ["@letta-ai/letta-code@0.34.121", "", { "dependencies": { "@cursor/sdk": "1.1.0", "@earendil-works/pi-ai": "^1.6.0", "@letta-ai/letta-agent-sdk": "0.8.91", "@letta-ai/letta-client": "^1.10.2", "@letta-ai/trajectory": "0.2.0", "@modelcontextprotocol/client": "2.4.0", "@modelcontextprotocol/sdk": "1.32.2", "@pierre/diffs": "1.2.2", "@scarf/scarf": "^1.4.0", "@shikijs/langs": "4.0.2", "ajv": "8.20.0", "cron-parser": "^5.6.1", "cross-spawn": "^7.0.6", "glob": "^14.0.6", "ink": "5.2.1", "ink-link": "^4.1.0", "minimatch": "^11.0.8", "node-pty": "^1.1.0", "open": "^10.2.0", "react": "18.3.1", "sharp": "^0.35.5", "shiki": "^4.0.2", "strip-ansi": "^7.2.0", "ws": "^8.19.0", "zod": "4.6.7" }, "optionalDependencies": { "@vscode/ripgrep": "^1.17.0" }, "bin": { "letta": "dist/letta.js" } }, "sha512-h05pCbfm5aRPVnpVZU7TY01Z6MsluXkaXe9ec8DPZsr9qLpJXcwU+jSpmQQXzc9/JhCbVBdRrnA2OLHxULEiVw=="],
 
     "@letta-ai/trajectory": ["@letta-ai/trajectory@0.2.0", "", {}, "sha512-biCyT0z8nh4Q8kIqBrPgmzoalacPmosmCpvEjdN9ILpL85+T75b8ahcN9MHPHQUVRj/J7UyQuRahJ4/JdrpCcA=="],
 

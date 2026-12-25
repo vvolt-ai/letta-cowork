@@ -85,7 +85,15 @@ After a separately authorized app restart/new session, check only
 for an authorized read-only count. No real credentials, production reads, memory
 cleanup, restart, commit, push or deployment are part of the source tests.
 
-## Current pair — 2026-12-24 (activation separate)
+## Current pair — 2026-12-25 (activation separate)
+
+Cowork pins Letta Code **0.34.121** and Agent SDK **0.8.115** together. The
+[Code release delta](https://github.com/letta-ai/letta-code/compare/v0.34.120...v0.34.121)
+adds opt-in external tool preservation during listener startup. Cowork keeps its
+explicit per-session registration and scope checks; it does not opt into reuse.
+The exact-version handshake, pool identity and native patch checks move together.
+
+## Previous pair — 2026-12-24 (historical receipt)
 
 Cowork pins Letta Code **0.34.120** and Agent SDK **0.8.114** together. The
 exact-version handshake, pooled host boundary, and native patch checks remain.

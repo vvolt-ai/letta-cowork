@@ -1,5 +1,24 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-25
+
+Letta Code **0.34.121** and Agent SDK **0.8.115** replace 0.34.120 / 0.8.114.
+SDK peer: `>=0.34.121 <0.35.0`. Letta Client 1.12.1 and Node requirements are
+unchanged. The upgrade is independent of the pending Desktop Inbox cleanup.
+Registry SHA-512 integrity and stable tags match Code
+`1fed254b5c6534726644c1bbfbb7c5e1f35537fe` and SDK
+`6352f0fecebdd0fd051df2a72abd09117624574a`.
+
+Stock payload SHA-256: `4e6743496ca476635fe663a5db44668da9bb290d3db899dfb37c9235b7a183e8`.
+Prepared payload SHA-256: `b57e7a1bd3906332197bc666e730ebeeae2949723044b7e378e1cae29e8fa2b5`.
+The existing native patch anchors apply and preparation is idempotent. See the
+[runtime contract](desktop-agent-sdk-runtime.md#current-pair--2026-12-25-activation-separate).
+The isolated Electron and renderer build passed on Node 22.23.4 using the frozen
+Bun lock. Serial runtime checks passed 163 of 166, including native child turns
+and cancellation. The three MemFS readiness/status failures also reproduce with
+the previous Code/SDK pair and existing checkout edits. The running app and
+registered listener were not restarted.
+
 ## Paired runtime upgrade — 2026-12-24
 
 Letta Code **0.34.120** and Agent SDK **0.8.114** replace 0.34.117 / 0.8.111.
@@ -12,7 +31,7 @@ Registry SHA-512 integrity and the stable tags match Code
 Stock payload SHA-256: `7079560302ad8f7519b908845e7e104282e248d6007f1b6e80017c929d26bf7c`.
 Prepared payload SHA-256: `c56da3f19126641e8f61136b2965df6272c3706cccbf61bfcbefbdbdd87b0b0f`.
 Existing patch anchors still apply exactly once and preparation is idempotent.
-See the [runtime contract](desktop-agent-sdk-runtime.md#current-pair--2026-12-24-activation-separate).
+See the [runtime contract](desktop-agent-sdk-runtime.md#previous-pair--2026-12-24-historical-receipt).
 Electron and renderer checks and the isolated Vite build passed. All 120 focused
 Node tests passed with the upgrade on top of the committed session behavior.
 The current checkout retains separate local changes to session readiness; with
