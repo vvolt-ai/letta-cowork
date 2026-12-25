@@ -10,6 +10,8 @@ import '../src/ui/index.css';
 const agentId = 'agent-fixture', sessionId = 'conv-fixture';
 const listeners = new Set<(event: ServerEvent) => void>();
 const calls: ClientEvent[] = [];
+const options = new URLSearchParams(location.search);
+const native = options.has('native') ? { active: undefined as string | undefined, clips: 0 } : undefined;
 function emit(event: ServerEvent) {
   useAppStore.getState().handleServerEvent(event);
   for (const listener of listeners) listener(event);
@@ -22,8 +24,11 @@ function update(clientRequestId: string, uuid: string, content: string, type: 'a
   emit({ type: 'stream.message', payload: { sessionId, clientRequestId,
     message: { type, uuid, content } as never } });
 }
-Object.assign(window, { voiceFixture: { calls, answer, update, displayUserPrompt, guidance: VOICE_PROGRESS_PROMPT }, electron: {
-  onServerEvent: (listener: (event: ServerEvent) => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; },
+Object.assign(window, { voiceFixture: { calls, answer, update, native, displayUserPrompt, guidance: VOICE_PROGRESS_PROMPT }, electron: {
+  onServerEvent: options.has('noServerEvents') ? undefined : (listener: (event: ServerEvent) => void) => {
+    listeners.add(listener);
+    return () => { listeners.delete(listener); };
+  },
   getLettaEnv: async () => ({}), listLettaModels: async () => [],
   getLettaAgent: async () => null,
   speakLocalVoice: async (_id: string, text: string) => {
@@ -31,6 +36,18 @@ Object.assign(window, { voiceFixture: { calls, answer, update, displayUserPrompt
     return 'spoken';
   },
   stopLocalVoice: async () => {},
+  openVoiceTranscription: async (id: string) => {
+    if (!native) return 'browser';
+    native.active = id;
+    return 'whisper.cpp';
+  },
+  transcribeVoiceClip: async (id: string, samples: Float32Array) => {
+    if (!native || native.active !== id || !(samples instanceof Float32Array) || !samples.length) throw Error('Invalid native clip');
+    const index = native.clips++;
+    if (!index) await new Promise(resolve => setTimeout(resolve, 1500));
+    return ['Build the sidebar.', 'Use dark mode.', 'Check it on mobile.', 'Fix only the header.', 'Keep this unsent.'][index];
+  },
+  closeVoiceTranscription: async (id: string) => { if (native && native.active === id) native.active = undefined; },
 } });
 
 function sendEvent(event: ClientEvent) {

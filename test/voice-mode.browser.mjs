@@ -3,6 +3,7 @@ import { createServer } from 'vite';
 import { chromium } from 'playwright';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0, hmr: false } });
+const useNative = process.env.VOICE_TEST_NATIVE === '1';
 let browser;
 try {
   await server.listen();
@@ -10,7 +11,9 @@ try {
   browser = await chromium.launch({ channel: 'chrome', headless: true });
   const page = await browser.newPage({ viewport: { width: 1220, height: 800 } });
   const errors = [];
+  const browserAsrRequests = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => { if (/dictation\.worker|ort-wasm|@huggingface_transformers/.test(request.url())) browserAsrRequests.push(request.url()); });
   await page.route('**/*', route => route.request().url().startsWith(origin) ? route.continue() : route.abort());
   await page.addInitScript(() => {
     const realWorker = window.Worker;
@@ -19,7 +22,7 @@ try {
     window.Worker = class extends realWorker {
       constructor(url, options) {
         super(String(url).includes('dictation.worker') ? URL.createObjectURL(new Blob([
-          `let i=0; self.onmessage=()=>self.postMessage({type:'transcript',text:['Build the sidebar.','Send it.','Fix only the header.','Send it.'][i++]})`,
+          `let i=0; self.onmessage=()=>{const j=i++;setTimeout(()=>self.postMessage({type:'transcript',text:['Build the sidebar.','Use dark mode.','Check it on mobile.','Fix only the header.','Keep this unsent.'][j]}),j===0?1500:0);}`,
         ], { type: 'text/javascript' })) : url, options);
       }
     };
@@ -27,17 +30,16 @@ try {
       window.micRequests++;
       const context = new AudioContext();
       const destination = context.createMediaStreamDestination();
-      const oscillator = context.createOscillator();
-      const level = context.createGain();
-      oscillator.connect(level).connect(destination);
-      level.gain.value = 0;
-      const start = context.currentTime + .35;
-      for (let i = 0; i < 4; i++) {
-        level.gain.setValueAtTime(.25, start + i * 1.65);
-        level.gain.setValueAtTime(0, start + i * 1.65 + .4);
-      }
-      oscillator.start();
-      oscillator.stop(start + 5.8);
+      window.playVoiceClip = () => {
+        const oscillator = context.createOscillator();
+        const level = context.createGain();
+        oscillator.connect(level).connect(destination);
+        level.gain.value = .25;
+        const start = context.currentTime + .1;
+        oscillator.start(start);
+        oscillator.stop(start + .4);
+        return performance.now();
+      };
       window.voiceTrack = destination.stream.getAudioTracks()[0];
       return destination.stream;
     };
@@ -47,7 +49,7 @@ try {
     engine.speak = utterance => { window.spoken.push(utterance.text); queueMicrotask(() => utterance.onend?.()); };
     engine.cancel = () => {};
   });
-  await page.goto(`${origin}/test/voice-mode.fixture.html`);
+  await page.goto(`${origin}/test/voice-mode.fixture.html${useNative ? '?native' : ''}`);
   assert.equal(await page.evaluate(() => window.voiceFixture.displayUserPrompt(
     `<system-reminder>\n${window.voiceFixture.guidance}\n</system-reminder>\n\nFind the latest sales order.`)), 'Find the latest sales order.');
   const launch = page.getByRole('button', { name: 'Discuss live', exact: true });
@@ -58,23 +60,33 @@ try {
   assert.equal(await page.evaluate(() => window.micRequests), 0);
   const draft = dock.locator('textarea[aria-label="Voice instruction"]');
   await page.getByRole('button', { name: 'Enable mic' }).click();
-  await page.waitForFunction(() => document.querySelector('[aria-label="Voice instruction"]').value === 'Build the sidebar.');
+  await dock.getByText('Listening', { exact: true }).waitFor();
+  await page.evaluate(() => window.playVoiceClip());
+  await dock.getByText('Transcribing', { exact: true }).waitFor();
+  await page.evaluate(() => window.playVoiceClip());
+  await page.waitForFunction(() => document.querySelector('[aria-label="Voice instruction"]').value === 'Build the sidebar. Use dark mode.');
   assert.deepEqual(await page.evaluate(() => window.voiceFixture.calls), []);
   assert.equal(await transcript.getAttribute('aria-expanded'), 'false');
   assert.equal(await draft.isVisible(), false);
-  assert.equal(await dock.getByTestId('voice-transcript-preview').textContent(), 'Build the sidebar.');
-  assert.equal(await dock.getByText('Not sent', { exact: true }).isVisible(), true);
+  assert.equal(await dock.getByTestId('voice-transcript-preview').textContent(), 'Build the sidebar. Use dark mode.');
+  const cancelSend = dock.getByRole('button', { name: 'Cancel auto-send' });
+  assert.equal(await cancelSend.isVisible(), true);
   const compact = await dock.boundingBox();
   assert.ok(compact && compact.height < 110, 'Dock is compact when transcript is closed');
   if (process.env.VOICE_MODE_SCREENSHOT) await page.screenshot({ path: process.env.VOICE_MODE_SCREENSHOT });
+  const moreSpeechAt = await page.evaluate(() => window.playVoiceClip());
+  await page.waitForFunction(() => document.querySelector('[aria-label="Voice instruction"]').value === 'Build the sidebar. Use dark mode. Check it on mobile.');
+  assert.deepEqual(await page.evaluate(() => window.voiceFixture.calls), []);
   await page.waitForFunction(() => window.voiceFixture.calls.length === 1);
+  assert.ok(await page.evaluate(at => performance.now() - at >= 10_400, moreSpeechAt), 'More speech resets the ten-second silence window');
   const first = await page.evaluate(() => window.voiceFixture.calls[0]);
   assert.equal(first.type, 'session.start');
-  assert.equal(first.payload.prompt, 'Build the sidebar.');
+  assert.equal(first.payload.prompt, 'Build the sidebar. Use dark mode. Check it on mobile.');
   assert.equal(first.payload.voiceProgress, true);
   assert.equal(first.payload.agentId, 'agent-fixture');
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), 'Unrelated typed draft');
 
+  await page.evaluate(() => window.playVoiceClip());
   await page.waitForFunction(() => window.voiceFixture.calls.length === 2);
   const second = await page.evaluate(() => window.voiceFixture.calls[1]);
   assert.equal(second.type, 'session.stopAndContinue');
@@ -97,6 +109,15 @@ try {
   assert.equal(await dock.getByTestId('voice-transcript-preview').textContent(), 'Fix only the header.');
   assert.equal(await dock.getByText('Not sent', { exact: true }).isVisible(), false);
 
+  // Playback temporarily pauses capture to reject its own audio.
+  await dock.getByText('Listening', { exact: true }).waitFor();
+  await page.evaluate(async () => { await new Promise(resolve => setTimeout(resolve, 450)); window.playVoiceClip(); });
+  await page.waitForFunction(() => document.querySelector('[aria-label="Voice instruction"]').value === 'Keep this unsent.');
+  await cancelSend.click();
+  await dock.getByText('Not sent', { exact: true }).waitFor();
+  await assert.rejects(page.waitForFunction(() => window.voiceFixture.calls.length > 2, {}, { timeout: 10_100 }), /Timeout/);
+  assert.equal(await draft.inputValue(), 'Keep this unsent.');
+
   await transcript.click();
   assert.equal(await transcript.getAttribute('aria-expanded'), 'true');
   await draft.fill('Run a check.');
@@ -111,6 +132,10 @@ try {
   assert.equal(await page.evaluate(() => window.voiceFixture.calls.length), 4);
   await page.getByRole('button', { name: 'End live discussion' }).click();
   await page.waitForFunction(() => window.voiceTrack.readyState === 'ended');
+  if (useNative) {
+    assert.deepEqual(browserAsrRequests, [], 'Native capture does not load the browser worker or WASM assets');
+    assert.deepEqual(await page.evaluate(() => window.voiceFixture.native), { active: undefined, clips: 5 });
+  }
   assert.equal(await launch.getAttribute('aria-pressed'), 'false');
 
   // Electron can return zero local Web Speech voices. The normal chat request
@@ -152,7 +177,7 @@ try {
   assert.ok(narrow && narrow.x >= 0 && narrow.x + narrow.width <= 430, 'Dock fits a narrow chat without horizontal overflow');
   assert.equal(await page.getByRole('button', { name: 'End live discussion' }).isVisible(), true);
   assert.deepEqual(errors, []);
-  console.log('Voice confirmation, exact replacement, public progress before completion, private event suppression, final deduplication, and microphone cleanup verified.');
+  console.log('Ten-second voice auto-send, silence reset, cancellation, exact replacement, spoken progress, and microphone cleanup verified.');
 } finally {
   await browser?.close();
   await server.close();

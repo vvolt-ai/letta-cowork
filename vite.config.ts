@@ -9,6 +9,9 @@ export default defineConfig(({ mode }): UserConfig => {
 
 	return {
 		plugins: [react(), tailwindcss()],
+		// The dictation worker is only loaded on demand, outside Vite's initial
+		// scan. Prebundle it so the browser fallback cannot reload an open chat.
+		optimizeDeps: { include: ['@huggingface/transformers'] },
 		base: './',
 		build: {
 			outDir: 'dist-react',

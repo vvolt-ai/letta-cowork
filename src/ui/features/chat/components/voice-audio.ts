@@ -1,27 +1,38 @@
-import wasm from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url';
-import mjs from 'onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url';
-
 export async function startVoiceAudio(options: {
   signal: AbortSignal;
   onPhase: (phase: 'Listening' | 'Transcribing') => void;
+  onBackend?: (backend: 'browser' | 'whisper.cpp') => void;
+  onVoiceActivity?: () => void;
+  onUtterancePending?: (pending: boolean) => void;
   onTranscript: (text: string, ms: number, warm: boolean) => Promise<void>;
   onError: (message: string) => void;
   shouldPause?: () => boolean;
 }) {
   const { signal } = options;
+  const transcribeNative = window.electron?.transcribeVoiceClip;
   signal.throwIfAborted();
   const media = await navigator.mediaDevices.getUserMedia({ video: false, audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
   let context: AudioContext | undefined, worker: Worker | undefined;
   let processor: ScriptProcessorNode | undefined;
   let timer: number | undefined, busy = false, closed = false, completed = 0;
+  let queuedClip: Float32Array<ArrayBuffer> | undefined;
+  let nativeId: string | undefined;
   let recorded: Float32Array[] = [], preroll: Float32Array[] = [], voiced = 0, quiet = 0, frames = 0;
+  let utterancePending = false;
+  const markUtterance = (pending: boolean) => {
+    if (utterancePending === pending) return;
+    utterancePending = pending;
+    options.onUtterancePending?.(pending);
+  };
   const reset = () => { recorded = []; preroll = []; voiced = 0; quiet = 0; frames = 0; };
   const stop = () => {
     if (closed) return;
     closed = true;
+    queuedClip = undefined;
     signal.removeEventListener('abort', stop);
     window.clearTimeout(timer);
     worker?.terminate();
+    if (nativeId) void window.electron?.closeVoiceTranscription?.(nativeId).catch(() => undefined);
     processor?.disconnect();
     media.getTracks().forEach(track => track.stop());
     void context?.close().catch(() => undefined);
@@ -32,6 +43,18 @@ export async function startVoiceAudio(options: {
   signal.addEventListener('abort', stop, { once: true });
   media.getAudioTracks().forEach(track => track.addEventListener('ended', () => fail('The microphone disconnected.'), { once: true }));
   try {
+    if (window.electron?.openVoiceTranscription && transcribeNative && window.electron.closeVoiceTranscription) {
+      nativeId = crypto.randomUUID();
+      try {
+        const backend = await window.electron.openVoiceTranscription(nativeId);
+        if (backend !== 'whisper.cpp') nativeId = undefined;
+      } catch {
+        fail('Could not start whisper.cpp. Run “bun run voice:prepare-whisper”, then enable the mic again.');
+        return { stop };
+      }
+    }
+    signal.throwIfAborted();
+    options.onBackend?.(nativeId ? 'whisper.cpp' : 'browser');
     context = new AudioContext();
     await context.resume();
     signal.throwIfAborted();
@@ -41,43 +64,25 @@ export async function startVoiceAudio(options: {
     silent.gain.value = 0;
     context.createMediaStreamSource(media).connect(processor);
     processor.connect(silent).connect(context.destination);
-    worker = new Worker(new URL('./PromptInput/hooks/dictation.worker.ts', import.meta.url), { type: 'module' });
     let startedAt = 0;
-    worker.onerror = () => fail('Could not start on-device transcription.');
-    worker.onmessage = async ({ data }) => {
-      if (closed || data?.type === 'recognizing') return;
+    let wasmUrl: string | undefined, mjsUrl: string | undefined;
+    const finishClip = async (result: unknown) => {
+      if (closed) return;
       window.clearTimeout(timer);
-      if (data?.type !== 'transcript') { fail('On-device transcription failed. You can continue by text.'); return; }
-      const text = typeof data.text === 'string' ? data.text.trim() : '';
+      const text = typeof result === 'string' ? result.trim() : '';
       try {
         if (text) await options.onTranscript(text, Math.round(performance.now() - startedAt), completed > 0);
       } catch { fail('Voice mode could not finish this utterance.'); }
       completed++;
-      if (!closed) { reset(); busy = false; options.onPhase('Listening'); }
+      if (closed) return;
+      const next = queuedClip;
+      queuedClip = undefined;
+      if (next) { transcribeClip(next); return; }
+      busy = false;
+      options.onPhase('Listening');
+      if (!recorded.length) markUtterance(false);
     };
-    processor.onaudioprocess = ({ inputBuffer }) => {
-      if (closed || busy) return;
-      if (options.shouldPause?.()) { reset(); return; } // Never transcribe playback or its echo tail.
-      const samples = inputBuffer.getChannelData(0);
-      const duration = samples.length / sampleRate;
-      let squares = 0;
-      for (const sample of samples) squares += sample * sample;
-      const speech = Math.sqrt(squares / samples.length) >= .018;
-      if (!recorded.length && !speech) {
-        preroll.push(samples.slice());
-        if (preroll.length > Math.ceil(.22 / duration)) preroll.shift();
-        return;
-      }
-      if (!recorded.length) { recorded = preroll; preroll = []; frames = recorded.reduce((sum, chunk) => sum + chunk.length, 0); }
-      recorded.push(samples.slice());
-      frames += samples.length;
-      if (speech) { voiced += duration; quiet = 0; } else quiet += duration;
-      if (quiet < .68 && frames < sampleRate * 12) return;
-      if (voiced < .18) { reset(); return; }
-      const buffer = new Float32Array(frames);
-      let index = 0;
-      for (const chunk of recorded) { buffer.set(chunk, index); index += chunk.length; }
-      reset();
+    const transcribeClip = (buffer: Float32Array<ArrayBuffer>) => {
       busy = true;
       options.onPhase('Transcribing');
       startedAt = performance.now();
@@ -93,9 +98,67 @@ export async function startVoiceAudio(options: {
           source.start();
           const pcm = (await offline.startRendering()).getChannelData(0);
           if (closed) return;
-          worker?.postMessage({ samples: pcm, wasm: new URL(wasm, document.baseURI).href, mjs: new URL(mjs, document.baseURI).href, preferGpu: false, language: 'en' }, [pcm.buffer]);
+          if (nativeId && transcribeNative) {
+            try { await finishClip(await transcribeNative(nativeId, pcm)); }
+            catch { fail('whisper.cpp transcription failed. You can retry the mic or continue by text.'); }
+          } else {
+            worker?.postMessage({ samples: pcm, wasm: wasmUrl, mjs: mjsUrl, preferGpu: false, language: 'en' }, [pcm.buffer]);
+          }
         } catch { fail('Could not process microphone audio.'); }
       })();
+    };
+    if (!nativeId) {
+      const [{ default: wasm }, { default: mjs }] = await Promise.all([
+        import('onnxruntime-web/ort-wasm-simd-threaded.asyncify.wasm?url'),
+        import('onnxruntime-web/ort-wasm-simd-threaded.asyncify.mjs?url'),
+      ]);
+      if (closed) return { stop };
+      wasmUrl = new URL(wasm, document.baseURI).href;
+      mjsUrl = new URL(mjs, document.baseURI).href;
+      worker = new Worker(new URL('./PromptInput/hooks/dictation.worker.ts', import.meta.url), { type: 'module' });
+      worker.onerror = () => fail('Could not start on-device transcription.');
+      worker.onmessage = ({ data }) => {
+        if (closed || data?.type === 'recognizing') return;
+        if (data?.type !== 'transcript') { fail('On-device transcription failed. You can continue by text.'); return; }
+        void finishClip(data.text);
+      };
+    }
+    processor.onaudioprocess = ({ inputBuffer }) => {
+      if (closed) return;
+      if (options.shouldPause?.()) {
+        reset();
+        if (!busy) markUtterance(false);
+        return; // Never transcribe playback or its echo tail.
+      }
+      const samples = inputBuffer.getChannelData(0);
+      const duration = samples.length / sampleRate;
+      let squares = 0;
+      for (const sample of samples) squares += sample * sample;
+      const speech = Math.sqrt(squares / samples.length) >= .018;
+      if (speech) options.onVoiceActivity?.();
+      if (!recorded.length && !speech) {
+        preroll.push(samples.slice());
+        if (preroll.length > Math.ceil(.22 / duration)) preroll.shift();
+        return;
+      }
+      if (!recorded.length) {
+        markUtterance(true);
+        recorded = preroll; preroll = []; frames = recorded.reduce((sum, chunk) => sum + chunk.length, 0);
+      }
+      recorded.push(samples.slice());
+      frames += samples.length;
+      if (speech) { voiced += duration; quiet = 0; } else quiet += duration;
+      if (quiet < .68 && frames < sampleRate * 12) return;
+      if (voiced < .18) { reset(); if (!busy) markUtterance(false); return; }
+      const buffer = new Float32Array(frames);
+      let index = 0;
+      for (const chunk of recorded) { buffer.set(chunk, index); index += chunk.length; }
+      reset();
+      // Capture the next phrase while ASR works, but never send a partial
+      // instruction if the local backend can't keep up with both clips.
+      if (!busy) transcribeClip(buffer);
+      else if (!queuedClip) queuedClip = buffer;
+      else fail('Transcription fell behind. Your voice draft was not sent.');
     };
     options.onPhase('Listening');
     return { stop };

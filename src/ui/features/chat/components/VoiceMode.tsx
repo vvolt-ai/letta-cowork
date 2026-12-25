@@ -1,4 +1,4 @@
-import { useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 
 import { VoiceWave } from './VoiceWave';
 import { stripSpokenProgress, voiceProgressText } from '../../../../electron/libs/runner/voice-progress';
@@ -9,17 +9,19 @@ import type { SDKAssistantMessage, ServerEvent } from '../../../types';
 
 type SendVoice = (text: string, onRequest: (id: string) => void) => Promise<void>;
 type Take = { id: string; sessionId?: string; text?: string; heard: SDKAssistantMessage[]; progress: string[]; started: boolean };
-type Capture = { controller: AbortController; timer?: number };
+type Capture = { controller: AbortController; timer?: number; sendTimer?: number; lastVoiceAt: number; pending: boolean; discardPending?: boolean };
 type SpeechItem = { text: string; kind: 'progress' | 'reply' | 'test' };
 const button = 'inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-[var(--color-surface-hover)] focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-50';
-const command = /^send it[.!?]*$/i;
+const autoSendDelayMs = 10_000;
 const maxLength = 2400;
 
 export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () => void }) {
   const [phase, setPhase] = useState('Mic off');
+  const [backend, setBackend] = useState<'browser' | 'whisper.cpp'>('browser');
   const [status, setStatus] = useState('');
   const [warning, setWarning] = useState('');
   const [draft, setDraft] = useState('');
+  const [autoSendPending, setAutoSendPending] = useState(false);
   const [lastHeard, setLastHeard] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -28,6 +30,8 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
   const [canReplay, setCanReplay] = useState(false);
   const transcriptId = useId();
   const draftRef = useRef('');
+  const autoSendArmed = useRef(false);
+  const manualDraft = useRef(false);
   const capture = useRef<Capture | undefined>(undefined);
   const playback = useRef<AbortController | undefined>(undefined);
   const speechQueue = useRef<SpeechItem[]>([]);
@@ -40,7 +44,36 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
   useLayoutEffect(() => { latest.current = { onSend, onClose }; }, [onSend, onClose]);
 
   function changeDraft(text: string) { draftRef.current = text; setDraft(text); }
+  const disarmAutoSend = useCallback(() => {
+    window.clearTimeout(capture.current?.sendTimer);
+    autoSendArmed.current = false;
+    setAutoSendPending(false);
+  }, []);
+  const keepDraftUnsent = useCallback(() => {
+    disarmAutoSend();
+    manualDraft.current = Boolean(draftRef.current.trim());
+  }, [disarmAutoSend]);
+  function scheduleAutoSend(owner: Capture) {
+    window.clearTimeout(owner.sendTimer);
+    if (!autoSendArmed.current || owner.pending || owner.controller.signal.aborted) return;
+    const check = () => {
+      if (capture.current !== owner || owner.controller.signal.aborted || !autoSendArmed.current || owner.pending || document.hidden) return;
+      const remaining = autoSendDelayMs - (performance.now() - owner.lastVoiceAt);
+      if (remaining > 0) { owner.sendTimer = window.setTimeout(check, remaining); return; }
+      disarmAutoSend();
+      // Don't silently retry a blocked submission or schedule a second copy.
+      manualDraft.current = true;
+      if (awaiting.current || (turn.current && !turn.current.started)) {
+        setStatus('Voice draft kept unsent: the previous message is still starting.');
+        return;
+      }
+      void submit();
+    };
+    owner.sendTimer = window.setTimeout(check, Math.max(0, autoSendDelayMs - (performance.now() - owner.lastVoiceAt)));
+  }
   function mute() {
+    if (autoSendArmed.current) setStatus('Voice draft kept unsent.');
+    keepDraftUnsent();
     capture.current?.controller.abort();
     window.clearTimeout(capture.current?.timer);
     capture.current = undefined;
@@ -116,11 +149,16 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
           stopSpeech();
           pending.sessionId = sessionId;
           pending.started = true;
-          if (pending.text !== undefined && draftRef.current.trim() === pending.text) changeDraft('');
+          if (pending.text !== undefined && draftRef.current.trim() === pending.text) {
+            manualDraft.current = false;
+            changeDraft('');
+          }
           setStatus('Instruction sent to this chat.');
         } else if (clientRequestId && sessionId === useAppStore.getState().activeSessionId && scope.current?.key === `chat:${sessionId}` &&
                    (!pending || pending.started)) {
           // A normal Send in this same chat should also speak while Voice mode is open.
+          if (autoSendArmed.current) setStatus('Voice draft kept unsent.');
+          keepDraftUnsent();
           stopSpeech();
           turn.current = { id: clientRequestId, sessionId, started: true, heard: [], progress: [] };
         }
@@ -173,7 +211,13 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
       playFromStream(finalReply);
     };
     const unsubscribeEvents = window.electron?.onServerEvent?.(receive);
-    const hidden = () => { if (document.hidden) latest.current.onClose(); };
+    const hidden = () => {
+      if (document.hidden) {
+        keepDraftUnsent();
+        capture.current?.controller.abort();
+        latest.current.onClose();
+      }
+    };
     document.addEventListener('visibilitychange', hidden);
     return () => {
       unsubscribe(); unsubscribeEvents?.();
@@ -184,16 +228,19 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
       speechQueue.current = [];
       speaking?.abort();
       window.clearTimeout(capture.current?.timer);
+      window.clearTimeout(capture.current?.sendTimer);
+      autoSendArmed.current = false;
       capture.current = undefined;
       turn.current = undefined;
       scope.current = undefined;
     };
-  }, []);
+  }, [keepDraftUnsent]);
 
   async function submit() {
     const text = draftRef.current.trim();
     if (!text || awaiting.current || !scope.current || (turn.current && !turn.current.started)) return;
     awaiting.current = true;
+    keepDraftUnsent();
     setBusy(true);
     setWarning('');
     stopSpeech();
@@ -220,7 +267,7 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
     if (capture.current || !scope.current) return;
     setWarning('');
     setPhase('Starting mic');
-    const owner: Capture = { controller: new AbortController() };
+    const owner: Capture = { controller: new AbortController(), lastVoiceAt: performance.now(), pending: false };
     capture.current = owner;
     const { signal } = owner.controller;
     refreshIdle(owner);
@@ -229,16 +276,33 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
       await startVoiceAudio({ signal,
         shouldPause: () => Boolean(playback.current) || performance.now() < quietUntil.current,
         onPhase: next => { if (!signal.aborted) setPhase(next); },
+        onBackend: next => { if (!signal.aborted) setBackend(next); },
+        onVoiceActivity: () => { owner.lastVoiceAt = performance.now(); },
+        onUtterancePending: pending => {
+          owner.pending = pending;
+          if (!pending) owner.discardPending = false;
+          scheduleAutoSend(owner);
+        },
         onTranscript: async text => {
-          if (signal.aborted) return;
+          if (signal.aborted || owner.discardPending) return;
           refreshIdle(owner);
-          if (command.test(text)) { if (draftRef.current.trim()) void submit(); else setWarning('Say an instruction first, then “send it.”'); return; }
           const next = [draftRef.current, text].filter(Boolean).join(' ');
-          if (next.length > maxLength) { setWarning('That instruction is too long. Edit or clear the draft.'); return; }
+          if (next.length > maxLength) {
+            keepDraftUnsent();
+            setWarning('That instruction is too long. Edit or clear the draft.');
+            return;
+          }
           setWarning('');
           changeDraft(next);
           setLastHeard(next);
-          setStatus('Say “send it” to confirm.');
+          if (!manualDraft.current && !awaiting.current && (!turn.current || turn.current.started)) {
+            autoSendArmed.current = true;
+            setAutoSendPending(true);
+            setStatus('Sends after 10 seconds of silence.');
+          } else {
+            keepDraftUnsent();
+            setStatus('Voice draft kept unsent.');
+          }
         }, onError: message => { if (!signal.aborted) { mute(); setWarning(message); } },
       });
     } catch { if (!signal.aborted) { mute(); setWarning('Could not open the microphone. You can still type an instruction.'); } }
@@ -269,19 +333,24 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
     </header>
     <div className="flex min-h-10 items-center gap-2 border-t border-[var(--color-border)] px-3 sm:gap-3 sm:px-4">
       <span className="shrink-0 text-xs text-ink-600">You said</span>
-      <span data-testid="voice-transcript-preview" className={`min-w-0 flex-1 truncate ${draft || lastHeard ? '' : 'text-muted'}`}>{draft || lastHeard || 'Speak, pause, then say “send it.”'}</span>
-      {draft.trim() && <span className="shrink-0 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] text-ink-700">{busy ? 'Sending…' : 'Not sent'}</span>}
+      <span data-testid="voice-transcript-preview" className={`min-w-0 flex-1 truncate ${draft || lastHeard ? '' : 'text-muted'}`}>{draft || lastHeard || 'Speak, then pause for 10 seconds to send.'}</span>
+      {autoSendPending ? <button type="button" className={`${button} bg-violet-500/10`} aria-label="Cancel auto-send" title="Cancel auto-send and keep the draft" onClick={() => { keepDraftUnsent(); setStatus('Auto-send canceled. Voice draft kept unsent.'); }}>Cancel send</button>
+        : draft.trim() && <span className="shrink-0 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] text-ink-700">{busy ? 'Sending…' : 'Not sent'}</span>}
       <button type="button" className={button} aria-expanded={expanded} aria-controls={transcriptId} onClick={() => setExpanded(value => !value)}>
         Transcript
         <svg aria-hidden="true" className={`size-4 transition-transform motion-reduce:transition-none ${expanded ? 'rotate-180' : ''}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="m6 9 6 6 6-6" /></svg>
       </button>
     </div>
     <div id={transcriptId} hidden={!expanded} className="border-t border-[var(--color-border)] px-3 py-2 sm:px-4">
-      <p className="mb-2 text-xs text-ink-600">Say “send it” to submit to this chat. If the agent is working, Cowork verifies the stop before sending the new instruction.</p>
-      <textarea aria-label="Voice instruction" value={draft} maxLength={maxLength} rows={2} placeholder="Edit or type an instruction…" onChange={event => changeDraft(event.target.value)} className="block max-h-32 w-full resize-y rounded-lg border border-[var(--color-border)] bg-transparent px-2.5 py-1.5 focus-visible:outline-2 focus-visible:outline-violet-500" />
+      <p className="mb-2 text-xs text-ink-600">Voice drafts send after 10 seconds of silence. Edit or cancel to keep the draft unsent. If the agent is working, Cowork verifies the stop before sending the new instruction.</p>
+      {phase !== 'Mic off' && backend === 'whisper.cpp' && <p className="mb-2 text-xs text-ink-600">Transcribing on this Mac with whisper.cpp</p>}
+      <textarea aria-label="Voice instruction" value={draft} maxLength={maxLength} rows={2} placeholder="Edit or type an instruction…" onChange={event => { changeDraft(event.target.value); keepDraftUnsent(); setStatus(''); }} className="block max-h-32 w-full resize-y rounded-lg border border-[var(--color-border)] bg-transparent px-2.5 py-1.5 focus-visible:outline-2 focus-visible:outline-violet-500" />
       <div className="mt-1 flex flex-wrap items-center gap-1">
         <button type="button" className={`${button} bg-violet-600 text-white hover:bg-violet-700`} disabled={!draft.trim() || busy} onClick={() => void submit()}>Send voice instruction</button>
-        <button type="button" className={button} disabled={!draft.trim()} onClick={() => { changeDraft(''); setLastHeard(''); }}>Clear</button>
+        <button type="button" className={button} disabled={!draft.trim()} onClick={() => {
+          if (capture.current?.pending) capture.current.discardPending = true;
+          changeDraft(''); setLastHeard(''); keepDraftUnsent(); setStatus('');
+        }}>Clear</button>
         {canReplay && <button type="button" className={button} disabled={speaking} onClick={() => play(lastReply.current)}>Play reply</button>}
         <button type="button" className={button} disabled={speaking} onClick={() => play('Cowork voice playback is working.', 'test')}>Test voice</button>
       </div>

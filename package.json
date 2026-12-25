@@ -13,6 +13,7 @@
     "rebuild": "bunx --no-install electron-rebuild -f",
     "dev": "concurrently -k --kill-others-on-fail \"bun run dev:react\" \"bun run dev:electron\"",
     "dev:react": "vite",
+    "voice:prepare-whisper": "node scripts/prepare-whisper.mjs",
     "dev:electron": "cross-env NODE_ENV=development bun run transpile:electron && cross-env NODE_ENV=development electron .",
     "build": "cross-env NODE_ENV=production bun run transpile:electron && tsc -b && vite build",
     "lint": "eslint . --ext .ts,.tsx,.js,.jsx",

@@ -95,7 +95,6 @@ export const ChatWorkspace = memo(function ChatWorkspace({
   const [isResolvingApprovals, setIsResolvingApprovals] = useState(false);
   const [showRecoveryNotice, setShowRecoveryNotice] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
-  const canUseVoice = Boolean(window.electron?.onServerEvent);
 
   useEffect(() => {
     if (!recoveryMessage) {
@@ -146,7 +145,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
         onToggleActivity={onToggleActivity}
         onToggleProject={onToggleProject}
         onOpenMemory={onOpenMemory}
-        onToggleVoice={canUseVoice ? () => setVoiceOpen(previous => !previous) : undefined}
+        onToggleVoice={() => setVoiceOpen(previous => !previous)}
         voiceOpen={voiceOpen}
         onRename={activeSessionId && activeSession ? title => {
           useAppStore.getState().renameSession(activeSessionId, title, workspaceScope);
@@ -347,7 +346,7 @@ export const ChatWorkspace = memo(function ChatWorkspace({
           onSendMessage={onSendMessage}
           disabled={agentStatus === "waiting_approval" && !hasUnsettledStop(activeSession) && !errorMessage}
           onOpenMemory={onOpenMemory}
-          onCloseVoice={voiceOpen && canUseVoice ? () => setVoiceOpen(false) : undefined}
+          onCloseVoice={voiceOpen ? () => setVoiceOpen(false) : undefined}
         />
       </div>
     </section>
