@@ -38,6 +38,7 @@ export interface MessageBatch {
  */
 export interface SessionStartOptions {
     clientRequestId?: string;
+    voiceProgress?: boolean;
     prompt?: string;
     content?: unknown;
     attachments?: unknown[];
@@ -58,6 +59,7 @@ export interface SessionStartOptions {
  */
 export interface SessionContinueOptions {
     clientRequestId?: string;
+    voiceProgress?: boolean;
     queuedText?: string;
     sessionId: string;
     prompt?: string;

@@ -325,6 +325,8 @@ electron.contextBridge.exposeInMainWorld("electron", {
   chatBrowserShare: (id: string, value: boolean) => electron.ipcRenderer.invoke('chat-browser:share', id, value),
   chatBrowserAllowNavigation: (id: string, value: boolean) => electron.ipcRenderer.invoke('chat-browser:allow-navigation', id, value),
   chatBrowserClose: (id: string) => electron.ipcRenderer.invoke('chat-browser:close', id),
+  speakLocalVoice: (id: string, text: string) => electron.ipcRenderer.invoke('voice-playback:speak', id, text),
+  stopLocalVoice: (id: string) => electron.ipcRenderer.invoke('voice-playback:stop', id),
   personalDashboardRead: (scope: string) => electron.ipcRenderer.invoke("personal-dashboard:read", scope),
   personalDashboardConfigure: (scope: string, config: import("../shared/personal-dashboard.js").DashboardConfiguration) => electron.ipcRenderer.invoke("personal-dashboard:configure", scope, config),
   personalDashboardsCapabilities: (scope: string) => electron.ipcRenderer.invoke('personal-dashboards:capabilities', scope),

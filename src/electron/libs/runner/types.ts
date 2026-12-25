@@ -50,6 +50,7 @@ export type RunnerOptions = {
   prompt: string;
   timing?:import('./sdk/startup-timing.js').StartupTiming;
   content?: MessageContentItem[];
+  voiceProgress?: boolean;
   session: RunnerSession;
   resumeConversationId?: string;
   preferredAgentId?: string;

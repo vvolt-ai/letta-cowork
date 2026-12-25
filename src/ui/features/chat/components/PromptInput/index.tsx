@@ -19,6 +19,7 @@ import { QueuedMessageList, type QueuedMessageListHandle } from './QueuedMessage
 import { SlashCommandSuggestions } from "./SlashCommandSuggestions";
 import { buildTextWithLinks } from "./utils/formatPrompt";
 import { composerDraftKey, useAppStore, type AppState, type PermissionMode } from "../../../../store/useAppStore";
+import { VoiceMode } from '../VoiceMode';
 import { sendProgress, sendProgressLabel, useSendProgress } from '../../../../utils/send-progress';
 import type { ChatReasoningEffort } from '../../../../../shared/chat-reasoning-effort';
 
@@ -41,6 +42,7 @@ interface PromptInputProps {
   onOpenMemory?: () => void;
   fullWidth?: boolean;
   overrideSessionId?: string;
+  onCloseVoice?: () => void;
 }
 
 export const PromptInput = memo(function PromptInput({
@@ -50,7 +52,14 @@ export const PromptInput = memo(function PromptInput({
   onOpenMemory,
   fullWidth = false,
   overrideSessionId,
+  onCloseVoice,
 }: PromptInputProps) {
+  const voiceProgressEnabled = Boolean(onCloseVoice);
+  const sendWithVoiceProgress = useCallback((event: ClientEvent) => {
+    if (voiceProgressEnabled && (event.type === 'session.start' || event.type === 'session.continue' || event.type === 'session.stopAndContinue')) {
+      sendEvent({ ...event, payload: { ...event.payload, voiceProgress: true } } as ClientEvent);
+    } else sendEvent(event);
+  }, [sendEvent, voiceProgressEnabled]);
   const {
     prompt,
     setPrompt,
@@ -60,10 +69,11 @@ export const PromptInput = memo(function PromptInput({
     handleSend,
     handleQueueAfterResponse,
     handleStopAndResend,
+    handleVoiceSend,
     handleStop,
     handleSlashCommand,
   } = usePromptActions(
-    sendEvent, onOpenMemory, overrideSessionId
+    sendWithVoiceProgress, onOpenMemory, overrideSessionId
   );
 
   const draftSelectedModel = useAppStore((state: AppState) => state.selectedModel);
@@ -108,6 +118,8 @@ export const PromptInput = memo(function PromptInput({
     setPrompt(draft && !/\s$/.test(draft) ? `${draft} ${text}` : draft + text);
     promptRef.current?.focus();
   });
+  const cancelDictation = dictation.cancel;
+  useEffect(() => { if (onCloseVoice) cancelDictation(); }, [Boolean(onCloseVoice), cancelDictation]);
 
   // Get default agent ID from env
   useEffect(() => {
@@ -327,6 +339,7 @@ export const PromptInput = memo(function PromptInput({
       className={`${fullWidth ? "w-full min-w-0 bg-transparent p-0" : "sticky bottom-0 left-0 right-0 z-40 bg-[var(--color-bg-000)]/92 px-5 pb-5 pt-2 backdrop-blur-md lg:px-8"}`}
       onDragEnter={handleDragEnter} onDragOver={handleDragOver} onDragLeave={handleDragLeave} onDrop={handleDrop}
     >
+      {onCloseVoice && <VoiceMode onSend={handleVoiceSend} onClose={onCloseVoice} />}
       {(progress || submittingScopes.has(scope)) && (
         <p role="status" aria-live="polite" className="mx-auto mb-2 flex max-w-[920px] items-center gap-2 px-2 text-xs text-[var(--color-text-secondary)]">
           {progress?.phase !== 'failed' && <span aria-hidden="true" className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent motion-reduce:animate-none" />}
@@ -348,7 +361,7 @@ export const PromptInput = memo(function PromptInput({
           onQueueAfterResponse={handleQueueClick} onStopAndResend={handleStopAndResendClick}
           canAppendWhileRunning={canSend && Boolean(activeSessionId) && !isUploading}
           onMicToggle={dictation.toggle} onMicCancel={dictation.cancel}
-          dictationPhase={dictation.phase} isMicSupported={dictation.supported} />
+          dictationPhase={dictation.phase} isMicSupported={dictation.supported && !onCloseVoice} />
         <div className='promptControls relative mt-1 flex min-w-0 items-center gap-1.5 border-t border-[var(--color-border)] pt-1' role='group' aria-label='Composer controls'>
           <ModelSelector key={effortScope} models={models} selectedModel={selectedModel}
             hasSelectedModelOption={hasSelectedModelOption} modelsLoading={modelsLoading} onSelectModel={handleSelectModel} />

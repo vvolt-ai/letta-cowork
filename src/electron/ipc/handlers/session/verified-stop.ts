@@ -1,10 +1,11 @@
 import {randomUUID} from 'node:crypto';
-import {cancelQueuedConversationTurns, enqueueConversationTurn, conversationQueueVersion} from './conversation-turn-queue.js';
+import {cancelQueuedConversationTurns, enqueueConversationTurn, conversationQueueVersion, hasWaitingConversationTurns} from './conversation-turn-queue.js';
 
 export type StopPhase = 'stopping' | 'verified' | 'unverified';
 interface StopTarget { abort(): Promise<boolean>; }
 interface StopBindings {
   capture(): StopTarget | undefined;
+  exact?: boolean;
   publish(phase: StopPhase, requestId: string, errorCode?: string): void;
 }
 const active = new Map<string, Promise<void>>();
@@ -31,7 +32,12 @@ export function assertConversationStopVerified(conversationId: string): void {
  * barrier holds later work until proof + final UI state, never a generic Idle. */
 export function stopConversationVerified(conversationId: string, bindings: StopBindings): Promise<void> {
   const previous = active.get(conversationId);
-  if (previous) return previous;
+  if (previous) return bindings.exact ? Promise.reject(Error('SDK_STOP_SCOPE_UNAVAILABLE')) : previous;
+  if (bindings.exact && hasWaitingConversationTurns(conversationId)) return Promise.reject(Error('SDK_STOP_SCOPE_UNAVAILABLE'));
+  // Capture a specifically confirmed owner before touching the FIFO. Never
+  // replace this target with the current run or a recovery target later.
+  const exactTarget = bindings.exact ? bindings.capture() : undefined;
+  if (bindings.exact && !exactTarget) return Promise.reject(Error('SDK_STOP_SCOPE_UNAVAILABLE'));
   cancelQueuedConversationTurns(conversationId);
   const generation = conversationQueueVersion(conversationId);
   const admission=admissions.get(conversationId)??0;
@@ -40,6 +46,7 @@ export function stopConversationVerified(conversationId: string, bindings: StopB
   let release!: () => void;
   const settled = new Promise<void>(resolve => { release = resolve; });
   let verified = false;
+  let barrierVerified = false;
   const barrier = enqueueConversationTurn(conversationId, async isCancelled => {
     await settled;
     if (isCancelled() || !verified) return;
@@ -47,14 +54,15 @@ export function stopConversationVerified(conversationId: string, bindings: StopB
     recoveryAdmission.delete(conversationId);
     blocked.delete(conversationId);
     publish('verified');
+    barrierVerified = true;
   });
   void barrier.catch(() => undefined);
   const operation = Promise.resolve().then(async () => {
     publish('stopping');
     try {
-      let target = recovery.get(conversationId);
-      if (!target || recoveryAdmission.get(conversationId)!==admission) {
-        target = bindings.capture();
+      let target = exactTarget ?? recovery.get(conversationId);
+      if (exactTarget || !target || recoveryAdmission.get(conversationId)!==admission) {
+        target = exactTarget ?? bindings.capture();
         if (!target) throw Error('SDK_STOP_SCOPE_UNAVAILABLE');
         recovery.set(conversationId, target);
         recoveryAdmission.set(conversationId,admission);
@@ -75,6 +83,7 @@ export function stopConversationVerified(conversationId: string, bindings: StopB
       release();
     }
     await barrier;
+    if (bindings.exact && (!barrierVerified || (admissions.get(conversationId) ?? 0) !== admission)) throw Error('SDK_STOP_SCOPE_UNAVAILABLE');
   });
   active.set(conversationId, operation);
   void operation.finally(() => { if (active.get(conversationId) === operation) active.delete(conversationId); }).catch(() => undefined);

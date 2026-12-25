@@ -29,6 +29,7 @@ import {
 
 import type { SendPermissionRequest } from "./permission-handler.js";
 import type { RunnerLettaSession as LettaSession , RunnerOptions, RunnerHandle } from "./types.js";
+import { VOICE_PROGRESS_PROMPT } from './voice-progress.js';
 
 
 
@@ -177,7 +178,10 @@ export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
       debug("calling send()");
 
       const sendStartTime = Date.now();
-      const payload = Array.isArray(content) && content.length > 0 ? content : prompt;
+      const input = Array.isArray(content) && content.length > 0 ? content : prompt;
+      const guidance = `<system-reminder>\n${VOICE_PROGRESS_PROMPT}\n</system-reminder>`;
+      const payload = !options.voiceProgress ? input : typeof input === 'string' ? `${guidance}\n\n${input}`
+        : [{ type: 'text' as const, text: guidance }, ...input];
       if (options.computerDeviceId != null && options.isComputerSendCancelled?.()) return;
       await lettaSession.send(payload);
       const sendDuration = Date.now() - sendStartTime;

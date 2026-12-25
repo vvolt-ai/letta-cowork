@@ -1,8 +1,10 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 
-import MDContent, { preloadMarkdownRenderer } from '../../../render/markdown';
-import { inlineChatImages, readInlineChatImageUrls } from '../../../../electron/libs/chat-image-source';
 import { InlineChatImages } from './InlineChatImages';
+import { VoiceWave } from './VoiceWave';
+import { inlineChatImages, readInlineChatImageUrls } from '../../../../electron/libs/chat-image-source';
+import { voiceProgressText } from '../../../../electron/libs/runner/voice-progress';
+import MDContent, { preloadMarkdownRenderer } from '../../../render/markdown';
 
 import type { SDKAssistantMessage, MessageContentItem } from '@letta-ai/letta-agent-sdk';
 
@@ -33,6 +35,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   agentName,
 }: AssistantMessageProps) {
   const textContent = (message && extractText(message.content)) || fallbackText;
+  const voiceUpdate = voiceProgressText(textContent);
   const imageSources = readInlineChatImageUrls((message as (SDKAssistantMessage & { inlineImages?: string[] }) | undefined)?.inlineImages);
   const images = imageSources.length ? imageSources : inlineChatImages(message?.content);
   const [copied, setCopied] = useState(false);
@@ -65,6 +68,9 @@ export const AssistantMessage = memo(function AssistantMessage({
     >
       <div className='mb-2 flex h-5 items-center gap-2 text-[11px] font-medium text-muted'>
         <span className='truncate'>{agentName}</span>
+        {voiceUpdate && <span className='inline-flex shrink-0 items-center gap-1.5 rounded-full bg-violet-500/10 px-2 py-0.5 font-semibold text-violet-700 dark:text-violet-300'>
+          <VoiceWave className='size-3' />Voice update
+        </span>}
         {isStreaming ? (
           <span className='relative inline-flex h-2 w-2'>
             <span className='absolute inline-flex h-full w-full motion-safe:animate-ping rounded-full bg-[var(--color-accent)] opacity-60' />
@@ -111,7 +117,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       </div>
       {textContent ? (
         <div className='chat-prose min-w-0 max-w-full break-words text-ink-900 [&>*:first-child]:mt-0 [&>p:first-child]:mt-0'>
-          {isStreaming ? (
+          {voiceUpdate ? <p>{voiceUpdate}</p> : isStreaming ? (
             <div className='whitespace-pre-wrap'>{textContent}</div>
           ) : (
             <MDContent text={textContent} copyLinks />

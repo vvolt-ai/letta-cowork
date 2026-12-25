@@ -1,5 +1,6 @@
 import type { TimelineEntry } from './types';
 import type { UserPromptMessage } from '../../types';
+import { VOICE_PROGRESS_PROMPT } from '../../../electron/libs/runner/voice-progress';
 
 const runtimeOrigins = new Set(['task_notification', 'cron', 'subagent', 'system']);
 
@@ -25,10 +26,8 @@ export function displayUserPrompt(prompt: string): string {
         break;
       }
     }
-    if (
-      end < 0 ||
-      !generatedReminder.test(value.slice('<system-reminder>'.length, close).trimStart())
-    )
+    const body = value.slice('<system-reminder>'.length, close).trim();
+    if (end < 0 || (!generatedReminder.test(body) && body !== VOICE_PROGRESS_PROMPT))
       break;
     rest = value.slice(end).trimStart();
   }

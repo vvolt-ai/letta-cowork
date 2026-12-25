@@ -94,6 +94,8 @@ export const ChatWorkspace = memo(function ChatWorkspace({
   const [isCancellingRecoveredRun, setIsCancellingRecoveredRun] = useState(false);
   const [isResolvingApprovals, setIsResolvingApprovals] = useState(false);
   const [showRecoveryNotice, setShowRecoveryNotice] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const canUseVoice = Boolean(window.electron?.onServerEvent);
 
   useEffect(() => {
     if (!recoveryMessage) {
@@ -144,6 +146,8 @@ export const ChatWorkspace = memo(function ChatWorkspace({
         onToggleActivity={onToggleActivity}
         onToggleProject={onToggleProject}
         onOpenMemory={onOpenMemory}
+        onToggleVoice={canUseVoice ? () => setVoiceOpen(previous => !previous) : undefined}
+        voiceOpen={voiceOpen}
         onRename={activeSessionId && activeSession ? title => {
           useAppStore.getState().renameSession(activeSessionId, title, workspaceScope);
         } : undefined}
@@ -322,37 +326,30 @@ export const ChatWorkspace = memo(function ChatWorkspace({
         </div>
       ) : null}
 
-      <div className="bg-[var(--color-bg-000)] px-2">
+      <div className="relative bg-[var(--color-bg-000)] px-2">
+        {!shouldAutoScroll && (
+          <button
+            onClick={onScrollToBottom}
+            className={`pointer-events-auto absolute bottom-full right-5 z-40 mb-2 flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-medium shadow-md transition lg:right-10 ${
+              hasNewMessages
+                ? "border border-[var(--color-accent)] bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)]"
+                : "border border-[var(--color-border)] bg-[var(--color-surface)] text-ink-700 hover:bg-[var(--color-surface-hover)]"
+            }`}
+          >
+            <svg viewBox="0 0 24 24" className={`h-4 w-4 ${hasNewMessages ? "text-white" : "text-[var(--color-accent)]"}`} fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M12 5v14M5 12l7 7 7-7" />
+            </svg>
+            <span>{hasNewMessages ? "New messages" : "Scroll to bottom"}</span>
+          </button>
+        )}
         <PromptInput
           sendEvent={sendEvent}
           onSendMessage={onSendMessage}
           disabled={agentStatus === "waiting_approval" && !hasUnsettledStop(activeSession) && !errorMessage}
           onOpenMemory={onOpenMemory}
+          onCloseVoice={voiceOpen && canUseVoice ? () => setVoiceOpen(false) : undefined}
         />
       </div>
-
-      {!shouldAutoScroll && (
-        <button
-          onClick={onScrollToBottom}
-          style={{ bottom: "calc(env(safe-area-inset-bottom, 0px) + 116px)" }}
-          className={`pointer-events-auto absolute right-5 z-40 flex items-center gap-2 rounded-full px-3.5 py-2 text-sm font-medium shadow-md transition lg:right-10 ${
-            hasNewMessages
-              ? "border border-[var(--color-accent)] bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)]"
-              : "border border-[var(--color-border)] bg-[var(--color-surface)] text-ink-700 hover:bg-[var(--color-surface-hover)]"
-          }`}
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className={`h-4 w-4 ${hasNewMessages ? "text-white" : "text-[var(--color-accent)]"}`}
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-          >
-            <path d="M12 5v14M5 12l7 7 7-7" />
-          </svg>
-          <span>{hasNewMessages ? "New messages" : "Scroll to bottom"}</span>
-        </button>
-      )}
     </section>
   );
 });

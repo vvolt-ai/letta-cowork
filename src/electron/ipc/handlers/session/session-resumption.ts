@@ -160,6 +160,7 @@ export async function handleContinueSession(
             const handle = await runLetta({
                 timing,
                 prompt: prompt ?? "",
+                voiceProgress: ready.voiceProgress === true,
                 content: content as MessageContentItem[] | undefined,
                 model: resolvedModel,
                 reasoningEffort: ready.reasoningEffort,
@@ -186,7 +187,8 @@ export async function handleContinueSession(
                         const payload = e.payload as { sessionId: string };
                         payload.sessionId = actualConversationId;
                     }
-                    emit(e);
+                    emit(e.type === 'stream.message' && options.clientRequestId
+                        ? { ...e, payload: { ...e.payload, clientRequestId: options.clientRequestId } } : e);
                 },
                 onSessionUpdate: (updates) => {
                     if (computerDeviceId && isCancelled()) return;
@@ -259,7 +261,7 @@ export async function handleContinueSession(
                 return;
             }
 
-            trackRunnerHandle(actualConversationId, handle);
+            trackRunnerHandle(actualConversationId, handle, options.clientRequestId);
             await handle.done;
         } catch (error) {
             log("session.continue: ERROR", { error: String(error) });

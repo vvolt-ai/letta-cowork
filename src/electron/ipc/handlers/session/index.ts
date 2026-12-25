@@ -6,7 +6,9 @@
 import { handleAbortSession, handleAbortAllSessions } from "./abort-handlers.js";
 import { handleGetSessionHistory } from "./history-handler.js";
 import { handlePermissionResult, recoverPendingApprovalsForSession, cancelRecoveredRun } from "./permission-handlers.js";
-import { handleStartSession } from "./session-creation.js";
+import { handleStartSession, runnerHandles, runnerRequestIds } from "./session-creation.js";
+import { findCanonicalStopHandle } from './verified-stop.js';
+import { captureDesktopSdkScope } from '../../../libs/runner/sdk/session.js';
 import {
     handleStopSession,
     handleDeleteSession,
@@ -71,7 +73,15 @@ export async function handleSessionEvent(event: ClientEvent, fromWorkspace = fal
         emitSendProgress(event.payload, 'preparing');
         const payload = event.payload as Parameters<typeof handleContinueSession>[0];
         const chatBrowserGrant = fromWorkspace ? snapshotChatBrowserGrant(payload.sessionId) : undefined;
-        try { await handleStopSession(payload.sessionId); }
+        try {
+            const expected = event.payload.replaceRequestId;
+            const handle = expected === undefined ? undefined : findCanonicalStopHandle(runnerHandles, payload.sessionId);
+            if (expected !== undefined && (!fromWorkspace || typeof expected !== 'string' || !handle || runnerRequestIds.get(handle) !== expected))
+                throw Error('SDK_STOP_SCOPE_UNAVAILABLE');
+            const scope = handle ? captureDesktopSdkScope(payload.lettaConnectionId || undefined) : undefined;
+            await handleStopSession(payload.sessionId, handle);
+            scope?.assertCurrent();
+        }
         catch (error) { emitSendProgress(payload, 'failed'); throw error; }
         await handleContinueSession(payload, chatBrowserGrant);
         return;

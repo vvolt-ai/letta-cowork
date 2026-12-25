@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useSlashCommands } from "./useSlashCommands";
 import { composerDraftKey, useAppStore } from "../../../../../store/useAppStore";
-import {isPromptTurnRunning,markStopRequested,requestConversationStop} from '../../../../../utils/request-stop';
+import {hasBlockedConversationOwner,hasUnsettledStop,isPromptTurnRunning,markStopRequested,requestConversationStop} from '../../../../../utils/request-stop';
 import { sendProgress } from '../../../../../utils/send-progress';
 import { sendPrompt } from '../../../../../utils/send-prompt';
 import { generateSessionTitle } from "../../../../../utils/session";
@@ -38,6 +38,7 @@ export interface UsePromptActionsResult {
   handleSend: (options?: SendMessageOptions) => Promise<void>;
   handleQueueAfterResponse: (options: SendMessageOptions & { queuedText: string }) => Promise<void>;
   handleStopAndResend: (options?: SendMessageOptions) => Promise<void>;
+  handleVoiceSend: (text: string, onRequest: (id: string) => void) => Promise<void>;
   handleStop: () => void;
   handleSlashCommand: (rawPrompt: string) => Promise<boolean>;
 }
@@ -168,6 +169,41 @@ export function usePromptActions(
     requestConversationStop(activeSessionId, sendEvent);
   }, [activeSessionId, pendingStart, sendEvent, setGlobalError, setPendingStart]);
 
+  const handleVoiceSend = useCallback(async (text: string, onRequest: (id: string) => void) => {
+    const state = useAppStore.getState();
+    const current = activeSessionId ? state.sessions[activeSessionId] : undefined;
+    if (overrideSessionId || composerDraftKey(state) !== scope || state.activeSessionId !== activeSessionId ||
+        (activeSessionId && (!current || current.agentId !== activeSession?.agentId || current.lettaConnectionId !== activeSession?.lettaConnectionId)))
+      throw Error('The active chat changed.');
+    if (sendProgress.locked(scope) || state.pendingStart) throw Error('The previous message is still awaiting acknowledgment.');
+    if (hasUnsettledStop(current) || hasBlockedConversationOwner(current)) throw Error('Stop is not verified. The instruction was not sent.');
+    const prompt = text.trim();
+    if (!prompt) return;
+    const options = { preserveDraft: true, onRequest };
+    const payload = { prompt, computerDeviceId, model: current?.model ?? state.selectedModel,
+      permissionMode: state.permissionMode };
+    if (!activeSessionId) {
+      state.setGlobalError(null);
+      state.setPendingStart(true);
+      await sendPrompt(sendEvent, { type: 'session.start', payload: { ...payload,
+        title: generateSessionTitle(prompt, []), cwd: state.cwd.trim() || undefined,
+        agentId: state.newConversationAgentId.trim() || undefined, allowedTools: DEFAULT_ALLOWED_TOOLS,
+      } }, scope, options);
+      return;
+    }
+    const ready = { ...payload, sessionId: activeSessionId, cwd: current?.cwd,
+      agentId: current?.agentId, lettaConnectionId: current?.lettaConnectionId ?? '' };
+    if (isPromptTurnRunning(current)) {
+      if (!current?.latestPromptRequestId) throw Error('The current run could not be identified. The instruction was not sent.');
+      if (Object.keys(current.ephemeral.queuedPrompts ?? {}).length) throw Error('Review queued messages before interrupting. The instruction was not sent.');
+      await sendPrompt(sendEvent, { type: 'session.stopAndContinue', payload: { ...ready,
+        replaceRequestId: current.latestPromptRequestId,
+      } }, scope, options);
+      return;
+    }
+    await sendPrompt(sendEvent, { type: 'session.continue', payload: ready }, scope, options);
+  }, [activeSessionId, activeSession?.agentId, activeSession?.lettaConnectionId, computerDeviceId, overrideSessionId, scope, sendEvent]);
+
   const handleQueueAfterResponse = useCallback(
     async (options: SendMessageOptions & { queuedText: string }) => {
       if (!activeSessionId) return;
@@ -293,6 +329,7 @@ export function usePromptActions(
     handleSend,
     handleQueueAfterResponse,
     handleStopAndResend,
+    handleVoiceSend,
     handleStop,
     handleSlashCommand,
   };

@@ -12,6 +12,7 @@ export async function sendPrompt(
   send: (event: ClientEvent) => void,
   event: PromptEvent,
   scope = composerDraftKey(useAppStore.getState()),
+  options?: { preserveDraft?: boolean; onRequest?: (id: string) => void },
 ) {
   const state = useAppStore.getState();
   const draft =
@@ -20,6 +21,7 @@ export async function sendPrompt(
   const sessionId = event.type === 'session.start' ? undefined : event.payload.sessionId;
   const request = sendProgress.begin(scope, sessionId);
   try {
+    options?.onRequest?.(request.id);
     send({ ...event, payload: { ...event.payload, clientRequestId: request.id } } as PromptEvent);
   } catch {
     sendProgress.fail(request.id);
@@ -27,11 +29,11 @@ export async function sendPrompt(
   try {
     const acceptedSessionId = await request.accepted;
     if (request.epoch !== sendProgress.epoch) throw new Error('Conversation scope changed.');
-    useAppStore
+    if (!options?.preserveDraft || event.type === 'session.start') useAppStore
       .getState()
       .acknowledgeComposer(
         scope,
-        revision,
+        options?.preserveDraft ? -1 : revision,
         draft,
         event.type === 'session.start' ? acceptedSessionId : undefined,
       );

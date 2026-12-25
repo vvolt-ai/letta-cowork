@@ -25,11 +25,14 @@ import type { MessageContentItem } from "@letta-ai/letta-agent-sdk";
 
 // Track active runner handles by real Letta conversation IDs (shared across handlers)
 export const runnerHandles = new Map<string, RunnerHandle>();
+export const runnerRequestIds = new WeakMap<RunnerHandle, string>();
 
 export function trackRunnerHandle(
     conversationId: string,
-    handle: RunnerHandle
+    handle: RunnerHandle,
+    clientRequestId?: string,
 ): void {
+    if (clientRequestId) runnerRequestIds.set(handle, clientRequestId);
     runnerHandles.set(conversationId, handle);
     void handle.done.finally(() => {
         if (runnerHandles.get(conversationId) === handle) {
@@ -102,6 +105,7 @@ export async function handleStartSession(
 
         const handle = await runLetta({
             prompt: safePrompt,
+            voiceProgress: options.voiceProgress === true && !background,
             content: content as MessageContentItem[] | undefined,
             preferredAgentId: agentId,
             lettaConnectionId,
@@ -112,7 +116,8 @@ export async function handleStartSession(
             session: sessionConfig,
             onEvent: (e) => {
                 // All events now should have the real conversation ID
-                emit(e);
+                emit(e.type === 'stream.message' && options.clientRequestId
+                    ? { ...e, payload: { ...e.payload, clientRequestId: options.clientRequestId } } : e);
             },
             onSessionUpdate: async (updates) => {
                 debug("session.start: onSessionUpdate called", { updates });
@@ -194,7 +199,7 @@ export async function handleStartSession(
 
         // runLetta now returns a handle with the real conversation ID
         const conversationId = handle.sessionId;
-        trackRunnerHandle(conversationId, handle);
+        trackRunnerHandle(conversationId, handle, options.clientRequestId);
         debug("session.start: runLetta returned handle", { conversationId });
 
     } catch (error) {

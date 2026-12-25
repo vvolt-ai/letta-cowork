@@ -628,6 +628,7 @@ export type SessionView = {
   model?: string;
   latestRunId?: string;
   latestClientRunId?: string;
+  latestPromptRequestId?: string;
   messages: StreamMessage[];
   permissionRequests: PermissionRequest[];
   lastPrompt?: string;
@@ -1855,6 +1856,7 @@ export const useAppStore = create<AppState>()(persist((set, get) => ({
                 ...existing,
                 messages: newMessages,
                 lastPrompt: prompt,
+                latestPromptRequestId: event.payload.clientRequestId,
                 latestRunId: undefined,
                 latestClientRunId: undefined,
                 ephemeral: nextEphemeral,

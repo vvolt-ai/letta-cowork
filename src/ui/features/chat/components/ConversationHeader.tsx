@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react';
 
-import { STATUS_LABELS as DISPLAY_STATUS_LABELS } from '../progress';
 import {sessionErrorDetails,sessionErrorLabel} from '../../../../electron/libs/runner/session-error-display';
+import { STATUS_LABELS as DISPLAY_STATUS_LABELS } from '../progress';
 
 import type { AgentDisplayStatus } from '../../../store/useAppStore';
 
@@ -20,6 +20,8 @@ interface ConversationHeaderProps {
   onToggleActivity?: () => void;
   onToggleProject?: () => void;
   onOpenMemory?: () => void;
+  onToggleVoice?: () => void;
+  voiceOpen?: boolean;
   onRename?: (title: string) => void;
 }
 
@@ -48,6 +50,8 @@ export const ConversationHeader = memo(function ConversationHeader({
   onToggleActivity,
   onToggleProject,
   onOpenMemory,
+  onToggleVoice,
+  voiceOpen,
   onRename,
 }: ConversationHeaderProps) {
   const [rename, setRename] = useState<{ sessionId: string; title: string } | null>(null);
@@ -137,6 +141,7 @@ export const ConversationHeader = memo(function ConversationHeader({
         </div>
 
         <div className='flex items-center justify-self-end gap-1.5'>
+          {onToggleVoice && <button type='button' aria-pressed={voiceOpen} onClick={onToggleVoice} className={`h-8 shrink-0 rounded-full px-3.5 text-xs font-semibold text-white transition-colors hover:bg-violet-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-500 ${voiceOpen ? 'bg-violet-800' : 'bg-violet-700'}`}>Discuss live</button>}
           {onOpenMemory ? (
             <button
               type='button'

@@ -25,11 +25,13 @@ import {stopConversationVerified,findCanonicalStopHandle} from './verified-stop.
  * Handle session.stop event
  * Only works with real Letta conversation IDs.
  */
-export async function handleStopSession(sessionId: string): Promise<void> {
+export async function handleStopSession(sessionId: string, expectedHandle?: import('./types.js').RunnerHandle): Promise<void> {
     debug("session.stop: stopping session", { sessionId, availableHandles: Array.from(runnerHandles.keys()) });
     return stopConversationVerified(sessionId, {
+        exact: Boolean(expectedHandle),
         capture: () => {
             const handle = findCanonicalStopHandle(runnerHandles, sessionId);
+            if (expectedHandle && handle !== expectedHandle) return undefined;
             if (handle) return {abort: async () => {
                 await handle.abort();
                 // Cancellation proof came from abort(); done is a cleanup

@@ -7,6 +7,32 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));let seq=0;
 const context=()=>({id:'stop-fixture-'+(++seq),events:[]});
 const bindings=(f,abort)=>({capture:()=>({abort}),publish:(phase,requestId)=>f.events.push({phase,requestId})});
 
+test('exact replacement waits for verified Stop and never runs when the target is missing or unverified', async () => {
+ const f=context(), gate=defer(); let replacement=0;
+ const b={...bindings(f,async()=>{await gate.promise;return true;}),exact:true};
+ const settled=stopConversationVerified(f.id,b).then(()=>{replacement++;});
+ await tick(); assert.equal(replacement,0); assert.deepEqual(f.events.map(e=>e.phase),['stopping']);
+ gate.resolve(); await settled; assert.equal(replacement,1);
+ const missing=context();
+ await assert.rejects(stopConversationVerified(missing.id,{...b,capture:()=>undefined}),/STOP_SCOPE_UNAVAILABLE/);
+ await assert.rejects(stopConversationVerified(context().id,{...b,capture:()=>({abort:async()=>false})}),/STOP_NOT_VERIFIED/);
+ assert.equal(replacement,1);
+});
+test('exact replacement is blocked if new work is admitted while Stop is settling', async () => {
+ const f=context(), gate=defer();
+ const stop=stopConversationVerified(f.id,{...bindings(f,async()=>{await gate.promise;return true;}),exact:true});
+ await tick();recordConversationMessageAdmission(f.id);gate.resolve();
+ await assert.rejects(stop,/STOP_SCOPE_UNAVAILABLE/);
+});
+test('exact replacement does not discard independent work already queued', async () => {
+ const f=context(), gate=defer(); let queued=false;
+ const running=enqueueConversationTurn(f.id,()=>gate.promise);
+ await tick();
+ const next=enqueueConversationTurn(f.id,async()=>{queued=true;});
+ await assert.rejects(stopConversationVerified(f.id,{...bindings(f,async()=>{assert.fail('should not stop');}),exact:true}),/STOP_SCOPE_UNAVAILABLE/);
+ gate.resolve(); await Promise.all([running,next]); assert.equal(queued,true);
+});
+
 test('Stop shows stopping, never Idle/verified before owned cancellation actually settles',async()=>{
  const f=context(),gate=defer(),stop=stopConversationVerified(f.id,bindings(f,async()=>{await gate.promise;return true;}));await tick();assert.deepEqual(f.events.map(e=>e.phase),['stopping']);gate.resolve();await stop;assert.deepEqual(f.events.map(e=>e.phase),['stopping','verified']);assert.doesNotThrow(()=>assertConversationStopVerified(f.id));
 });

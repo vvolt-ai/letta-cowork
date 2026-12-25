@@ -24,6 +24,7 @@ env.fetch = (input, init) => {
 };
 
 type DictationInput = { samples: Float32Array; wasm: string; mjs: string; preferGpu: boolean; language: string };
+let warm: Promise<AutomaticSpeechRecognitionPipeline> | undefined;
 
 self.onmessage = async ({ data }: MessageEvent<DictationInput>) => {
   const options = env.backends.onnx.wasm!;
@@ -32,15 +33,16 @@ self.onmessage = async ({ data }: MessageEvent<DictationInput>) => {
   options.proxy = false; // Already running in a dedicated worker.
   let stage = 'model';
   try {
-    const recognizer: AutomaticSpeechRecognitionPipeline = await pipeline(
+    const recognizer: AutomaticSpeechRecognitionPipeline = await (warm ??= pipeline(
       'automatic-speech-recognition', model,
       { revision, dtype: 'q8', device: data.preferGpu && 'gpu' in navigator ? 'webgpu' : 'wasm' },
-    );
+    ));
     stage = 'recognition';
     self.postMessage({ type: 'recognizing' });
     const result = await recognizer(data.samples, { language: data.language, task: 'transcribe', chunk_length_s: 30, stride_length_s: 5 });
     self.postMessage({ type: 'transcript', text: Array.isArray(result) ? result.map(item => item.text).join(' ') : result.text });
   } catch {
+    if (stage === 'model') warm = undefined;
     self.postMessage({ type: 'error', stage });
   }
 };

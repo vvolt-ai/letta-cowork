@@ -470,6 +470,8 @@ interface Window {
     chatBrowserShare: (id: string, value: boolean) => Promise<void>;
     chatBrowserAllowNavigation?: (id: string, value: boolean) => Promise<void>;
     chatBrowserClose: (id: string) => Promise<void>;
+    speakLocalVoice?: (id: string, text: string) => Promise<'spoken' | 'unavailable' | 'cancelled' | 'failed'>;
+    stopLocalVoice?: (id: string) => Promise<void>;
     personalDashboardsList: (scope: string, offset?: number) => Promise<{ dashboards: import('../shared/personal-dashboard').DashboardSummary[]; nextOffset: number | null }>;
     personalDashboardsRead: (scope: string, id: string) => Promise<import('../shared/personal-dashboard').PersonalDashboard>;
     personalDashboardsCreate: (scope: string, config: import('../shared/personal-dashboard').DashboardConfiguration) => Promise<import('../shared/personal-dashboard').PersonalDashboard>;

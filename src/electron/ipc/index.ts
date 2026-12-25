@@ -28,6 +28,7 @@ import { registerSchedulerHandlers } from "./handlers/scheduler-handlers.js";
 import { registerVeraWorkspaceHandlers } from './handlers/vera-workspace-handlers.js';
 import { registerPersonalDashboardHandlers } from "./handlers/personal-dashboard-handlers.js";
 import { registerChatBrowserHandlers } from './handlers/chat-browser-handlers.js';
+import { registerVoicePlaybackHandlers } from './handlers/voice-playback-handlers.js';
 import { registerCodexWorkerHandlers } from './handlers/codex-worker-handlers.js';
 import { registerSkillSyncHandlers } from "./handlers/skill-sync-handlers.js";
 import { registerAgentMigrationHandlers } from "./handlers/agent-migration-handlers.js";
@@ -577,6 +578,7 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
     registerVeraWorkspaceHandlers();
     registerPersonalDashboardHandlers();
     registerChatBrowserHandlers();
+    registerVoicePlaybackHandlers();
     registerCodexWorkerHandlers(mainWindow);
     registerSkillSyncHandlers();
     registerAgentMigrationHandlers();

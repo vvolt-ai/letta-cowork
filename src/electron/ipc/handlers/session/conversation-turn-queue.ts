@@ -8,6 +8,7 @@
 
 const conversationTurnTails = new Map<string, Promise<void>>();
 const conversationQueueGenerations = new Map<string, number>();
+const waitingConversationTurns = new Map<string, number>();
 let shuttingDown = false;
 
 export function isConversationQueueShuttingDown(): boolean {
@@ -21,6 +22,10 @@ export function shutdownConversationQueue(): void {
 
 export function conversationQueueVersion(conversationId: string): number {
     return conversationQueueGenerations.get(conversationId) ?? 0;
+}
+
+export function hasWaitingConversationTurns(conversationId: string): boolean {
+    return (waitingConversationTurns.get(conversationId) ?? 0) > 0;
 }
 
 export function cancelQueuedConversationTurns(conversationId: string): void {
@@ -44,9 +49,13 @@ export async function enqueueConversationTurn(
     const isCancelled = (): boolean =>
         shuttingDown || (conversationQueueGenerations.get(conversationId) ?? 0) !== generation;
     const previous = conversationTurnTails.get(conversationId) ?? Promise.resolve();
+    waitingConversationTurns.set(conversationId, (waitingConversationTurns.get(conversationId) ?? 0) + 1);
     const current = previous
         .catch(() => undefined)
         .then(async () => {
+            const waiting = (waitingConversationTurns.get(conversationId) ?? 1) - 1;
+            if (waiting) waitingConversationTurns.set(conversationId, waiting);
+            else waitingConversationTurns.delete(conversationId);
             if (isCancelled()) return;
             await task(isCancelled);
         });
