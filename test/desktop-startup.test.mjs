@@ -29,7 +29,9 @@ test('NSIS installs once, retains app identity/user data, and uses minimal entry
 });
 
 test('all platforms package the same square PNG used by the window and tray', async () => {
-  const config = JSON.parse(await readFile(new URL('../electron-builder.json', import.meta.url), 'utf8'));
+  const config = JSON.parse(
+    await readFile(new URL('../electron-builder.json', import.meta.url), 'utf8'),
+  );
   const icon = 'assets/vera-icon.png';
   assert.equal(config.mac.icon, icon);
   assert.equal(config.win.icon, icon);
@@ -130,6 +132,7 @@ async function bootstrapFixture({
     paint = deferred();
   const app = new EventEmitter();
   const ipcMain = new EventEmitter();
+  ipcMain.handle = () => {};
   let isReady = !delayReady;
   const calls = {
     imports: 0,
@@ -209,10 +212,8 @@ async function bootstrapFixture({
     },
   };
   globalThis[key] = fixture;
-  let source = await readFile(
-    new URL('../dist-electron/main/bootstrap.js', import.meta.url),
-    'utf8',
-  );
+  const bootstrapUrl = new URL('../dist-electron/main/bootstrap.js', import.meta.url);
+  let source = await readFile(bootstrapUrl, 'utf8');
   source = source
     .replace(
       /import \{ app, dialog, ipcMain \} from 'electron';/,
@@ -223,14 +224,16 @@ async function bootstrapFixture({
       `const shouldLaunchHidden=()=>globalThis.${key}.hidden;`,
     )
     .replace(
-      /from '.\/startup-state.js'/,
-      `from '${new URL('../dist-electron/main/startup-state.js', import.meta.url).href}'`,
-    )
-    .replace(
       /import \{ createStartupSplash \} from '.\/startup-splash.js';/,
       `const createStartupSplash=globalThis.${key}.createStartupSplash;`,
     )
-    .replace("await import('./index.js')", `await globalThis.${key}.loadDesktop()`);
+    .replace("await import('./index.js')", `await globalThis.${key}.loadDesktop()`)
+    // A data: module has no directory. Resolve remaining imports relative to the real entry.
+    .replace(
+      /(\bfrom\s+|\bimport\(\s*)'((?:\.\/|\.\.\/)[^']+)'/g,
+      (_match, prefix, specifier) =>
+        `${prefix}${JSON.stringify(new URL(specifier, bootstrapUrl).href)}`,
+    );
   source =
     `const {setTimeout,clearTimeout}=globalThis.${key};const console={info:()=>{}};\n` + source;
   await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
