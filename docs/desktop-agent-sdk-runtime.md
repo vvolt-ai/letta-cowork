@@ -5,6 +5,19 @@ profile setup. See [Codex worker setup](codex-worker.md) for Volta resolution,
 isolated-home authentication, activation and the upstream full-access warning.
 This is separate from the Letta model-provider login; no Codex token is imported.
 
+## Per-turn capability reminder
+
+Cowork adds a short runtime reminder before the user input for local SDK turns
+and turns routed to a registered Letta computer. It describes the execution
+target and effective SDK approval mode. Local turns describe only their exposed
+discovery routes and a currently shared browser tab, if any; native `Agent`
+availability in Auto mode is conditional on the toolset the harness exposes.
+Registered computers use their own toolset; Cowork does not copy local grants to
+them. Server-managed agent sessions keep their existing server-side context.
+
+The reminder is hidden in normal chat, available in technical history, and never
+changes the agent's persistent prompt, memory, permissions, or tool grants.
+
 ## Continue after a failed local turn — 2026-12-17
 
 A native desktop stream failure no longer triggers automatic Stop verification.

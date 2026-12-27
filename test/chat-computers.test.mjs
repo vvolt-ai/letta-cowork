@@ -67,10 +67,16 @@ test('resumes the same chat on the exact lease, using remote cwd and existing ap
     assert.equal(options.tools, undefined);
     assert.deepEqual(await options.canUseTool('fixture', {}), { behavior: 'deny' });
     await adapter.send('test prompt');
+    const [, prompt, sendOptions] = f.calls.find(([op]) => op === 'send');
+    assert.match(prompt, /Execution target: The selected registered Letta computer/);
+    assert.match(prompt, /Approval mode: Strict approvals \(SDK; Cowork approval checks still apply\)/);
+    assert.match(prompt, /Do not assume local Cowork tools/);
+    assert.doesNotMatch(prompt, /DesktopListTools|VeraMcpListTools|selected-device|lease-test/);
+    assert.ok(prompt.endsWith('\n\ntest prompt'));
     const events = [];
     for await (const event of adapter.stream()) events.push(event);
     assert.equal(events.length, 1);
-    assert.equal(events[0].clientRunId, f.calls.find(([op]) => op === 'send')[2].otid);
+    assert.equal(events[0].clientRunId, sendOptions.otid);
   } finally { adapter.close(); }
   assert.equal(getOwnedRuntimeSessions('conv-test').length, 0);
 });

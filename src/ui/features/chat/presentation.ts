@@ -1,6 +1,8 @@
+import { SESSION_CAPABILITIES_HEADING } from '../../../electron/libs/runner/session-capabilities';
+import { VOICE_PROGRESS_PROMPT } from '../../../electron/libs/runner/voice-progress';
+
 import type { TimelineEntry } from './types';
 import type { UserPromptMessage } from '../../types';
-import { VOICE_PROGRESS_PROMPT } from '../../../electron/libs/runner/voice-progress';
 
 const runtimeOrigins = new Set(['task_notification', 'cron', 'subagent', 'system']);
 
@@ -27,7 +29,8 @@ export function displayUserPrompt(prompt: string): string {
       }
     }
     const body = value.slice('<system-reminder>'.length, close).trim();
-    if (end < 0 || (!generatedReminder.test(body) && body !== VOICE_PROGRESS_PROMPT))
+    if (end < 0 || (!generatedReminder.test(body) && body !== VOICE_PROGRESS_PROMPT &&
+        !body.startsWith(`${SESSION_CAPABILITIES_HEADING}\nExecution target: `)))
       break;
     rest = value.slice(end).trimStart();
   }

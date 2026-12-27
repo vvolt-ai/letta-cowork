@@ -6,6 +6,7 @@ import {
   visibleChatEntries,
 } from '../src/ui/features/chat/presentation';
 import type { TimelineEntry } from '../src/ui/features/chat/types';
+import { buildSessionCapabilitiesReminder } from '../src/electron/libs/runner/session-capabilities';
 
 test('confirmed automation and whole legacy wrappers are hidden only in the display projection', () => {
   for (const prompt of [
@@ -120,6 +121,14 @@ test('quoted reminders and incomplete generated wrappers remain untouched', () =
     expect(displayUserPrompt(prompt)).toBe(prompt);
     expect(isTechnicalMessage({ type: 'user_prompt', origin: 'user', prompt })).toBe(false);
   }
+});
+test('the capability reminder is hidden in normal chat but retained in technical history', () => {
+  const reminder = buildSessionCapabilitiesReminder({ target: 'registered-computer', approvalMode: 'standard' });
+  const prompt = `${reminder}\n\nReview this diff.`;
+  const entry: TimelineEntry = { kind: 'user', id: 'capabilities', message: { type: 'user_prompt', prompt } };
+  expect(displayUserPrompt(prompt)).toBe('Review this diff.');
+  expect(displayUserPrompt(`Explain this example:\n${reminder}`)).toBe(`Explain this example:\n${reminder}`);
+  expect(visibleChatEntries([entry], true)).toEqual([entry]);
 });
 test('reminder-only text with attachments retains the attachments without a budget bubble', () => {
   const attachments = [

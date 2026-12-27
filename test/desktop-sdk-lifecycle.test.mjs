@@ -302,6 +302,29 @@ test('actual SDK input keeps the original user text and compact scoped memory wi
  const s=f.make({memoryDisabled:true},{createMemory:()=>memory});
  try{const question='Keep my exact question, including <agent_memory> as quoted data.';await s.send(question);await collect(s);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(input);const raw=JSON.stringify(input.payload.messages);assert.ok(raw.includes(question));assert.ok(raw.includes('Local memory: cached'));assert.ok(!raw.includes('private-fixture'));assert.ok(!raw.includes('a'.repeat(40)));assert.equal(syncs,0);assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}
 });
+test('session capabilities follow the initialized tool grant and preserve multipart user content', async () => {
+  const f = await fixture();
+  const s = f.make({ tools: [], permissionMode: 'unrestricted' });
+  try {
+    const text = 'Keep the user text exactly as sent.';
+    await s.send([{ type: 'text', text }]);
+    await collect(s);
+    const input = f.frames.find(frame => frame.type === 'input' && frame.payload?.kind === 'create_message');
+    const [context, userMessage] = input.payload.messages[0].content;
+    const [capabilities] = context.text.split('</system-reminder>');
+    assert.match(capabilities, /Current Cowork session capabilities/);
+    assert.match(capabilities, /Approval mode: Standard/);
+    assert.match(capabilities, /This turn has no Agent grant/);
+    assert.doesNotMatch(capabilities, /DesktopListTools|VeraMcpListTools|ChatBrowser/);
+    assert.match(context.text, /Odoo\/ERP operations routing/);
+    assert.deepEqual(userMessage, { type: 'text', text });
+    assert.equal(f.submissions, 1);
+  } finally {
+    await s.abort().catch(() => undefined);
+    await f.close();
+  }
+});
+
 test('inherited memory access is preserved and fallback does not incorrectly call it unavailable',async()=>{const f=await fixture();const access={snapshot:async()=>({agentId:A,state:'cached',memoryDir:null,repositories:[],sharedDiscovery:'verified',sampledAt:'fixture'}),refresh:async()=>{throw Error('No refresh needed');}};const s=f.make({memoryDisabled:true,inheritedContext:{signal:new AbortController().signal,runtimeEnv:{},agentMemory:access}},{createMemory:()=>assert.fail('Use inherited scoped access')});try{await s.send('Keep inherited memory access.');await collect(s);assert.equal(s.memoryAccess,access);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(JSON.stringify(input.payload.messages).includes('Local memory status not reported'));assert.ok(!JSON.stringify(input.payload.messages).includes('Local memory unavailable'));assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}});
 test('required native memory cannot silently fall back to a memoryless input',async()=>{const f=await fixture(),s=f.make({memoryDisabled:false},{createMemory:()=>{throw Error('fixture memory unavailable');}});try{await assert.rejects(s.send('Memory is required.'),/SDK_MEMFS_NOT_LOADED/);assert.equal(f.submissions,0);}finally{await s.abort().catch(()=>undefined);await f.close();}});
 test('progressive SDK invocation uses actual target approval, updated args, receipt deduplication and runtime attribution',async()=>{

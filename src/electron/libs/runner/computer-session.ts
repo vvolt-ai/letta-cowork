@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { LettaAgentClient, LettaCodeSession, SDKInitMessage, SDKMessage, SendMessage, SessionDeviceStatus } from '@letta-ai/letta-agent-sdk';
 import { createChatComputerClient, requireChatDeviceId } from '../../services/letta-runtime/chat-computers.js';
 import { getOwnedRuntimeSessions, registerServerSession, releaseServerSession } from './runtime-session-ownership.js';
+import { buildSessionCapabilitiesReminder } from './session-capabilities.js';
 import type { DesktopSdkSessionOptions, DesktopSdkScope } from './sdk/session.js';
 import type { RunnerLettaSession } from './types.js';
 
@@ -24,6 +25,9 @@ export class ComputerSession implements RunnerLettaSession {
   get conversationId() { return this.session?.conversationId ?? this.options.conversationId ?? null; }
   get accountScopeKey() { return this.options.scope.key; }
   get cancellationRequested() { return this.ctrl.signal.aborted; }
+  private get effectiveApprovalMode(): 'strict' | 'standard' {
+    return this.options.permissionMode === 'strict' ? 'strict' : 'standard';
+  }
   private check() {
     this.options.scope.assertCurrent();
     this.ctrl.signal.throwIfAborted();
@@ -65,7 +69,7 @@ export class ComputerSession implements RunnerLettaSession {
       ...(model ? { model } : {}),
       ...(reasoningEffort ? { reasoningEffort } : {}),
       // Keep the SDK's approval callback active even for Cowork Full access.
-      permissionMode: this.options.permissionMode === 'strict' ? 'strict' as const : 'standard' as const,
+      permissionMode: this.effectiveApprovalMode,
       canUseTool: async (name: string, input: Record<string, unknown>) => {
         this.check();
         return this.options.canUseTool?.(name, input, this.ctrl.signal)
@@ -91,8 +95,10 @@ export class ComputerSession implements RunnerLettaSession {
     await this.initialize();
     this.check();
     if (this.active) throw Error('The selected computer is already running this chat.');
+    const context = buildSessionCapabilitiesReminder({ target: 'registered-computer', approvalMode: this.effectiveApprovalMode });
+    const payload: SendMessage = typeof message === 'string' ? `${context}\n\n${message}` : [{ type: 'text', text: context }, ...message];
     this.active = true;
-    this.sending = this.session!.send(message, { otid: this.clientRunId });
+    this.sending = this.session!.send(payload, { otid: this.clientRunId });
     await this.sending;
   }
 
