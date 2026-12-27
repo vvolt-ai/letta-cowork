@@ -98,7 +98,16 @@ After a separately authorized app restart/new session, check only
 for an authorized read-only count. No real credentials, production reads, memory
 cleanup, restart, commit, push or deployment are part of the source tests.
 
-## Current pair — 2026-12-25 (activation separate)
+## Current pair — 2026-12-27 (activation separate)
+
+Cowork pins Letta Code **0.34.125** with Agent SDK **0.8.118** (Code peer
+`>=0.34.124 <0.35.0`). The [Code delta](https://github.com/letta-ai/letta-code/compare/v0.34.121...v0.34.125)
+includes sandbox file-policy hardening and nonterminal progress for long native
+tools. Cowork still requires its existing scoped tool admission and exact Stop
+receipt; upstream progress is not completion or verified cancellation. See
+[dependency maintenance](dependency-maintenance.md) for the package receipt.
+
+## Previous pair — 2026-12-25 (historical receipt)
 
 Cowork pins Letta Code **0.34.121** and Agent SDK **0.8.115** together. The
 [Code release delta](https://github.com/letta-ai/letta-code/compare/v0.34.120...v0.34.121)

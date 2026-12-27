@@ -1,5 +1,22 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-27
+
+Letta Code **0.34.125** and Agent SDK **0.8.118** replace 0.34.121 / 0.8.115.
+SDK peer: `>=0.34.124 <0.35.0`. Letta Client 1.12.1, Electron and Node
+requirements are unchanged. Bun lock changes cover the pair and Code's
+Pi AI dependencies. The npm artifacts identify Code
+`a2b767bf75687bb11e22e4ddc46c8cb87a463bd6` and SDK
+`3a41a59c62aba7807fe5ab82743c30a29520a9b8`.
+
+Stock payload SHA-256: `167fac9ffacdc2b901fbf3a52bc56d4c4183cf5e6d716bebd0f4ba3140a3034f`.
+Prepared payload SHA-256: `3bc48e80d298af9c1b3333827462f50262e394990e4e6444dff15d55f9f516c3`.
+The existing managed patch anchors apply unchanged and preparation is idempotent.
+The native handshake and pool identity move with the pin. See the
+[runtime contract](desktop-agent-sdk-runtime.md#current-pair--2026-12-27-activation-separate).
+The frozen Bun install, Electron/renderer build, and 124 focused runtime
+checks passed on Node 24.22.3. The running app was not restarted.
+
 ## Paired runtime upgrade — 2026-12-25
 
 Letta Code **0.34.121** and Agent SDK **0.8.115** replace 0.34.120 / 0.8.114.
