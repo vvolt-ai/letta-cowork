@@ -12,7 +12,8 @@ type Take = { id: string; sessionId?: string; text?: string; heard: SDKAssistant
 type Capture = { controller: AbortController; timer?: number; sendTimer?: number; lastVoiceAt: number; pending: boolean; discardPending?: boolean };
 type SpeechItem = { text: string; kind: 'progress' | 'reply' | 'test' };
 const button = 'inline-flex min-h-8 shrink-0 items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium hover:bg-[var(--color-surface-hover)] focus-visible:outline-2 focus-visible:outline-violet-500 disabled:opacity-50';
-const autoSendDelayMs = 10_000;
+const autoSendDelaySeconds = 5;
+const autoSendDelayMs = autoSendDelaySeconds * 1000;
 const maxLength = 2400;
 
 export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () => void }) {
@@ -22,6 +23,7 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
   const [warning, setWarning] = useState('');
   const [draft, setDraft] = useState('');
   const [autoSendPending, setAutoSendPending] = useState(false);
+  const [sendSecondsLeft, setSendSecondsLeft] = useState<number | null>(null);
   const [lastHeard, setLastHeard] = useState('');
   const [expanded, setExpanded] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -48,6 +50,7 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
     window.clearTimeout(capture.current?.sendTimer);
     autoSendArmed.current = false;
     setAutoSendPending(false);
+    setSendSecondsLeft(null);
   }, []);
   const keepDraftUnsent = useCallback(() => {
     disarmAutoSend();
@@ -55,11 +58,16 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
   }, [disarmAutoSend]);
   function scheduleAutoSend(owner: Capture) {
     window.clearTimeout(owner.sendTimer);
-    if (!autoSendArmed.current || owner.pending || owner.controller.signal.aborted) return;
     const check = () => {
-      if (capture.current !== owner || owner.controller.signal.aborted || !autoSendArmed.current || owner.pending || document.hidden) return;
+      if (capture.current !== owner || owner.controller.signal.aborted || !autoSendArmed.current || document.hidden) return;
+      if (owner.pending) { setSendSecondsLeft(null); return; }
       const remaining = autoSendDelayMs - (performance.now() - owner.lastVoiceAt);
-      if (remaining > 0) { owner.sendTimer = window.setTimeout(check, remaining); return; }
+      if (remaining > 0) {
+        const seconds = Math.ceil(remaining / 1000);
+        setSendSecondsLeft(seconds);
+        owner.sendTimer = window.setTimeout(check, remaining - (seconds - 1) * 1000);
+        return;
+      }
       disarmAutoSend();
       // Don't silently retry a blocked submission or schedule a second copy.
       manualDraft.current = true;
@@ -69,7 +77,7 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
       }
       void submit();
     };
-    owner.sendTimer = window.setTimeout(check, Math.max(0, autoSendDelayMs - (performance.now() - owner.lastVoiceAt)));
+    check();
   }
   function mute() {
     if (autoSendArmed.current) setStatus('Voice draft kept unsent.');
@@ -298,7 +306,7 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
           if (!manualDraft.current && !awaiting.current && (!turn.current || turn.current.started)) {
             autoSendArmed.current = true;
             setAutoSendPending(true);
-            setStatus('Sends after 10 seconds of silence.');
+            setStatus(`Sends after ${autoSendDelaySeconds} seconds of silence.`);
           } else {
             keepDraftUnsent();
             setStatus('Voice draft kept unsent.');
@@ -333,8 +341,11 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
     </header>
     <div className="flex min-h-10 items-center gap-2 border-t border-[var(--color-border)] px-3 sm:gap-3 sm:px-4">
       <span className="shrink-0 text-xs text-ink-600">You said</span>
-      <span data-testid="voice-transcript-preview" className={`min-w-0 flex-1 truncate ${draft || lastHeard ? '' : 'text-muted'}`}>{draft || lastHeard || 'Speak, then pause for 10 seconds to send.'}</span>
-      {autoSendPending ? <button type="button" className={`${button} bg-violet-500/10`} aria-label="Cancel auto-send" title="Cancel auto-send and keep the draft" onClick={() => { keepDraftUnsent(); setStatus('Auto-send canceled. Voice draft kept unsent.'); }}>Cancel send</button>
+      <span data-testid="voice-transcript-preview" className={`min-w-0 flex-1 truncate ${draft || lastHeard ? '' : 'text-muted'}`}>{draft || lastHeard || `Speak, then pause for ${autoSendDelaySeconds} seconds to send.`}</span>
+      {autoSendPending ? <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        {sendSecondsLeft !== null && <span role="timer" className="whitespace-nowrap text-xs tabular-nums text-ink-700">Sending in {sendSecondsLeft}s</span>}
+        <button type="button" className={`${button} bg-violet-500/10`} aria-label="Cancel auto-send" title="Cancel auto-send and keep the draft" onClick={() => { keepDraftUnsent(); setStatus('Auto-send canceled. Voice draft kept unsent.'); }}>Cancel send</button>
+      </div>
         : draft.trim() && <span className="shrink-0 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] text-ink-700">{busy ? 'Sending…' : 'Not sent'}</span>}
       <button type="button" className={button} aria-expanded={expanded} aria-controls={transcriptId} onClick={() => setExpanded(value => !value)}>
         Transcript
@@ -342,7 +353,7 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
       </button>
     </div>
     <div id={transcriptId} hidden={!expanded} className="border-t border-[var(--color-border)] px-3 py-2 sm:px-4">
-      <p className="mb-2 text-xs text-ink-600">Voice drafts send after 10 seconds of silence. Edit or cancel to keep the draft unsent. If the agent is working, Cowork verifies the stop before sending the new instruction.</p>
+      <p className="mb-2 text-xs text-ink-600">Voice drafts send after {autoSendDelaySeconds} seconds of silence. Edit or cancel to keep the draft unsent. If the agent is working, Cowork verifies the stop before sending the new instruction.</p>
       {phase !== 'Mic off' && backend === 'whisper.cpp' && <p className="mb-2 text-xs text-ink-600">Transcribing on this Mac with whisper.cpp</p>}
       <textarea aria-label="Voice instruction" value={draft} maxLength={maxLength} rows={2} placeholder="Edit or type an instruction…" onChange={event => { changeDraft(event.target.value); keepDraftUnsent(); setStatus(''); }} className="block max-h-32 w-full resize-y rounded-lg border border-[var(--color-border)] bg-transparent px-2.5 py-1.5 focus-visible:outline-2 focus-visible:outline-violet-500" />
       <div className="mt-1 flex flex-wrap items-center gap-1">

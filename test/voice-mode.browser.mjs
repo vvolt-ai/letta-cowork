@@ -70,15 +70,22 @@ try {
   assert.equal(await draft.isVisible(), false);
   assert.equal(await dock.getByTestId('voice-transcript-preview').textContent(), 'Build the sidebar. Use dark mode.');
   const cancelSend = dock.getByRole('button', { name: 'Cancel auto-send' });
+  const countdown = dock.getByRole('timer');
   assert.equal(await cancelSend.isVisible(), true);
   const compact = await dock.boundingBox();
   assert.ok(compact && compact.height < 110, 'Dock is compact when transcript is closed');
   if (process.env.VOICE_MODE_SCREENSHOT) await page.screenshot({ path: process.env.VOICE_MODE_SCREENSHOT });
+  await countdown.getByText('Sending in 2s', { exact: true }).waitFor();
   const moreSpeechAt = await page.evaluate(() => window.playVoiceClip());
+  await countdown.waitFor({ state: 'hidden' });
   await page.waitForFunction(() => document.querySelector('[aria-label="Voice instruction"]').value === 'Build the sidebar. Use dark mode. Check it on mobile.');
   assert.deepEqual(await page.evaluate(() => window.voiceFixture.calls), []);
+  await countdown.getByText('Sending in 3s', { exact: true }).waitFor();
+  await countdown.getByText('Sending in 1s', { exact: true }).waitFor();
+  assert.deepEqual(await page.evaluate(() => window.voiceFixture.calls), []);
   await page.waitForFunction(() => window.voiceFixture.calls.length === 1);
-  assert.ok(await page.evaluate(at => performance.now() - at >= 10_400, moreSpeechAt), 'More speech resets the ten-second silence window');
+  await countdown.waitFor({ state: 'hidden' });
+  assert.ok(await page.evaluate(at => performance.now() - at >= 5_400, moreSpeechAt), 'More speech resets the five-second silence window');
   const first = await page.evaluate(() => window.voiceFixture.calls[0]);
   assert.equal(first.type, 'session.start');
   assert.equal(first.payload.prompt, 'Build the sidebar. Use dark mode. Check it on mobile.');
@@ -115,7 +122,8 @@ try {
   await page.waitForFunction(() => document.querySelector('[aria-label="Voice instruction"]').value === 'Keep this unsent.');
   await cancelSend.click();
   await dock.getByText('Not sent', { exact: true }).waitFor();
-  await assert.rejects(page.waitForFunction(() => window.voiceFixture.calls.length > 2, {}, { timeout: 10_100 }), /Timeout/);
+  assert.equal(await countdown.isVisible(), false);
+  await assert.rejects(page.waitForFunction(() => window.voiceFixture.calls.length > 2, {}, { timeout: 5_100 }), /Timeout/);
   assert.equal(await draft.inputValue(), 'Keep this unsent.');
 
   await transcript.click();
@@ -177,7 +185,7 @@ try {
   assert.ok(narrow && narrow.x >= 0 && narrow.x + narrow.width <= 430, 'Dock fits a narrow chat without horizontal overflow');
   assert.equal(await page.getByRole('button', { name: 'End live discussion' }).isVisible(), true);
   assert.deepEqual(errors, []);
-  console.log('Ten-second voice auto-send, silence reset, cancellation, exact replacement, spoken progress, and microphone cleanup verified.');
+  console.log('Five-second voice auto-send, visible countdown, silence reset, cancellation, exact replacement, spoken progress, and microphone cleanup verified.');
 } finally {
   await browser?.close();
   await server.close();
