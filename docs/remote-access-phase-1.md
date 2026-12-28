@@ -22,8 +22,11 @@ This integration is macOS-only. Letta's listener loads installed skills,
 enabled mods, and settings from the standard user profile, subject to what
 `letta server` supports. On start, Cowork installs the bundled Vera mod in
 `~/.letta/mods` if missing. Fresh installs are enabled; existing installations,
-including a disabled Vera mod, are left alone. The old directory is left intact;
-Cowork still uses its existing device ID and a private working directory.
+including a disabled Vera mod, are left alone. Cowork keeps the existing device
+ID in its private listener state directory. The listener starts in the macOS
+user's home directory (`~`), which is the default for remote commands without
+a working-directory override. Existing conversation directory choices still
+apply. Restart Cowork after rebuilding to apply the new listener default.
 
 Letta tools run as the macOS user under Letta's approval policies; **Vera allowed
 directories do not apply to Letta**. This does not change Vera Remote, grant new

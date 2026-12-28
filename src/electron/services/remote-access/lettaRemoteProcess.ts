@@ -91,18 +91,18 @@ async function privateDirectory(path: string): Promise<void> {
   if (!stat.isDirectory() || (stat.mode & 0o077) !== 0) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
 }
 
-async function profile(root: string, owner: string): Promise<{ home: string; deviceId: string }> {
+async function profile(root: string, owner: string): Promise<{ directory: string; deviceId: string }> {
   if (!/^[0-9a-f]{64}$/.test(owner)) throw Error('LETTA_REMOTE_OWNER_INVALID');
   await privateDirectory(root);
   const path = join(root, owner);
   await privateDirectory(path);
-  const home = await realpath(path);
-  const identity = join(home, 'device-id');
+  const directory = await realpath(path);
+  const identity = join(directory, 'device-id');
   try { await writeFile(identity, randomUUID(), { flag: 'wx', mode: 0o600 }); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
   const deviceId = await readFile(identity, 'utf8');
   if (!uuid.test(deviceId)) throw Error('LETTA_REMOTE_DEVICE_ID_INVALID');
-  return { home, deviceId };
+  return { directory, deviceId };
 }
 
 async function leaseFromLog(path: string): Promise<string | undefined> {
@@ -162,17 +162,19 @@ export async function launchBundledLettaListener(
   if (!target.name.trim() || target.name.length > 80 || /[\x00-\x1f\x7f]/.test(target.name)) throw Error('LETTA_REMOTE_NAME_INVALID');
   if (!isAbsolute(options.userHome)) throw Error('LETTA_REMOTE_USER_HOME_INVALID');
   const home = await realpath(options.userHome);
-  const { home: workDirectory, deviceId } = await profile(options.dataRoot, target.owner);
+  const { directory: stateDirectory, deviceId } = await profile(options.dataRoot, target.owner);
   signal.throwIfAborted();
   const executable = options.executable ?? process.execPath;
   const env = lettaListenerEnvironment(home, deviceId, process.env);
   if (options.veraModPackage) {
-    await ensureBundledVeraMod({ executable, cli: options.cli, packageDirectory: options.veraModPackage, cwd: workDirectory, env, signal });
+    await ensureBundledVeraMod({ executable, cli: options.cli, packageDirectory: options.veraModPackage, cwd: stateDirectory, env, signal });
   }
   const skills = await installedLettaSkills(home);
   signal.throwIfAborted();
   const child = spawn(executable, [shellEntry, options.cli, 'server', `--computer-name=${target.name}`, ...(skills ? ['--skills', skills] : [])], {
-    cwd: workDirectory,
+    // Remote commands without an explicit workspace start in the user's home;
+    // the owner-bound device identity stays in Cowork's private state directory.
+    cwd: home,
     env,
     stdio: ['ignore', 'pipe', 'ignore', 'ipc'],
     windowsHide: true,

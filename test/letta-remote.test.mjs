@@ -117,7 +117,7 @@ test('sign-in code clears on authentication and late child output cannot expose 
   await until(() => controller.getState().status === 'disabled');
 });
 
-test('uses the standard user profile without modifying installed mods and checks the exact Cloud receipt', async () => {
+test('starts in the user home, keeps private device state, and checks the exact Cloud receipt', async () => {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'cowork-letta-listener-test-')));
   const cli = join(dir, 'simulated-bundled-cli.mjs');
   const dataRoot = join(dir, 'profiles');
@@ -133,7 +133,7 @@ test('uses the standard user profile without modifying installed mods and checks
       import { mkdir, readFile, writeFile } from 'node:fs/promises';
       import { join } from 'node:path';
       assert.deepEqual(process.argv.slice(2), ['server', '--computer-name=Fixture Mac']);
-      assert.equal(process.cwd(), ${JSON.stringify(join(dataRoot, target.owner))});
+      assert.equal(process.cwd(), ${JSON.stringify(userHome)});
       assert.equal(process.env.HOME, ${JSON.stringify(userHome)});
       assert.equal(process.env.LETTA_API_KEY, undefined);
       assert.equal(process.env.COWORK_TOKEN, undefined);
@@ -173,6 +173,8 @@ test('uses the standard user profile without modifying installed mods and checks
     assert.equal(await listener.isOnline(signal).catch(() => false), false);
     accepted = true;
     await until(() => listener.isOnline(signal).catch(() => false));
+    const deviceId = await readFile(join(dataRoot, target.owner, 'device-id'), 'utf8');
+    await until(async () => (await readFile(join(userHome, 'fixture-device'), 'utf8').catch(() => '')) === deviceId);
     const readyLog = join(userHome, '.letta/logs/remote/fixture.log');
     await writeFile(join(userHome, '.letta/settings.json'), JSON.stringify({ env: { LETTA_API_KEY: 'must-not-reach-cloud', LETTA_BASE_URL: 'https://other.example' } }));
     assert.equal(await listener.isOnline(signal), false);
@@ -202,6 +204,8 @@ test('installs Vera enabled in the normal profile and preserves an existing disa
   const mods = join(userHome, '.letta', 'mods');
   const registry = join(mods, 'fixture-vera-state');
   const cli = join(dir, 'fixture.mjs');
+  const dataRoot = join(dir, 'devices');
+  const stateDirectory = join(dataRoot, target.owner);
   const veraModPackage = fileURLToPath(new URL('../mods/letta-code-vera/', import.meta.url));
   let listener;
   try {
@@ -214,28 +218,32 @@ test('installs Vera enabled in the normal profile and preserves an existing disa
       const [action, arg] = process.argv.slice(2);
       const registry = join(process.env.HOME, '.letta', 'mods', 'fixture-vera-state');
       if (action === 'mods' && arg === 'list') {
+        assert.equal(process.cwd(), ${JSON.stringify(stateDirectory)});
         const state = await readFile(registry, 'utf8').catch(() => '');
         if (state) console.log('  ' + state + '  npm:@verivolt/letta-code-vera@0.5.9    commands, tools');
       } else if (action === 'install') {
+        assert.equal(process.cwd(), ${JSON.stringify(stateDirectory)});
         assert.equal(arg, ${JSON.stringify(veraModPackage)});
         await writeFile(registry, 'enabled', { flag: 'wx' });
       } else {
         assert.equal(action, 'server');
+        assert.equal(process.cwd(), ${JSON.stringify(userHome)});
         await writeFile('started', await readFile(registry, 'utf8'));
         setInterval(() => {}, 1000);
       }
     `);
-    const dataRoot = join(dir, 'devices');
-    const started = join(dataRoot, target.owner, 'started');
+    const started = join(userHome, 'started');
     const start = () => launchBundledLettaListener({ cli, dataRoot, userHome, veraModPackage }, target,
       new AbortController().signal, () => {});
     listener = await start();
     await until(async () => (await readFile(started, 'utf8').catch(() => '')) === 'enabled');
+    const deviceId = await readFile(join(stateDirectory, 'device-id'), 'utf8');
     listener.stop();
     await listener.exited;
     await writeFile(registry, 'disabled');
     listener = await start();
     await until(async () => (await readFile(started, 'utf8').catch(() => '')) === 'disabled');
+    assert.equal(await readFile(join(stateDirectory, 'device-id'), 'utf8'), deviceId);
     assert.equal(await readFile(registry, 'utf8'), 'disabled');
   } finally {
     if (listener) {
