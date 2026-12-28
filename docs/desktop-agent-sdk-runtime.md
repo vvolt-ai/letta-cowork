@@ -98,7 +98,14 @@ After a separately authorized app restart/new session, check only
 for an authorized read-only count. No real credentials, production reads, memory
 cleanup, restart, commit, push or deployment are part of the source tests.
 
-## Current pair — 2026-12-27 (activation separate)
+## Current pair — 2026-12-28 (activation separate)
+
+Cowork pins Letta Code **0.34.126** and Agent SDK **0.8.120** (Code peer
+`>=0.34.126 <0.35.0`). The managed Codex launcher follows upstream's default
+stdio transport (`codex app-server` without `--stdio`) while preserving Cowork's
+scoped executable and environment selection. See [dependency maintenance](dependency-maintenance.md).
+
+## Previous pair — 2026-12-27 (historical receipt)
 
 Cowork pins Letta Code **0.34.125** with Agent SDK **0.8.118** (Code peer
 `>=0.34.124 <0.35.0`). The [Code delta](https://github.com/letta-ai/letta-code/compare/v0.34.121...v0.34.125)
@@ -379,6 +386,14 @@ This is a diagnostic patch, not a repair or proof of the recurring live HTTP sta
 ## SDK lifecycle and Stop, November3
 
 SDK `result` is the authoritative terminal outcome, not send() completion, assistant fragments, loop status or native hints. Preserve SDK success/errorCode/errorDetail (with normal secret redaction); native hints cannot rewrite the result. UI final text prefers result.result ?? accumulated assistant text, supports result-only answers and deduplicates repeated same-client receipts. Failure presentation uses errorCode and errorDetail before legacy error; typed interrupted is not a five-minute retry diagnosis. Subsequent result-contract validation:38/38 SDK/native tests,54/54 UI tests and build pass; the full-suite baseline below predates these small result-presentation additions.
+
+The App Server can project a child's `stream_delta` onto the parent runtime
+before publishing child state. Cowork drops explicitly tagged child deltas at
+the SDK socket boundary so their IDs cannot enter the parent result. The
+separate child lifecycle and exact client-message ownership checks still apply.
+An unverified normal result reports that its final reply could not be verified,
+not that Stop failed. Fixed timing labels distinguish missing input ownership,
+a wrong conversation, and an unowned run without recording their IDs or text.
 
 The pinned SDK session that sends a turn is also the session that owns cancellation. `send()` starts one internal `session.stream()` consumer; UI subscriptions read its recorded events and do not create competing SDK consumers. Tool cancellation does not terminate that consumer. Keep consuming the original SDK stream through its terminal result, drain owned callbacks/children, then close transport and release the client lease. `close()` is not cancellation; the adapter refuses to quietly abort an unverified owner from cleanup.
 

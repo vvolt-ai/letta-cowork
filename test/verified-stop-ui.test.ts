@@ -12,6 +12,13 @@ const emit=(event:any)=>useAppStore.getState().handleServerEvent(event);
 const state=()=>useAppStore.getState().sessions[id];
 const phase=(stopState:string,stopRequestId='stop-one')=>emit({type:'session.status',payload:{sessionId:id,status:stopState==='verified'?'idle':stopState==='unverified'?'error':'running',stopState,stopRequestId,error:stopState==='unverified'?'SDK_STOP_NOT_VERIFIED':undefined}});
 beforeEach(()=>{clearAssistantDraft(id);useAppStore.setState({sessions:{},activeSessionId:id,prompt:'typed next instruction',pendingStart:false,globalError:null,notifications:[],fetchSessionHistory:()=>undefined,ipcSendEvent:undefined});emit({type:'session.status',payload:{sessionId:id,status:'running'}});emit({type:'stream.user_prompt',payload:{sessionId:id,prompt:'previous instruction'}});emit({type:'stream.message',payload:{sessionId:id,message:{type:'assistant',content:'Observed answer',uuid:'observed-answer',clientRunId:client}}});});
+test('a normal completion verification failure never offers Retry Stop',()=>{
+ emit({type:'session.status',payload:{sessionId:id,status:'error',error:'SDK_RESULT_SCOPE_UNVERIFIED'}});
+ expect(state().ephemeral.errorMessage).toContain('final reply');
+ expect(hasUnsettledStop(state())).toBe(false);
+ expect(stopRecoveryLabel(state())).toBeNull();
+ expect(useAppStore.getState().prompt).toBe('typed next instruction');
+});
 for(const code of ['SDK_PREVIOUS_TURN_ACTIVE_OR_UNVERIFIED','SDK_CONVERSATION_ACTIVE'])test('ownership error offers an explicit scoped Stop without automatic cancellation or replay: '+code,()=>{
  const sent:any[]=[];emit({type:'session.status',payload:{sessionId:'unrelated-conversation',status:'running'}});
  emit({type:'session.status',payload:{sessionId:id,status:'error',error:code}});

@@ -3,6 +3,8 @@ import WebSocket from 'ws';
 import type { LettaCodeSocketConstructor } from '@letta-ai/letta-agent-sdk';
 
 type Frame = Record<string, any>; // Validated, narrowly consumed native wire boundary.
+type WireMilestone = 'native_terminal_received' | 'native_idle_received' | 'native_child_delta_isolated' |
+  'sdk_result_without_submission' | 'sdk_result_conversation_mismatch' | 'sdk_result_run_unowned';
 interface NativeChild {
   id: string;
   conversationId: string;
@@ -76,8 +78,11 @@ export class DesktopNativeControls {
     readonly agentId: string,
     readonly conversationId: string,
     private readonly maxTurns?: number,
-    private readonly observe?: (stage: 'native_terminal_received' | 'native_idle_received') => void,
+    private readonly observe?: (stage: WireMilestone) => void,
   ) {}
+  private observeSafely(stage: WireMilestone) {
+    try { this.observe?.(stage); } catch { /* Diagnostics cannot affect protocol ownership. */ }
+  }
   get scope() {
     return { agent_id: this.agentId, conversation_id: this.conversationId };
   }
@@ -169,11 +174,15 @@ export class DesktopNativeControls {
       return JSON.stringify({ ...m, tool_name: 'invalid_scope', input: {} });
     if (m.type === 'abort_message_response' && m.request_id === this.abortRequestId && (!m.runtime || this.same(m))) this.abortAcknowledged = m.success === true;
     if (!this.same(m)) return text;
-    // The App Server projects detached child deltas onto the parent scope.
-    // Do not let the parent SDK count those run IDs as its own. Child status
-    // still arrives independently in the scoped update_subagent_state frames.
-    if (m.type === 'stream_delta' && typeof m.subagent_id === 'string' &&
-        [...this.nativeAgentCalls.values()].some(({ child }) => child?.agentId === null && child.id === m.subagent_id)) return null;
+    // App Server projects child deltas onto the parent's runtime for observers.
+    // Their explicit subagent marker is independent of when (or whether) the
+    // separate child lifecycle/authorization state becomes visible here. The
+    // SDK counts delta run IDs before renderer filtering, so isolate them at
+    // the socket boundary without changing child lifetime or tool authority.
+    if (m.type === 'stream_delta' && typeof m.subagent_id === 'string' && m.subagent_id) {
+      this.observeSafely('native_child_delta_isolated');
+      return null;
+    }
     if (m.type === 'input_accepted' && m.request_id === this.requestId && m.accepted === false) {
       if (this.ownedRuns.size) this.mixed = true;
       else this.rejected = true;
@@ -214,10 +223,8 @@ export class DesktopNativeControls {
       this.reasons.set(m.run_id, m.stop_reason);
     }
     if (this.submitted && !this.rejected && !this.mixed && !this.fault) this.observeNativeChildren(m);
-    try {
-      if (m.type === 'turn_finished' && this.submitted && this.terminals.has(m.run_id) && m.stop_reason !== 'requires_approval') this.observe?.('native_terminal_received');
-      if (m.type === 'update_loop_status' && this.submitted && m.loop_status?.status === 'WAITING_ON_INPUT') this.observe?.('native_idle_received');
-    } catch { /* diagnostics cannot affect protocol ownership */ }
+    if (m.type === 'turn_finished' && this.submitted && this.terminals.has(m.run_id) && m.stop_reason !== 'requires_approval') this.observeSafely('native_terminal_received');
+    if (m.type === 'update_loop_status' && this.submitted && m.loop_status?.status === 'WAITING_ON_INPUT') this.observeSafely('native_idle_received');
     for (const listener of this.listeners) listener();
     return text;
   }
@@ -440,8 +447,13 @@ export class DesktopNativeControls {
   }
   validateSdkResult(result: {conversationId?:string|null;runIds?:string[]}) {
     this.assertExclusive();
-    if (!this.submitted || (result.conversationId && result.conversationId !== this.conversationId)) throw Error('SDK_RESULT_SCOPE_UNVERIFIED');
-    if (result.runIds?.some(id => !this.ownedRuns.has(id))) throw Error('SDK_RESULT_SCOPE_UNVERIFIED');
+    const failure = !this.submitted ? 'sdk_result_without_submission'
+      : result.conversationId && result.conversationId !== this.conversationId ? 'sdk_result_conversation_mismatch'
+      : result.runIds?.some(id => !this.ownedRuns.has(id)) ? 'sdk_result_run_unowned' : null;
+    if (failure) {
+      this.observeSafely(failure);
+      throw Error('SDK_RESULT_SCOPE_UNVERIFIED');
+    }
   }
   confirmSdkTerminal(result: {success:boolean;conversationId?:string|null;runIds?:string[];stopReason?:string}, stopping: boolean) {
     this.validateSdkResult(result);

@@ -11,8 +11,8 @@ delete process.env.COWORK_RUNTIME_CODEX_CONFIG;
 const SITES = [
   [
     'COWORK_CODEX_SPAWN',
-    'const { process: child, completion } = await spawnManagedWorkloadProcess("codex", [...options.configArgs ?? [], "app-server", "--stdio"], {\n    ...options,\n    signal: controller.signal\n  });',
-    'const __coworkLaunch = __coworkCodexWorker ? __coworkCodexWorker(options.env) : {command:"codex",env:options.env};\n  const { process: child, completion } = await spawnManagedWorkloadProcess(__coworkLaunch.command, [...options.configArgs ?? [], "app-server", "--stdio"], {\n    ...options,\n    env: __coworkLaunch.env,\n    signal: controller.signal\n  });',
+    'const { process: child, completion } = await spawnManagedWorkloadProcess("codex", [...options.configArgs ?? [], "app-server"], {\n    ...options,\n    signal: controller.signal\n  });',
+    'const __coworkLaunch = __coworkCodexWorker ? __coworkCodexWorker(options.env) : {command:"codex",env:options.env};\n  const { process: child, completion } = await spawnManagedWorkloadProcess(__coworkLaunch.command, [...options.configArgs ?? [], "app-server"], {\n    ...options,\n    env: __coworkLaunch.env,\n    signal: controller.signal\n  });',
   ],
   [
     'COWORK_CODEX_MCP',

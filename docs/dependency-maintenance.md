@@ -1,5 +1,38 @@
 # Dependency maintenance
 
+## Compatible dependency refresh — 2026-12-28
+
+Cowork uses Electron **45.8.2**, `node-abi` **4.45.0**, Playwright **1.66.1**,
+Vite **8.4.6**, and the matching React plugin **6.4.0**. The Bun lock also
+updates Radix dialog/dropdown, node-cron, Zustand, Undici **7.30.5**, ws **8.23.4**
+(including its override), lint tooling, and compatible browser-target/IP overrides.
+
+TypeScript and its LSP alias remain on **6.0.3** because typescript-eslint 8.77.0
+requires `<6.1.0`. ESLint stays on 9 for eslint-plugin-import. The ONNX Web pin
+matches Transformers' exact WASM/JS dependency; upgrading the standalone pin would
+split those assets. Undici 8 and other override major changes are separate
+migrations, including the known tar 8 incompatibility with node-gyp's extractor.
+
+Frozen Bun install and production build passed, with 121 runtime checks, 50 UI
+tests, and 4 macOS arm64 Electron checks (Node 24.24.0 / ABI 150, including PTY
+and Sharp). The synthetic voice fixture passed in Chrome and the Chromium build
+matched to Playwright 1.66.1. Isolated validation did not restart the installed app.
+
+## Paired runtime upgrade — 2026-12-28
+
+Letta Code **0.34.126** / Agent SDK **0.8.120** replace 0.34.125 / 0.8.118.
+The SDK peer is `>=0.34.126 <0.35.0`; Letta Client 1.12.1, Electron, and Node
+requirements are unchanged. The npm artifacts match Code tag revision
+`4fd9905d8db8e0c82cb7eaabbd58d681eaeec744` and SDK tag revision
+`016b3d34b7addeb03468ea4913dfa9fb669349dc`.
+
+Stock payload SHA-256: `c8bcb86ff27e85fb826ffa8f8503c646700c5a386969662357fc2a22402f4ccf`.
+Prepared payload SHA-256: `60fe65b54ba94f7677bdd1912af3d60c151bf1bc5289ec141d7ae6422c3fb7bf`.
+The Codex spawn hook uses upstream's new argument list. All patch sites remain
+exact, preparation is idempotent, and Node/Bun launcher fingerprints are unchanged.
+The frozen Bun install, Electron/renderer build, and 137 focused checks passed
+on Node 24.22.3, including the default stdio regression. The app was not restarted.
+
 ## Paired runtime upgrade — 2026-12-27
 
 Letta Code **0.34.125** and Agent SDK **0.8.118** replace 0.34.121 / 0.8.115.

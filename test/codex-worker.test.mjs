@@ -184,6 +184,7 @@ test('worker options preserve async managed child lifecycle, cwd, signals and pa
   const child=await run(options, controller, bindCodexWorker(JSON.stringify(settings())), managed);
   assert.equal(child.fixture,true);
   assert.equal(captured[0], settings().executablePath);
+  assert.deepEqual(captured[1], ['-c', 'fixture=true', 'app-server']);
   assert.equal(captured[2].cwd, '/workspace');
   assert.equal(captured[2].signal, controller.signal);
   assert.equal(captured[2].env.LETTA_API_KEY, undefined);

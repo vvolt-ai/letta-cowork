@@ -136,7 +136,7 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
           request_id: m.request_id,
           success: true,
           backend: 'api',
-          letta_code_version: '0.34.125',
+          letta_code_version: '0.34.126',
           protocol_version: 1,
           capabilities: {
             agent_management: true,
@@ -444,6 +444,23 @@ test('unsolicited SDK results and foreign run content do not complete or label t
   assert.equal(events.find(event=>event.type==='result').success,true);
  }finally{await s.abort().catch(()=>{});await f.close();}
 });
+test('installed SDK does not include projected child runs in a parent result, even before child state arrives', {timeout:5000}, async()=>{
+ const f=await fixture(false,false,'end_turn',{hold:true}),s=f.make();
+ try{
+  await s.send('parent fixture');
+  await until(()=>s.controls.ownedRuns.has(R));
+  f.emit({type:'stream_delta',runtime,subagent_id:'child-fixture',delta:{message_type:'assistant_message',run_id:'run-child-fixture',content:'Child-only output'}});
+  f.finish();
+  const events=await collect(s),result=events.find(m=>m.type==='result');
+  assert.equal(result.success,true);
+  assert.deepEqual(result.runIds,[R]);
+  assert(!events.some(m=>m.type==='assistant'&&m.content.includes('Child-only output')));
+  assert.equal(s.isVerified,true);
+  assert.equal(f.submissions,1);
+  assert.equal(f.backendReads,0);
+  assert.equal(f.frames.filter(m=>m.type==='abort_message').length,0);
+ }finally{await s.detachLocal().catch(()=>{});await f.close();}
+});
 test('an expired owned backend run settles Stop without converting interruption into success',async()=>{const f=await fixture(false,false,'end_turn',{hold:true,backendTerminalStatus:'expired'}),s=f.make();try{await s.initialize();await s.send('fixture');await until(()=>s.controls.ownedRuns.has(R));const collected=collect(s);await s.abort();const result=(await collected).find(m=>m.type==='result');assert.equal(result.success,false);assert.equal(result.stopReason,'interrupted');assert.equal(s.isVerified,true);assert(f.backendReads>0);assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>{});await f.close();}});
 test('local callbacks drain before the original SDK terminal reaches UI or close', { timeout: 5000 }, async () => {
   const f = await fixture(), s = f.make(), work = deferred();
@@ -689,6 +706,22 @@ test('native error terminal remains failed without backend verification or model
 test('terminal diagnostics are scoped, validate the frame and cannot affect ownership',()=>{
  const stages=[],c=new DesktopNativeControls(A,C,undefined,stage=>stages.push(stage)),scope={agent_id:A,conversation_id:C};c.outgoing(JSON.stringify({type:'input',runtime:scope,request_id:'fixture',payload:{kind:'create_message',messages:[{client_message_id:c.messageId}]}}));
  c.incoming(JSON.stringify({type:'turn_finished',runtime:{agent_id:A,conversation_id:'conv-foreign'},run_id:R,turn_id:'fixture',stop_reason:'end_turn'}));c.incoming(JSON.stringify({type:'turn_finished',runtime:scope,stop_reason:'end_turn'}));assert.deepEqual(stages,[]);c.incoming(JSON.stringify({type:'turn_finished',runtime:scope,run_id:R,turn_id:'fixture',stop_reason:'end_turn'}));assert.deepEqual(stages,['native_terminal_received']);assert.equal(c.hasTerminalProof(),false);
+});
+
+test('result diagnostics distinguish wrong conversation from unknown run without accepting either',()=>{
+ const stages=[],c=new DesktopNativeControls(A,C,undefined,stage=>stages.push(stage));
+ const frame=(value)=>c.incoming(JSON.stringify({runtime,...value}));
+ assert.throws(()=>c.validateSdkResult({conversationId:C,runIds:[R]}),/SDK_RESULT_SCOPE_UNVERIFIED/);
+ c.outgoing(JSON.stringify({type:'input',runtime,request_id:'fixture',payload:{kind:'create_message',messages:[{client_message_id:c.messageId}]}}));
+ frame({type:'update_loop_status',loop_status:{status:'PROCESSING_API_RESPONSE',active_run_ids:[R],client_message_ids_by_run_id:{[R]:[c.messageId]}}});
+ assert.throws(()=>c.validateSdkResult({conversationId:'conv-foreign',runIds:[R]}),/SDK_RESULT_SCOPE_UNVERIFIED/);
+ const unknown={type:'stream_delta',delta:{message_type:'assistant_message',run_id:'run-unknown',content:'Fixture only'}};
+ assert.notEqual(frame(unknown),null,'Unmarked run is not treated as a child');
+ assert.throws(()=>c.validateSdkResult({conversationId:C,runIds:[R,'run-unknown']}),/SDK_RESULT_SCOPE_UNVERIFIED/);
+ assert.deepEqual(stages,['sdk_result_without_submission','sdk_result_conversation_mismatch','sdk_result_run_unowned']);
+ assert.doesNotThrow(()=>c.validateSdkResult({conversationId:C,runIds:[R]}));
+ frame({type:'update_loop_status',loop_status:{status:'PROCESSING_API_RESPONSE',active_run_ids:[R],client_message_ids_by_run_id:{[R]:[c.messageId,'foreign-input']}}});
+ assert.throws(()=>c.validateSdkResult({conversationId:C,runIds:[R]}),/SDK_INPUT_OWNERSHIP_MIXED/);
 });
 
 for (const conflict of [false, true])
