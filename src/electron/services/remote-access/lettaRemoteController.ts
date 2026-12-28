@@ -19,6 +19,15 @@ type Attempt = {
   startedAt: number;
 };
 
+function launchFailureMessage(error: unknown): string {
+  if (error instanceof Error) {
+    if (error.message === 'LETTA_REMOTE_PROFILE_NOT_PRIVATE') return 'Letta Remote requires a private listener profile. Cowork did not change existing permissions.';
+    if (error.message === 'LETTA_REMOTE_WINDOWS_ACL_TIMEOUT') return 'Windows did not verify the Letta Remote profile permissions in time. Retry to reconnect.';
+    if (error.message === 'LETTA_REMOTE_WINDOWS_ACL_CHECK_FAILED') return 'Windows could not verify the Letta Remote profile permissions. The listener was not started.';
+  }
+  return 'Could not start the bundled Letta listener.';
+}
+
 /** Keep ownership until the exact child exits. A UI toggle or kill request is not an exit receipt. */
 export class LettaRemoteController {
   private desired?: LettaRemoteTarget;
@@ -80,7 +89,7 @@ export class LettaRemoteController {
       void listener.exited.then(() => this.finish(attempt), () => this.finish(attempt));
       if (attempt.abort.signal.aborted) { this.requestStop(attempt); return; }
       attempt.timer = setTimeout(() => void this.verify(attempt), Math.min(this.pollMs, 1_000));
-    }, () => this.finish(attempt, true));
+    }, error => this.finish(attempt, launchFailureMessage(error)));
   }
 
   private requestStop(attempt: Attempt): void {
@@ -91,7 +100,7 @@ export class LettaRemoteController {
     }, this.stopMs);
   }
 
-  private finish(attempt: Attempt, launchFailed = false): void {
+  private finish(attempt: Attempt, launchFailure?: string): void {
     if (this.attempt !== attempt) return;
     clearTimeout(attempt.timer);
     clearTimeout(attempt.stopTimer);
@@ -99,7 +108,7 @@ export class LettaRemoteController {
     attempt.abort.abort();
     this.attempt = undefined;
     if (intentional) this.startDesired();
-    else this.update('error', launchFailed ? 'Could not start the bundled Letta listener.' : 'The Letta listener exited. Retry to reconnect.');
+    else this.update('error', launchFailure ?? 'The Letta listener exited. Retry to reconnect.');
   }
 
   private async verify(attempt: Attempt): Promise<void> {

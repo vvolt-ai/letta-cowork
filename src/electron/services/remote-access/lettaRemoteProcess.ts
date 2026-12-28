@@ -93,13 +93,19 @@ export function confirmedListenerLease(log: string): string | undefined {
   return connected ? lease : undefined;
 }
 
-async function privateDirectory(path: string): Promise<void> {
+async function privateDirectory(path: string, signal: AbortSignal): Promise<void> {
+  if (process.platform === 'win32') {
+    const existing = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    if (existing && !existing.isDirectory()) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
+    await inspectWindowsProfile(path, 'directory', signal);
+    return;
+  }
   try { await mkdir(path, { mode: 0o700 }); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
   const info = await lstat(path);
-  if (!info.isDirectory()) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
-  if (process.platform === 'win32') await inspectWindowsProfile(path, 'directory');
-  else if (!isPrivateOnPosix(info)) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
+  if (!info.isDirectory() || !isPrivateOnPosix(info)) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
 }
 
 function isPrivateOnPosix(info: { mode: number; uid: number }): boolean {
@@ -108,11 +114,11 @@ function isPrivateOnPosix(info: { mode: number; uid: number }): boolean {
 
 const readFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
-async function readPrivateFile(path: string, maxBytes: number): Promise<string> {
+async function readPrivateFile(path: string, maxBytes: number, signal: AbortSignal): Promise<string> {
   if (process.platform === 'win32') {
     const info = await lstat(path);
     if (!info.isFile() || info.size > maxBytes) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
-    const value = await inspectWindowsProfile(path, 'file');
+    const value = await inspectWindowsProfile(path, 'file', signal);
     if (Buffer.byteLength(value) > maxBytes) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
     return value;
   }
@@ -126,16 +132,16 @@ async function readPrivateFile(path: string, maxBytes: number): Promise<string> 
   } finally { await file.close(); }
 }
 
-async function profile(root: string, owner: string): Promise<{ directory: string; deviceId: string }> {
+async function profile(root: string, owner: string, signal: AbortSignal): Promise<{ directory: string; deviceId: string }> {
   if (!/^[0-9a-f]{64}$/.test(owner)) throw Error('LETTA_REMOTE_OWNER_INVALID');
-  await privateDirectory(root);
+  await privateDirectory(root, signal);
   const path = join(root, owner);
-  await privateDirectory(path);
+  await privateDirectory(path, signal);
   const directory = await realpath(path);
   const identity = join(directory, 'device-id');
   try { await writeFile(identity, randomUUID(), { flag: 'wx', mode: 0o600 }); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-  const deviceId = await readPrivateFile(identity, 36);
+  const deviceId = await readPrivateFile(identity, 36, signal);
   if (!uuid.test(deviceId)) throw Error('LETTA_REMOTE_DEVICE_ID_INVALID');
   return { directory, deviceId };
 }
@@ -175,8 +181,8 @@ const verifyCloudLease: VerifyLease = async ({ apiKey, deviceId, lease, signal }
 
 // Letta owns OAuth and refresh. Main only uses the current Cloud credential
 // for the exact-device verification GET, never credentials for other servers.
-async function readListenerAccessToken(home: string): Promise<string | undefined> {
-  const settings = JSON.parse(await readPrivateFile(join(home, '.letta', 'settings.json'), 256 * 1024));
+async function readListenerAccessToken(home: string, signal: AbortSignal): Promise<string | undefined> {
+  const settings = JSON.parse(await readPrivateFile(join(home, '.letta', 'settings.json'), 256 * 1024, signal));
   const server: unknown = settings?.env?.LETTA_BASE_URL;
   if (server !== undefined && (typeof server !== 'string' || server.trim().replace(/\/+$/, '') !== LETTA_CLOUD)) return;
   const token: unknown = settings?.env?.LETTA_API_KEY;
@@ -192,7 +198,7 @@ export async function launchBundledLettaListener(
   if (!validLettaRemoteName(target.name)) throw Error('LETTA_REMOTE_NAME_INVALID');
   if (!isAbsolute(options.userHome)) throw Error('LETTA_REMOTE_USER_HOME_INVALID');
   const home = await realpath(options.userHome);
-  const { directory: stateDirectory, deviceId } = await profile(options.dataRoot, target.owner);
+  const { directory: stateDirectory, deviceId } = await profile(options.dataRoot, target.owner, signal);
   signal.throwIfAborted();
   const executable = options.executable ?? process.execPath;
   const env = lettaListenerEnvironment(home, deviceId, process.env);
@@ -254,7 +260,7 @@ export async function launchBundledLettaListener(
       if (!log) return false;
       const lease = await leaseFromLog(log).catch(() => undefined);
       if (!lease || probeSignal.aborted) return false;
-      const apiKey = await readListenerAccessToken(home).catch(() => undefined);
+      const apiKey = await readListenerAccessToken(home, probeSignal).catch(() => undefined);
       if (!apiKey || probeSignal.aborted) return false;
       const online = await (options.verifyLease ?? verifyCloudLease)({ apiKey, deviceId, lease, signal: probeSignal });
       return online && !probeSignal.aborted && await leaseFromLog(log) === lease;

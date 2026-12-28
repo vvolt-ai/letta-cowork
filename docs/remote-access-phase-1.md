@@ -25,7 +25,10 @@ enabled mods, and settings from the standard user profile, subject to what
 including a disabled Vera mod, are left alone. Cowork keeps the existing device
 ID in its private listener state directory. Cowork verifies private profile files
 using POSIX ownership and mode on macOS/Linux and Windows access-control lists
-on Windows. The listener starts in the OS user’s home directory, which is the default for remote commands without
+on Windows. New Windows listener directories are created with a private ACL;
+existing permissions are checked but not rewritten. An ACL helper failure or
+timeout is distinct from an access-control rejection. The listener starts in
+the OS user’s home directory, which is the default for remote commands without
 a working-directory override. Existing conversation directory choices still
 apply. Restart Cowork after rebuilding to apply the new listener default.
 

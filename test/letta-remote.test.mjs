@@ -9,6 +9,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { LettaRemoteController } from '../dist-electron/services/remote-access/lettaRemoteController.js';
 import { confirmedListenerLease, launchBundledLettaListener, lettaListenerEnvironment } from '../dist-electron/services/remote-access/lettaRemoteProcess.js';
 import { supportsLettaRemote } from '../dist-electron/services/remote-access/lettaRemotePlatform.js';
+import { inspectWindowsProfile } from '../dist-electron/services/remote-access/lettaRemoteWindowsProfile.js';
 
 const target = { owner: 'ab'.repeat(32), name: 'Fixture Mac' };
 const connecting = '[01:02:03.000] Registered: connectionId=lease-1\n';
@@ -16,12 +17,15 @@ const connected = '[01:02:04.000] Connected. Awaiting instructions.\n';
 const windows = process.platform === 'win32';
 
 async function until(check) {
-  for (let i = 0; i < 400; i++) {
+  const deadline = Date.now() + (windows ? 20_000 : 4_000);
+  do {
     if (await check()) return;
     await delay(10);
-  }
+  } while (Date.now() < deadline);
   assert.fail('Fixture condition did not settle');
 }
+
+const windowsAcl = (path, ...args) => execFileSync(join(process.env.SystemRoot, 'System32', 'icacls.exe'), [path, ...args]);
 
 test('Letta registration receipt requires connect after the latest lease; ambient auth and channel settings are excluded', () => {
   assert.equal(confirmedListenerLease(connecting), undefined);
@@ -54,6 +58,20 @@ test('all Cowork desktop platforms are eligible and listener environments keep o
   assert.equal(linux.DISPLAY, ':1');
   assert.equal(linux.DBUS_SESSION_BUS_ADDRESS, 'fixture-socket');
   assert.equal(linux.NODE_OPTIONS, undefined);
+});
+
+test('startup errors distinguish a Windows ACL timeout from a non-private profile without exposing raw helper output', async () => {
+  for (const [code, message] of [
+    ['LETTA_REMOTE_WINDOWS_ACL_TIMEOUT', /did not verify .* in time/],
+    ['LETTA_REMOTE_WINDOWS_ACL_CHECK_FAILED', /could not verify/],
+    ['LETTA_REMOTE_PROFILE_NOT_PRIVATE', /requires a private listener profile/],
+    ['arbitrary subprocess output', /^Could not start the bundled Letta listener\.$/],
+  ]) {
+    const controller = new LettaRemoteController(async () => { throw Error(code); }, () => {});
+    controller.setTarget(target);
+    await until(() => controller.getState().status === 'error');
+    assert.match(controller.getState().message, message);
+  }
 });
 
 test('disable and re-enable do not overlap owned children; losing verification is not a Stop receipt', async () => {
@@ -148,6 +166,7 @@ test('starts in the user home, keeps private device state, and checks the exact 
   const packages = JSON.stringify({ packages: [{ source: 'npm:@verivolt/letta-code-vera', enabled: true }] });
   let listener;
   try {
+    if (windows) await inspectWindowsProfile(userHome, 'directory');
     await mkdir(join(userHome, '.letta/mods'), { recursive: true });
     await writeFile(registry, packages);
     await writeFile(cli, `
@@ -202,11 +221,10 @@ test('starts in the user home, keeps private device state, and checks the exact 
     await until(async () => (await readFile(join(userHome, 'fixture-device'), 'utf8').catch(() => '')) === deviceId);
     const readyLog = join(userHome, '.letta/logs/remote/fixture.log');
     const settings = join(userHome, '.letta/settings.json');
-    const acl = (mode, rule) => execFileSync(join(process.env.SystemRoot, 'System32', 'icacls.exe'), [settings, mode, rule]);
-    if (windows) acl('/grant', '*S-1-1-0:(R)');
+    if (windows) windowsAcl(settings, '/grant', '*S-1-1-0:(R)');
     else await chmod(settings, 0o644);
     assert.equal(await listener.isOnline(signal), false, 'Readable by other users is not a private credential file');
-    if (windows) acl('/remove:g', '*S-1-1-0');
+    if (windows) windowsAcl(settings, '/remove:g', '*S-1-1-0');
     else await chmod(settings, 0o600);
     assert.equal(await listener.isOnline(signal), true);
     await writeFile(settings, JSON.stringify({ env: { LETTA_API_KEY: 'must-not-reach-cloud', LETTA_BASE_URL: 'https://other.example' } }));
@@ -218,7 +236,7 @@ test('starts in the user home, keeps private device state, and checks the exact 
     assert.equal(await readFile(join(userHome, 'fixture-clean-exit'), 'utf8'), 'flushed');
     assert.equal(await readFile(registry, 'utf8'), packages);
   } finally {
-    listener?.stop();
+    if (listener) { listener.stop(); await listener.exited; }
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -226,10 +244,27 @@ test('starts in the user home, keeps private device state, and checks the exact 
 test('refuses a non-private Cowork device directory before launching any executable', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'cowork-letta-listener-perms-'));
   try {
-    await mkdir(join(dir, 'public'), { mode: 0o755 });
-    if (windows) execFileSync(join(process.env.SystemRoot, 'System32', 'icacls.exe'), [join(dir, 'public'), '/grant', '*S-1-1-0:(RX)']);
+    const shared = join(dir, 'public');
+    if (windows) {
+      await inspectWindowsProfile(shared, 'directory');
+      windowsAcl(shared, '/grant', '*S-1-1-0:(RX)');
+    } else await mkdir(shared, { mode: 0o755 });
     await assert.rejects(launchBundledLettaListener({ cli: '/must-not-launch', dataRoot: join(dir, 'public'), userHome: dir }, target,
-      new AbortController().signal, () => assert.fail()), /LETTA_REMOTE_PROFILE_NOT_PRIVATE/);
+      new AbortController().signal, () => assert.fail()), { message: 'LETTA_REMOTE_PROFILE_NOT_PRIVATE' });
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('Windows creates fresh private listener state without inheriting a broader parent ACL', { skip: !windows }, async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'cowork-letta-listener-inheritance-')));
+  try {
+    windowsAcl(dir, '/grant', '*S-1-1-0:(OI)(CI)(RX)');
+    const privateDir = join(dir, 'private');
+    await inspectWindowsProfile(privateDir, 'directory');
+    const file = join(privateDir, 'synthetic.txt');
+    await writeFile(file, 'fixture');
+    assert.equal(await inspectWindowsProfile(file, 'file'), 'fixture');
+    windowsAcl(file, '/grant', '*S-1-1-0:(R)');
+    await assert.rejects(inspectWindowsProfile(file, 'file'), { message: 'LETTA_REMOTE_PROFILE_NOT_PRIVATE' });
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
 
