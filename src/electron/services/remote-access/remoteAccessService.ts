@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { RemoteRunnerClient } from "./remoteRunnerClient.js";
 import { LettaRemoteController } from './lettaRemoteController.js';
 import { launchBundledLettaListener } from './lettaRemoteProcess.js';
+import { supportsLettaRemote, validLettaRemoteName } from './lettaRemotePlatform.js';
 import { resolveNativeCli } from '../letta-runtime/native-host.js';
 import { getVeraCoworkApiClient } from '../../api/index.js';
 import { getMainWindow } from '../../main/window.js';
@@ -41,8 +42,8 @@ function veraOwner(): string | undefined {
 
 function syncLetta(settings: RemoteAccessSettings, retry = false): void {
   const owner = veraOwner();
-  letta.setTarget(!quitting && process.platform === 'darwin' && settings.enabled && settings.providerMode === 'vera-and-letta' && owner && owner === getLettaRemoteEnrollment()
-    ? { owner, name: settings.environmentName || hostname().slice(0, 80) || 'Cowork Mac' }
+  letta.setTarget(!quitting && supportsLettaRemote() && settings.enabled && settings.providerMode === 'vera-and-letta' && owner && owner === getLettaRemoteEnrollment()
+    ? { owner, name: settings.environmentName || hostname().slice(0, 80) || 'Cowork Computer' }
     : undefined, retry);
 }
 
@@ -55,11 +56,11 @@ export function initializeRemoteAccessService(window: BrowserWindow): void {
 
 export function getRemoteAccessState(): RemoteAccessState {
   const settings = getRemoteAccessSettings();
-  const state = { ...(client?.getState() ?? { settings, status: settings.enabled ? 'offline' as const : 'disabled' as const }), lettaAvailable: process.platform === 'darwin' };
+  const state = { ...(client?.getState() ?? { settings, status: settings.enabled ? 'offline' as const : 'disabled' as const }), lettaAvailable: supportsLettaRemote() };
   const listener = letta.getState();
   if (listener.status === 'stopping') return { ...state, letta: listener };
   if (!settings.enabled || settings.providerMode !== 'vera-and-letta') return { ...state, letta: { status: 'disabled' } };
-  if (process.platform !== 'darwin') return { ...state, letta: { status: 'error', message: 'Letta Remote is currently available on macOS only.' } };
+  if (!state.lettaAvailable) return { ...state, letta: { status: 'error', message: 'Letta Remote is available on macOS, Windows, and Linux.' } };
   const owner = veraOwner();
   if (!owner || owner !== getLettaRemoteEnrollment()) return { ...state, letta: { status: 'not-enrolled', message: 'Enable Letta for this Vera workspace before connecting.' } };
   return { ...state, letta: listener };
@@ -73,7 +74,7 @@ export function applyRemoteAccessSettings(updates: Partial<RemoteAccessSettings>
   if (updates.providerMode !== undefined && updates.providerMode !== 'vera' && updates.providerMode !== 'vera-and-letta') throw Error('REMOTE_ACCESS_MODE_INVALID');
   const both = (updates.providerMode ?? current.providerMode) === 'vera-and-letta';
   const name = typeof updates.environmentName === 'string' ? updates.environmentName.trim() : current.environmentName;
-  if (both && (updates.enabled ?? current.enabled) && (name.length > 80 || /[\x00-\x1f\x7f]/.test(name))) throw Error('LETTA_REMOTE_NAME_INVALID');
+  if (both && (updates.enabled ?? current.enabled) && name && !validLettaRemoteName(name)) throw Error('LETTA_REMOTE_NAME_INVALID');
   // A preference migration, account refresh, or ordinary Save cannot enroll a
   // machine. The UI must explicitly request both providers when enabling them.
   const enroll = updates.providerMode === 'vera-and-letta' && (updates.enabled ?? current.enabled) &&
@@ -116,7 +117,7 @@ export async function shutdownRemoteAccessService(): Promise<void> {
 
 function authorizeLetta(): void {
   const owner = veraOwner();
-  if (process.platform !== 'darwin' || !owner) throw Error('LETTA_REMOTE_ENROLLMENT_UNAVAILABLE');
+  if (!supportsLettaRemote() || !owner) throw Error('LETTA_REMOTE_ENROLLMENT_UNAVAILABLE');
   setLettaRemoteEnrollment(owner);
 }
 

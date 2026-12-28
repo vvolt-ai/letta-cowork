@@ -68,6 +68,8 @@ test('Windows/Linux remain build-only and Apple Silicon follows both successful 
 
 test('all platform runtime checks cover the current email route and skill retirement', () => {
   for (const job of Object.values(workflow.jobs)) {
+    assert.ok(job.steps.some(step => step.run === 'node --test test/letta-remote.test.mjs'), `Letta Remote must be checked on ${job['runs-on']}`);
+    assert.ok(job.steps.some(step => step.run?.startsWith('node scripts/smoke-packaged-letta-listener.mjs ')));
     const step = job.steps.find((entry) => entry.name === 'Verify repaired runtime contracts');
     assert.ok(step, 'Every platform must run runtime contract checks');
     for (const file of [

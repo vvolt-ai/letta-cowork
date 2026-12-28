@@ -54,6 +54,10 @@ jobs:
         run: node --test test/native-memfs-package.test.mjs
       - name: Build Windows app
         run: bun run dist:win
+      - name: Verify Letta Remote listener
+        run: node --test test/letta-remote.test.mjs
+      - name: Smoke-test packaged Letta Remote launcher
+        run: node scripts/smoke-packaged-letta-listener.mjs "dist/win-unpacked/Vera Cowork.exe" "dist/win-unpacked/resources"
       - name: Verify installer and desktop startup
         run: node --test test/desktop-startup.test.mjs test/letta-env-restart.test.mjs
       - name: Verify repaired runtime contracts
@@ -106,6 +110,10 @@ jobs:
         run: node --test test/native-memfs-package.test.mjs
       - name: Build Linux app
         run: bun run dist:linux
+      - name: Verify Letta Remote listener
+        run: node --test test/letta-remote.test.mjs
+      - name: Smoke-test packaged Letta Remote launcher
+        run: node scripts/smoke-packaged-letta-listener.mjs "dist/linux-unpacked/vera-cowork" "dist/linux-unpacked/resources"
       - name: Verify repaired runtime contracts
         run: node --test test/odoo-attachment-adapter.test.mjs test/permission-handler.test.mjs test/native-tool-prerequisites.test.mjs test/windows-shell-contract.test.mjs test/runtime-context-isolation.test.mjs test/email-processing-fast-path.test.mjs test/electron-runtime-contract.test.mjs test/dead-code-cleanup.test.mjs test/desktop-updates.test.mjs test/remote-app-only.test.mjs skills/tests/mcp-skill-clients.test.mjs skills/tests/retired-skill-catalog.test.mjs test/runtime-secret-cache.test.mjs test/startup-optimization.test.mjs test/auth-refresh-generation.test.mjs
       - name: Verify remote-only UI policy
@@ -155,6 +163,10 @@ jobs:
         run: node --test test/native-memfs-package.test.mjs
       - name: Build ad-hoc-signed macOS Apple Silicon app
         run: bun run dist:mac-arm64
+      - name: Verify Letta Remote listener
+        run: node --test test/letta-remote.test.mjs
+      - name: Smoke-test packaged Letta Remote launcher
+        run: node scripts/smoke-packaged-letta-listener.mjs "dist/mac-arm64/Vera Cowork.app/Contents/MacOS/Vera Cowork" "dist/mac-arm64/Vera Cowork.app/Contents/Resources"
       - name: Verify macOS bundle, startup imports, and disk image
         run: |
           node scripts/verify-macos-bundle.mjs "dist/mac-arm64/Vera Cowork.app"

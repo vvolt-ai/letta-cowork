@@ -499,14 +499,14 @@ export const ConfigurationTab = memo(function ConfigurationTab({
                 <option value="vera">Vera only</option>
                 <option value="vera-and-letta" disabled={remoteState?.lettaAvailable === false}>Vera and Letta</option>
               </select>
-              {remoteMode === 'vera-and-letta' ? <p className="mt-1 text-xs text-muted">Letta uses its own sign-in and approvals. Vera’s allowed directories do not restrict Letta tools, which run as your macOS user.</p> : null}
+              {remoteMode === 'vera-and-letta' ? <p className="mt-1 text-xs text-muted">Letta uses its own sign-in and approvals. Vera’s allowed directories do not restrict Letta tools, which run as your local OS user.</p> : null}
             </label>
             <label className="block">
               <span className="text-sm font-medium text-ink-700">Environment name</span>
               <input
                 value={remoteName}
                 onChange={(event) => setRemoteName(event.target.value)}
-                placeholder="Bhavesh MacBook"
+                placeholder="My work computer"
                 className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-bg-000)] px-3 py-2 text-sm text-ink-900 focus:border-[var(--color-accent)] focus:outline-none focus:ring-1 focus:ring-[var(--color-accent)]"
               />
             </label>

@@ -1,12 +1,12 @@
 # Remote Access Phase 1 Plan
 
-## Cowork Remote Access: Vera and Letta on one Mac
+## Cowork Remote Access: Vera and Letta on one computer
 
-On macOS, a new Remote Access setup defaults to **Vera and Letta** under
+On macOS, Windows, and Linux, a new Remote Access setup defaults to **Vera and Letta** under
 **Make available on**. Remote Access stays off until you turn it on. Existing
 **Vera only** settings are preserved; choose **Vera and Letta** and save to
-add Letta to an existing setup. Other platforms default to **Vera only**.
-The bundled listener uses the macOS user's normal `~/.letta` profile. It opens
+add Letta to an existing setup. The bundled listener uses the local OS account’s
+normal `.letta` profile in its home directory. It opens
 Letta's browser sign-in only if the CLI needs authentication. If the page asks
 for a user code, enter the code shown in Cowork’s Remote Access panel. A global
 `letta` install or a Terminal window is not needed.
@@ -18,20 +18,21 @@ stops the Cowork-owned listener; its exit does not prove all remote work was
 cancelled. Vera logout, workspace switch, and Cowork quit stop the owned
 listener. A different Vera workspace must opt in separately.
 
-This integration is macOS-only. Letta's listener loads installed skills,
+Letta's listener loads installed skills,
 enabled mods, and settings from the standard user profile, subject to what
 `letta server` supports. On start, Cowork installs the bundled Vera mod in
-`~/.letta/mods` if missing. Fresh installs are enabled; existing installations,
+`.letta/mods` if missing. Fresh installs are enabled; existing installations,
 including a disabled Vera mod, are left alone. Cowork keeps the existing device
-ID in its private listener state directory. The listener starts in the macOS
-user's home directory (`~`), which is the default for remote commands without
+ID in its private listener state directory. Cowork verifies private profile files
+using POSIX ownership and mode on macOS/Linux and Windows access-control lists
+on Windows. The listener starts in the OS user’s home directory, which is the default for remote commands without
 a working-directory override. Existing conversation directory choices still
 apply. Restart Cowork after rebuilding to apply the new listener default.
 
-Letta tools run as the macOS user under Letta's approval policies; **Vera allowed
+Letta tools run as the local OS user under Letta's approval policies; **Vera allowed
 directories do not apply to Letta**. This does not change Vera Remote, grant new
 Vera permissions, or override connector policies. Enabling the listener makes
-the Mac selectable in Letta and, if visible to the same direct account, Cowork.
+the computer selectable in Letta and, if visible to the same direct account, Cowork.
 
 ### Switch a Cowork chat to a registered Letta computer
 
@@ -49,8 +50,10 @@ computer supplies its own tools and credentials. Cowork's local client tools,
 local working directory and existing cross-device approval grants are not sent.
 
 Validation without enrollment: `node --test test/letta-remote.test.mjs` after
-Electron compilation, and `node test/remote-access.browser.mjs`. Live acceptance
-requires opting in with a test account, checking the Mac in Letta, running an
+Electron compilation, and `node test/remote-access.browser.mjs`. Installer CI
+runs the listener fixtures and starts the packaged CLI with `--version` on each
+platform without registering a computer. Live acceptance
+requires opting in with a test account, checking the computer in Letta, running an
 approved read-only tool there, then disabling access and confirming the Cloud
 entry goes offline.
 

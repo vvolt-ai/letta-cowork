@@ -1,6 +1,7 @@
 import Store from 'electron-store';
 import type { CodexWorkerSettings } from '../../../shared/codex-worker.js';
 import type { RemoteAccessSettings } from '../remote-access/types.js';
+import { supportsLettaRemote } from '../remote-access/lettaRemotePlatform.js';
 export type { RemoteAccessSettings } from '../remote-access/types.js';
 
 // Define the settings schema
@@ -49,7 +50,7 @@ const defaultSettings: CoworkSettings = {
 
 const defaultRemoteAccessSettings: RemoteAccessSettings = {
   enabled: false,
-  providerMode: process.platform === 'darwin' ? 'vera-and-letta' : 'vera',
+  providerMode: supportsLettaRemote() ? 'vera-and-letta' : 'vera',
   environmentName: '',
   allowedDirectories: [],
   autoApprove: true,

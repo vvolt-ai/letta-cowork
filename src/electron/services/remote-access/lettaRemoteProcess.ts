@@ -2,29 +2,38 @@ import { execFile, spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { open, lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs/promises';
-import { basename, dirname, isAbsolute, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { LettaAgentClient } from '@letta-ai/letta-agent-sdk';
 import type { LettaRemoteTarget, LettaSignInUpdate, OwnedLettaListener } from './lettaRemoteController.js';
+import { validLettaRemoteName } from './lettaRemotePlatform.js';
+import { inspectWindowsProfile } from './lettaRemoteWindowsProfile.js';
 
-const shellEntry = fileURLToPath(new URL('./lettaRemoteChild.cjs', import.meta.url));
+const shellEntry = fileURLToPath(new URL('./lettaRemoteChild.cjs', import.meta.url)).replace(/app\.asar([/\\])/, 'app.asar.unpacked$1');
 const runCli = promisify(execFile);
 const VERA_PACKAGE_NAME = '@verivolt/letta-code-vera';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const LETTA_CLOUD = 'https://api.letta.com';
 
-/** Use the macOS account's installed skills, not the caller's overridden HOME. */
+/** Use the OS account's installed skills, not the caller's overridden HOME. */
 export async function installedLettaSkills(userHome?: string): Promise<string | undefined> {
   if (!userHome || !isAbsolute(userHome)) return;
   const directory = join(userHome, '.letta', 'skills');
   if ((await stat(directory).catch(() => undefined))?.isDirectory()) return directory;
 }
 
-export function lettaListenerEnvironment(home: string, deviceId: string, ambient: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+export function lettaListenerEnvironment(home: string, deviceId: string, ambient: NodeJS.ProcessEnv, platform = process.platform): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = {};
-  for (const key of ['PATH', 'TMPDIR', 'LANG', 'LC_ALL']) {
-    if (ambient[key]) env[key] = ambient[key];
+  const keys = ['PATH', 'TMPDIR', 'LANG', 'LC_ALL'];
+  if (platform === 'win32') {
+    keys.push('SystemRoot', 'WINDIR', 'COMSPEC', 'PATHEXT', 'TEMP', 'TMP', 'APPDATA', 'LOCALAPPDATA');
+  } else if (platform === 'linux') {
+    keys.push('DISPLAY', 'WAYLAND_DISPLAY', 'XDG_CURRENT_DESKTOP', 'XDG_SESSION_TYPE', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS', 'XAUTHORITY');
+  }
+  for (const key of keys) {
+    const name = platform === 'win32' ? Object.keys(ambient).find(candidate => candidate.toUpperCase() === key.toUpperCase()) : key;
+    if (name && ambient[name]) env[key] = ambient[name];
   }
   return {
     ...env,
@@ -74,7 +83,7 @@ async function ensureBundledVeraMod(options: {
 export function confirmedListenerLease(log: string): string | undefined {
   let lease: string | undefined;
   let connected = false;
-  for (const line of log.split('\n')) {
+  for (const line of log.split(/\r?\n/)) {
     const event = /^\[[\d:.]+\] (.*)$/.exec(line)?.[1];
     const id = event && /^(?:Registered|Re-registered): connectionId=([\w:-]{1,160})$/.exec(event)?.[1];
     if (id) { lease = id; connected = false; }
@@ -87,8 +96,34 @@ export function confirmedListenerLease(log: string): string | undefined {
 async function privateDirectory(path: string): Promise<void> {
   try { await mkdir(path, { mode: 0o700 }); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-  const stat = await lstat(path);
-  if (!stat.isDirectory() || (stat.mode & 0o077) !== 0) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
+  const info = await lstat(path);
+  if (!info.isDirectory()) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
+  if (process.platform === 'win32') await inspectWindowsProfile(path, 'directory');
+  else if (!isPrivateOnPosix(info)) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
+}
+
+function isPrivateOnPosix(info: { mode: number; uid: number }): boolean {
+  return (info.mode & 0o077) === 0 && info.uid === process.getuid?.();
+}
+
+const readFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+
+async function readPrivateFile(path: string, maxBytes: number): Promise<string> {
+  if (process.platform === 'win32') {
+    const info = await lstat(path);
+    if (!info.isFile() || info.size > maxBytes) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
+    const value = await inspectWindowsProfile(path, 'file');
+    if (Buffer.byteLength(value) > maxBytes) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
+    return value;
+  }
+  const file = await open(path, readFlags);
+  try {
+    const info = await file.stat();
+    if (!info.isFile() || !isPrivateOnPosix(info) || info.size > maxBytes) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
+    const bytes = Buffer.alloc(info.size);
+    const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
+    return bytes.toString('utf8', 0, bytesRead);
+  } finally { await file.close(); }
 }
 
 async function profile(root: string, owner: string): Promise<{ directory: string; deviceId: string }> {
@@ -100,16 +135,18 @@ async function profile(root: string, owner: string): Promise<{ directory: string
   const identity = join(directory, 'device-id');
   try { await writeFile(identity, randomUUID(), { flag: 'wx', mode: 0o600 }); }
   catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-  const deviceId = await readFile(identity, 'utf8');
+  const deviceId = await readPrivateFile(identity, 36);
   if (!uuid.test(deviceId)) throw Error('LETTA_REMOTE_DEVICE_ID_INVALID');
   return { directory, deviceId };
 }
 
 async function leaseFromLog(path: string): Promise<string | undefined> {
-  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  const before = await lstat(path);
+  if (!before.isFile()) return;
+  const file = await open(path, readFlags);
   try {
     const stat = await file.stat();
-    if (!stat.isFile()) return;
+    if (!stat.isFile() || before.dev !== stat.dev || before.ino !== stat.ino) return;
     const tail = Buffer.alloc(Math.min(64 * 1024, stat.size));
     const { bytesRead } = await file.read(tail, 0, tail.length, stat.size - tail.length);
     return confirmedListenerLease(tail.toString('utf8', 0, bytesRead));
@@ -139,18 +176,11 @@ const verifyCloudLease: VerifyLease = async ({ apiKey, deviceId, lease, signal }
 // Letta owns OAuth and refresh. Main only uses the current Cloud credential
 // for the exact-device verification GET, never credentials for other servers.
 async function readListenerAccessToken(home: string): Promise<string | undefined> {
-  const file = await open(join(home, '.letta', 'settings.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-  try {
-    const stat = await file.stat();
-    if (!stat.isFile() || stat.size > 256 * 1024 || (stat.mode & 0o077) !== 0) return;
-    const bytes = Buffer.alloc(stat.size);
-    const { bytesRead } = await file.read(bytes, 0, bytes.length, 0);
-    const settings = JSON.parse(bytes.toString('utf8', 0, bytesRead));
-    const server: unknown = settings?.env?.LETTA_BASE_URL;
-    if (server !== undefined && (typeof server !== 'string' || server.trim().replace(/\/+$/, '') !== LETTA_CLOUD)) return;
-    const token: unknown = settings?.env?.LETTA_API_KEY;
-    if (typeof token === 'string' && /^[\x21-\x7e]{1,8192}$/.test(token)) return token;
-  } finally { await file.close(); }
+  const settings = JSON.parse(await readPrivateFile(join(home, '.letta', 'settings.json'), 256 * 1024));
+  const server: unknown = settings?.env?.LETTA_BASE_URL;
+  if (server !== undefined && (typeof server !== 'string' || server.trim().replace(/\/+$/, '') !== LETTA_CLOUD)) return;
+  const token: unknown = settings?.env?.LETTA_API_KEY;
+  if (typeof token === 'string' && /^[\x21-\x7e]{1,8192}$/.test(token)) return token;
 }
 
 export async function launchBundledLettaListener(
@@ -159,7 +189,7 @@ export async function launchBundledLettaListener(
   signal: AbortSignal,
   signIn: (update: LettaSignInUpdate) => void,
 ): Promise<OwnedLettaListener> {
-  if (!target.name.trim() || target.name.length > 80 || /[\x00-\x1f\x7f]/.test(target.name)) throw Error('LETTA_REMOTE_NAME_INVALID');
+  if (!validLettaRemoteName(target.name)) throw Error('LETTA_REMOTE_NAME_INVALID');
   if (!isAbsolute(options.userHome)) throw Error('LETTA_REMOTE_USER_HOME_INVALID');
   const home = await realpath(options.userHome);
   const { directory: stateDirectory, deviceId } = await profile(options.dataRoot, target.owner);
@@ -204,7 +234,7 @@ export async function launchBundledLettaListener(
       }
       if (!log && line.startsWith('Log file: ')) {
         const path = line.slice('Log file: '.length).trim();
-        if (dirname(path) === join(home, '.letta', 'logs', 'remote') && /^[\w.-]+\.log$/.test(basename(path))) log = path;
+        if (isAbsolute(path) && !relative(join(home, '.letta', 'logs', 'remote'), dirname(path)) && /^[\w.-]+\.log$/.test(basename(path))) log = path;
       }
     }
   });
@@ -212,14 +242,19 @@ export async function launchBundledLettaListener(
     child.once('exit', () => resolve());
     child.on('error', () => { if (!child.pid) resolve(); });
   });
+  let stopping = false;
   return {
     exited,
-    stop: () => { try { return child.kill('SIGTERM'); } catch { return false; } },
+    stop: () => {
+      if (stopping) return true;
+      if (!child.connected) return false;
+      try { child.disconnect(); stopping = true; return true; } catch { return false; }
+    },
     async isOnline(probeSignal) {
       if (!log) return false;
       const lease = await leaseFromLog(log).catch(() => undefined);
       if (!lease || probeSignal.aborted) return false;
-      const apiKey = await readListenerAccessToken(home);
+      const apiKey = await readListenerAccessToken(home).catch(() => undefined);
       if (!apiKey || probeSignal.aborted) return false;
       const online = await (options.verifyLease ?? verifyCloudLease)({ apiKey, deviceId, lease, signal: probeSignal });
       return online && !probeSignal.aborted && await leaseFromLog(log) === lease;

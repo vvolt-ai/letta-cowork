@@ -13,6 +13,7 @@ initializeLettaEnv();
 
 // PATH fix: ensure common tool dirs are reachable inside packaged Electron
 (function fixPath() {
+    if (process.platform === 'win32') return;
     const extra = [
         "/usr/local/bin",
         "/usr/bin",
@@ -20,12 +21,8 @@ initializeLettaEnv();
         "/opt/homebrew/sbin",
         "/usr/local/sbin",
     ];
-    const current = process.env.PATH ?? "";
-    for (const p of extra) {
-        if (!current.split(":").includes(p)) {
-            process.env.PATH = `${current}:${p}`;
-        }
-    }
+    const current = (process.env.PATH ?? "").split(path.delimiter).filter(Boolean);
+    process.env.PATH = [...new Set([...current, ...extra])].join(path.delimiter);
 })();
 
 // Determine Letta CLI path

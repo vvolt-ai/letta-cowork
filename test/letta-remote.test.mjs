@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { chmod, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,13 +8,15 @@ import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { LettaRemoteController } from '../dist-electron/services/remote-access/lettaRemoteController.js';
 import { confirmedListenerLease, launchBundledLettaListener, lettaListenerEnvironment } from '../dist-electron/services/remote-access/lettaRemoteProcess.js';
+import { supportsLettaRemote } from '../dist-electron/services/remote-access/lettaRemotePlatform.js';
 
 const target = { owner: 'ab'.repeat(32), name: 'Fixture Mac' };
 const connecting = '[01:02:03.000] Registered: connectionId=lease-1\n';
 const connected = '[01:02:04.000] Connected. Awaiting instructions.\n';
+const windows = process.platform === 'win32';
 
 async function until(check) {
-  for (let i = 0; i < 160; i++) {
+  for (let i = 0; i < 400; i++) {
     if (await check()) return;
     await delay(10);
   }
@@ -23,6 +26,7 @@ async function until(check) {
 test('Letta registration receipt requires connect after the latest lease; ambient auth and channel settings are excluded', () => {
   assert.equal(confirmedListenerLease(connecting), undefined);
   assert.equal(confirmedListenerLease(connecting + connected), 'lease-1');
+  assert.equal(confirmedListenerLease((connecting + connected).replaceAll('\n', '\r\n')), 'lease-1');
   assert.equal(confirmedListenerLease(connecting + connected + '[01:02:05.000] Reconnecting (attempt 1)'), undefined);
   assert.equal(confirmedListenerLease(connecting + connected + '[01:02:05.000] Re-registered: connectionId=lease-2\n' + connected), 'lease-2');
   const env = lettaListenerEnvironment('/private/lettahome', 'device-1', {
@@ -32,6 +36,24 @@ test('Letta registration receipt requires connect after the latest lease; ambien
   assert.equal(env.HOME, '/private/lettahome');
   assert.equal(env.LETTA_LISTENER_INSTANCE_ID, 'cowork:device-1');
   for (const name of ['LETTA_BASE_URL', 'LETTA_API_KEY', 'COWORK_TOKEN', 'NODE_OPTIONS', 'LETTA_RESTORE_ENABLED_CHANNELS']) assert.equal(env[name], undefined);
+});
+
+test('all Cowork desktop platforms are eligible and listener environments keep only platform essentials', () => {
+  for (const platform of ['darwin', 'linux', 'win32']) assert.equal(supportsLettaRemote(platform), true);
+  assert.equal(supportsLettaRemote('freebsd'), false);
+  const win = lettaListenerEnvironment('C:\\Users\\Fixture Account', 'fixture', {
+    Path: 'C:\\Windows\\System32', SYSTEMROOT: 'C:\\Windows', TEMP: 'C:\\Temp', LETTA_API_KEY: 'excluded',
+  }, 'win32');
+  assert.equal(win.PATH, 'C:\\Windows\\System32');
+  assert.equal(win.Path, undefined);
+  assert.equal(win.SystemRoot, 'C:\\Windows');
+  assert.equal(win.TEMP, 'C:\\Temp');
+  assert.equal(win.USERPROFILE, 'C:\\Users\\Fixture Account');
+  assert.equal(win.LETTA_API_KEY, undefined);
+  const linux = lettaListenerEnvironment('/fixture', 'fixture', { DISPLAY: ':1', DBUS_SESSION_BUS_ADDRESS: 'fixture-socket', NODE_OPTIONS: '--test' }, 'linux');
+  assert.equal(linux.DISPLAY, ':1');
+  assert.equal(linux.DBUS_SESSION_BUS_ADDRESS, 'fixture-socket');
+  assert.equal(linux.NODE_OPTIONS, undefined);
 });
 
 test('disable and re-enable do not overlap owned children; losing verification is not a Stop receipt', async () => {
@@ -154,7 +176,10 @@ test('starts in the user home, keeps private device state, and checks the exact 
       await writeFile(join(process.env.HOME, '.letta/settings.json'), JSON.stringify({ env: { LETTA_API_KEY: 'synthetic-fixture-only' } }));
       const id = process.env.LETTA_LISTENER_DEVICE_ID;
       await writeFile(join(process.env.HOME, 'fixture-device'), id);
-      process.on('SIGTERM', () => process.exit(0));
+      process.on('SIGTERM', async () => {
+        await writeFile(join(process.env.HOME, 'fixture-clean-exit'), 'flushed');
+        process.exit(0);
+      });
       setInterval(() => {}, 500);
     `);
     const signIn = [];
@@ -176,12 +201,21 @@ test('starts in the user home, keeps private device state, and checks the exact 
     const deviceId = await readFile(join(dataRoot, target.owner, 'device-id'), 'utf8');
     await until(async () => (await readFile(join(userHome, 'fixture-device'), 'utf8').catch(() => '')) === deviceId);
     const readyLog = join(userHome, '.letta/logs/remote/fixture.log');
-    await writeFile(join(userHome, '.letta/settings.json'), JSON.stringify({ env: { LETTA_API_KEY: 'must-not-reach-cloud', LETTA_BASE_URL: 'https://other.example' } }));
+    const settings = join(userHome, '.letta/settings.json');
+    const acl = (mode, rule) => execFileSync(join(process.env.SystemRoot, 'System32', 'icacls.exe'), [settings, mode, rule]);
+    if (windows) acl('/grant', '*S-1-1-0:(R)');
+    else await chmod(settings, 0o644);
+    assert.equal(await listener.isOnline(signal), false, 'Readable by other users is not a private credential file');
+    if (windows) acl('/remove:g', '*S-1-1-0');
+    else await chmod(settings, 0o600);
+    assert.equal(await listener.isOnline(signal), true);
+    await writeFile(settings, JSON.stringify({ env: { LETTA_API_KEY: 'must-not-reach-cloud', LETTA_BASE_URL: 'https://other.example' } }));
     assert.equal(await listener.isOnline(signal), false);
     await writeFile(readyLog, connecting + connected + '[01:02:05.000] Disconnected.\n');
     assert.equal(await listener.isOnline(signal), false);
     assert.equal(listener.stop(), true);
     await listener.exited;
+    assert.equal(await readFile(join(userHome, 'fixture-clean-exit'), 'utf8'), 'flushed');
     assert.equal(await readFile(registry, 'utf8'), packages);
   } finally {
     listener?.stop();
@@ -193,7 +227,18 @@ test('refuses a non-private Cowork device directory before launching any executa
   const dir = await mkdtemp(join(tmpdir(), 'cowork-letta-listener-perms-'));
   try {
     await mkdir(join(dir, 'public'), { mode: 0o755 });
+    if (windows) execFileSync(join(process.env.SystemRoot, 'System32', 'icacls.exe'), [join(dir, 'public'), '/grant', '*S-1-1-0:(RX)']);
     await assert.rejects(launchBundledLettaListener({ cli: '/must-not-launch', dataRoot: join(dir, 'public'), userHome: dir }, target,
+      new AbortController().signal, () => assert.fail()), /LETTA_REMOTE_PROFILE_NOT_PRIVATE/);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+test('refuses a symlink or junction as the Cowork device directory', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'cowork-letta-listener-link-')));
+  try {
+    await mkdir(join(dir, 'real'), { mode: 0o700 });
+    await symlink(join(dir, 'real'), join(dir, 'linked'), windows ? 'junction' : 'dir');
+    await assert.rejects(launchBundledLettaListener({ cli: join(dir, 'must-not-launch'), dataRoot: join(dir, 'linked'), userHome: dir }, target,
       new AbortController().signal, () => assert.fail()), /LETTA_REMOTE_PROFILE_NOT_PRIVATE/);
   } finally { await rm(dir, { recursive: true, force: true }); }
 });
