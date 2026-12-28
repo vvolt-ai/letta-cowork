@@ -70,6 +70,7 @@ try {
   assert.equal(await draft.isVisible(), false);
   assert.equal(await dock.getByTestId('voice-transcript-preview').textContent(), 'Build the sidebar. Use dark mode.');
   const cancelSend = dock.getByRole('button', { name: 'Cancel auto-send' });
+  const sendNow = dock.getByRole('button', { name: 'Send now', exact: true });
   const countdown = dock.getByRole('timer');
   assert.equal(await cancelSend.isVisible(), true);
   const compact = await dock.boundingBox();
@@ -78,6 +79,7 @@ try {
   await countdown.getByText('Sending in 2s', { exact: true }).waitFor();
   const moreSpeechAt = await page.evaluate(() => window.playVoiceClip());
   await countdown.waitFor({ state: 'hidden' });
+  assert.equal(await sendNow.isVisible(), false, 'Cannot send a partial draft during transcription');
   await page.waitForFunction(() => document.querySelector('[aria-label="Voice instruction"]').value === 'Build the sidebar. Use dark mode. Check it on mobile.');
   assert.deepEqual(await page.evaluate(() => window.voiceFixture.calls), []);
   await countdown.getByText('Sending in 3s', { exact: true }).waitFor();
@@ -93,8 +95,11 @@ try {
   assert.equal(first.payload.agentId, 'agent-fixture');
   assert.equal(await page.getByRole('textbox', { name: 'Message', exact: true }).inputValue(), 'Unrelated typed draft');
 
-  await page.evaluate(() => window.playVoiceClip());
+  const replacementSpeechAt = await page.evaluate(() => window.playVoiceClip());
+  await sendNow.click();
   await page.waitForFunction(() => window.voiceFixture.calls.length === 2);
+  assert.ok(await page.evaluate(at => performance.now() - at < 5_400, replacementSpeechAt), 'Send now skips the silence deadline');
+  await countdown.waitFor({ state: 'hidden' });
   const second = await page.evaluate(() => window.voiceFixture.calls[1]);
   assert.equal(second.type, 'session.stopAndContinue');
   assert.equal(second.payload.sessionId, 'conv-fixture');
@@ -123,6 +128,7 @@ try {
   await cancelSend.click();
   await dock.getByText('Not sent', { exact: true }).waitFor();
   assert.equal(await countdown.isVisible(), false);
+  assert.equal(await sendNow.isVisible(), false);
   await assert.rejects(page.waitForFunction(() => window.voiceFixture.calls.length > 2, {}, { timeout: 5_100 }), /Timeout/);
   assert.equal(await draft.inputValue(), 'Keep this unsent.');
 

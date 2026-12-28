@@ -271,6 +271,12 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
     }
   }
 
+  function sendNow() {
+    const owner = capture.current;
+    if (!owner || owner.controller.signal.aborted || owner.pending || !autoSendArmed.current || document.hidden) return;
+    void submit();
+  }
+
   async function startMic() {
     if (capture.current || !scope.current) return;
     setWarning('');
@@ -339,11 +345,14 @@ export function VoiceMode({ onSend, onClose }: { onSend: SendVoice; onClose: () 
         </button>
       </div>
     </header>
-    <div className="flex min-h-10 items-center gap-2 border-t border-[var(--color-border)] px-3 sm:gap-3 sm:px-4">
+    <div className="flex min-h-10 flex-wrap items-center gap-x-2 border-t border-[var(--color-border)] px-3 sm:gap-x-3 sm:px-4">
       <span className="shrink-0 text-xs text-ink-600">You said</span>
       <span data-testid="voice-transcript-preview" className={`min-w-0 flex-1 truncate ${draft || lastHeard ? '' : 'text-muted'}`}>{draft || lastHeard || `Speak, then pause for ${autoSendDelaySeconds} seconds to send.`}</span>
       {autoSendPending ? <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-        {sendSecondsLeft !== null && <span role="timer" className="whitespace-nowrap text-xs tabular-nums text-ink-700">Sending in {sendSecondsLeft}s</span>}
+        {sendSecondsLeft !== null && <>
+          <span role="timer" className="whitespace-nowrap text-xs tabular-nums text-ink-700">Sending in {sendSecondsLeft}s</span>
+          <button type="button" className={`${button} bg-violet-600 text-white hover:bg-violet-700`} disabled={busy} onClick={sendNow}>Send now</button>
+        </>}
         <button type="button" className={`${button} bg-violet-500/10`} aria-label="Cancel auto-send" title="Cancel auto-send and keep the draft" onClick={() => { keepDraftUnsent(); setStatus('Auto-send canceled. Voice draft kept unsent.'); }}>Cancel send</button>
       </div>
         : draft.trim() && <span className="shrink-0 rounded-full bg-violet-500/10 px-2 py-0.5 text-[11px] text-ink-700">{busy ? 'Sending…' : 'Not sent'}</span>}
