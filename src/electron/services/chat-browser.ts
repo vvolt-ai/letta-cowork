@@ -6,16 +6,16 @@ import { runEmbeddedBrowserProgram, type EmbeddedBrowserDocument, type EmbeddedB
 import type { ChatBrowserBounds, ChatBrowserState, ChatBrowserTarget } from '../../shared/chat-browser.js';
 import type { ChatBrowserExecutor } from './client-tools/runners/chat-browser.js';
 
-type Identity = { actor: string; epoch: number };
+type Identity = { actor: string; epoch: number; source?: object };
 type BrowserPorts = {
   identity(): Identity;
   approve(owner: BrowserWindow, action: string, detail: string): Promise<boolean>;
   configureFixture?(session: Session): void;
 };
-type Tab = {
-  id: string; owner: BrowserWindow; key: string; conversationId: string; actor: string; epoch: number;
+type Tab = Identity & {
+  id: string; owner: BrowserWindow; key: string; conversationId: string;
   origin: string; ports: BrowserPorts; view: WebContentsView; initialUrl: string; grant?: string;
-  allowNavigation: boolean;
+  allowNavigation: boolean; parked: boolean;
   revision: number; busy: boolean; loading: boolean; error?: string;
   cleanupOwner: () => void; targets: Map<number, EmbeddedBrowserTarget>;
 };
@@ -26,7 +26,7 @@ const production: BrowserPorts = {
     const api = getVeraCoworkApiClient();
     const user = api.currentUser;
     if (!api.isAuthenticated() || !user?.id) throw Error('Sign in to use the shared browser.');
-    return { actor: `${user.id}:${user.currentOrganization?.organizationId ?? user.organizationId ?? ''}`, epoch: api.authContextRevision };
+    return { actor: `${user.id}:${user.currentOrganization?.organizationId ?? user.organizationId ?? ''}`, epoch: api.authContextRevision, source: api };
   },
   async approve(owner, action, detail) {
     const { dialog } = await import('electron');
@@ -44,15 +44,15 @@ function onOrigin(tab: Tab, value: string) {
 }
 
 function assertTab(tab: Tab, grant?: string) {
-  const { actor, epoch } = tab.ports.identity();
-  if (current !== tab || actor !== tab.actor || epoch !== tab.epoch || tab.owner.isDestroyed() || contents(tab).isDestroyed() ||
+  const { actor, epoch, source } = tab.ports.identity();
+  if (current !== tab || actor !== tab.actor || epoch !== tab.epoch || source !== tab.source || tab.owner.isDestroyed() || contents(tab).isDestroyed() ||
       (grant !== undefined && grant !== tab.grant)) throw Error('The shared tab or account changed.');
 }
 
 function state(tab: Tab, closed = false): ChatBrowserState {
   const url = closed ? '' : contents(tab).getURL();
   const valid = onOrigin(tab, url);
-  return { id: tab.id, url: valid ? safeUrl(url) : safeUrl(tab.initialUrl), title: valid ? contents(tab).getTitle().slice(0, 120) : undefined, loading: tab.loading, shared: !!tab.grant, allowNavigation: !!tab.grant && tab.allowNavigation, error: tab.error, closed };
+  return { id: tab.id, url: valid ? safeUrl(url) : safeUrl(tab.initialUrl), title: valid ? contents(tab).getTitle().slice(0, 120) : undefined, loading: tab.loading, shared: !!tab.grant, allowNavigation: !!tab.grant && tab.allowNavigation, parked: tab.parked, error: tab.error, closed };
 }
 
 function publish(tab: Tab, closed = false) {
@@ -80,9 +80,10 @@ function owned(owner: BrowserWindow, id: string) {
   return tab;
 }
 
-export async function openChatBrowser(owner: BrowserWindow, target: ChatBrowserTarget, address: string, ports = production) {
+export async function openChatBrowser(owner: BrowserWindow, target: ChatBrowserTarget, address: string, ports = production, assertAttached?: () => void) {
   const url = chatBrowserUrl(address);
   const { session, WebContentsView } = await import('electron');
+  assertAttached?.();
   if (owner.isDestroyed()) throw Error('The desktop window closed.');
   const scope = ports.identity();
   if (current) release(current);
@@ -91,7 +92,7 @@ export async function openChatBrowser(owner: BrowserWindow, target: ChatBrowserT
   const view = new WebContentsView({ webPreferences: { session: isolated, sandbox: true, contextIsolation: true,
     nodeIntegration: false, webviewTag: false, navigateOnDragDrop: false, safeDialogs: true, devTools: false } });
   const tab: Tab = { ...scope, id, owner, key: chatBrowserTargetKey(target), conversationId: target.conversationId, origin: url.origin,
-    initialUrl: url.href, ports, view, revision: 0, busy: false, loading: true, allowNavigation: false, targets: new Map(), cleanupOwner: () => undefined };
+    initialUrl: url.href, ports, view, revision: 0, busy: false, loading: true, allowNavigation: false, parked: false, targets: new Map(), cleanupOwner: () => undefined };
   current = tab;
   const onOwnerDestroyed = () => release(tab);
   owner.webContents.once('destroyed', onOwnerDestroyed);
@@ -151,9 +152,34 @@ export async function openChatBrowser(owner: BrowserWindow, target: ChatBrowserT
   return state(tab);
 }
 
+export function readChatBrowserState(owner: BrowserWindow, target: ChatBrowserTarget): ChatBrowserState | undefined {
+  const tab = current;
+  if (!tab || tab.owner !== owner) return;
+  try { assertTab(tab); } catch { release(tab); return; }
+  if (tab.key === chatBrowserTargetKey(target)) return state(tab);
+}
+
+function hide(tab: Tab) {
+  if (tab.view.getVisible()) {
+    // Any pending approval/inspection belongs to the old presentation, even
+    // if the same page is reopened before the confirmation returns.
+    tab.revision++;
+    tab.targets.clear();
+    if (tab.grant) tab.grant = randomUUID(); // Retain consent, not old turn authority.
+    tab.view.setVisible(false);
+  }
+}
+
+export function setChatBrowserParked(owner: BrowserWindow, id: string, parked: boolean) {
+  const tab = owned(owner, id);
+  if (parked) hide(tab);
+  tab.parked = parked;
+  publish(tab);
+}
+
 export function resizeChatBrowser(owner: BrowserWindow, id: string, bounds: ChatBrowserBounds | null) {
   const tab = owned(owner, id);
-  if (!bounds) { tab.view.setVisible(false); return; }
+  if (!bounds || tab.parked) { hide(tab); return; }
   if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) throw Error('Invalid browser panel bounds.');
   const [maxW, maxH] = owner.getContentSize();
   const zoom = owner.webContents.getZoomFactor();
@@ -161,7 +187,7 @@ export function resizeChatBrowser(owner: BrowserWindow, id: string, bounds: Chat
   const y = Math.max(0, Math.ceil(bounds.y * zoom));
   const width = Math.min(maxW, Math.floor((bounds.x + bounds.width) * zoom)) - x;
   const height = Math.min(maxH, Math.floor((bounds.y + bounds.height) * zoom)) - y;
-  if (width < 1 || height < 1) { tab.view.setVisible(false); return; }
+  if (width < 1 || height < 1) { hide(tab); return; }
   tab.view.setBounds({ x, y, width, height });
   tab.view.setVisible(true);
 }
@@ -197,7 +223,7 @@ export function reloadChatBrowser(owner: BrowserWindow, id: string) {
 export function snapshotChatBrowserGrant(conversationId: string): string | undefined {
   const tab = current;
   if (!tab?.grant || tab.conversationId !== conversationId) return;
-  try { assertTab(tab); return tab.grant; } catch { release(tab); return; }
+  try { assertTab(tab); return !tab.parked && tab.view.getVisible() ? tab.grant : undefined; } catch { release(tab); return; }
 }
 
 const sensitive = /pass(?:word|code)|otp|one-time|credit.card|cc-|cardnumber|cv[cv]|security.code|secret|api.?key|token/i;

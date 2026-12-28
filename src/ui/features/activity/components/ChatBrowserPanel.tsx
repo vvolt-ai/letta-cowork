@@ -19,33 +19,58 @@ export function ChatBrowserPanel({ target, hidden, expanded, onExpand, onClose, 
   const [shareBusy, setShareBusy] = useState(false);
   const [navigationBusy, setNavigationBusy] = useState(false);
   const [error, setError] = useState('');
+  const [attached, setAttached] = useState(false);
   const [startPage, setStartPage] = useState(true);
   const slot = useRef<HTMLDivElement>(null);
   const locationInput = useRef<HTMLInputElement>(null);
   const active = useRef<string | undefined>(undefined);
   const opening = useRef<ChatBrowserState | undefined>(undefined);
   const live = useRef(false);
+  const panel = useRef<string | undefined>(undefined);
   const pending = useRef(false);
   const id = page?.id;
+  const parked = page?.parked === true;
+  const { agentId, conversationId, connectionId } = target;
 
   useEffect(() => {
     live.current = true;
-    const unsubscribe = window.electron.onChatBrowserState?.(next => {
-      if (active.current !== next.id) { if (pending.current) opening.current = next; return; }
+    const token = crypto.randomUUID();
+    panel.current = token;
+    let restoring = true;
+    let restoreEvent: ChatBrowserState | undefined;
+    const sync = (next: ChatBrowserState) => {
       if (next.closed) { active.current = undefined; setPage(undefined); setError(next.error ?? ''); }
       else setPage(next);
+    };
+    const unsubscribe = window.electron.onChatBrowserState?.(next => {
+      if (restoring) restoreEvent = next;
+      if (active.current !== next.id) { if (pending.current) opening.current = next; return; }
+      sync(next);
     });
+    void window.electron.chatBrowserAttach?.(token, { agentId, conversationId, connectionId }).then(result => {
+      if (panel.current !== token) return;
+      restoring = false;
+      if (result) {
+        const latest = restoreEvent?.id === result.id ? restoreEvent : result;
+        if (!latest.closed) active.current = latest.id;
+        sync(latest);
+        setStartPage(false);
+      }
+      setAttached(true);
+    }).catch(failure => { if (panel.current === token) setError(message(failure)); });
     return () => {
       live.current = false;
+      panel.current = undefined;
       unsubscribe?.();
-      if (active.current) void window.electron.chatBrowserClose(active.current).catch(() => undefined);
+      void window.electron.chatBrowserDetach?.(token).catch(() => undefined);
       active.current = undefined;
     };
-  }, []);
+  }, [agentId, conversationId, connectionId]);
 
   useEffect(() => {
     const node = slot.current;
-    if (!id || !node) return;
+    const token = panel.current;
+    if (!id || !node || !token) return;
     let frame = 0;
     let last = '';
     const update = () => {
@@ -53,12 +78,12 @@ export function ChatBrowserPanel({ target, hidden, expanded, onExpand, onClose, 
       frame = requestAnimationFrame(() => {
         const rect = node.getBoundingClientRect();
         const dialog = document.querySelector('[role=dialog][aria-modal=true], dialog[open]');
-        const visible = !hidden && !startPage && !dialog && !document.body.hasAttribute('data-right-panel-dragging') && rect.width > 0 && rect.height > 0;
+        const visible = !parked && !hidden && !startPage && !dialog && !document.body.hasAttribute('data-right-panel-dragging') && rect.width > 0 && rect.height > 0;
         const bounds = visible ? { x: rect.left, y: rect.top, width: rect.width, height: rect.height } : null;
         const key = JSON.stringify(bounds);
         if (last === key) return;
         last = key;
-        void window.electron.chatBrowserBounds(id, bounds).catch(failure => {
+        void window.electron.chatBrowserBounds(id, bounds, token).catch(failure => {
           if (active.current === id) setError(message(failure));
         });
       });
@@ -74,22 +99,23 @@ export function ChatBrowserPanel({ target, hidden, expanded, onExpand, onClose, 
       observer.disconnect();
       overlays.disconnect();
       window.removeEventListener('resize', update);
-      void window.electron.chatBrowserBounds(id, null).catch(() => undefined);
+      void window.electron.chatBrowserBounds(id, null, token).catch(() => undefined);
     };
-  }, [id, hidden, startPage]);
+  }, [id, hidden, startPage, parked]);
 
   if (!window.electron.chatBrowserOpen) return null;
 
   const open = async (event: FormEvent) => {
     event.preventDefault();
-    if (pending.current || !address.trim()) return;
+    const token = panel.current;
+    if (!attached || !token || pending.current || !address.trim()) return;
     pending.current = true;
     opening.current = undefined;
     setBusy(true);
     setError('');
     try {
-      const result = await window.electron.chatBrowserOpen!(target, address);
-      if (!live.current) { void window.electron.chatBrowserClose(result.id).catch(() => undefined); return; }
+      const result = await window.electron.chatBrowserOpen!(target, address, token);
+      if (panel.current !== token) return;
       const latest = opening.current as ChatBrowserState | undefined;
       const next = latest?.id === result.id ? latest : result;
       active.current = next.closed ? undefined : next.id;
@@ -97,19 +123,20 @@ export function ChatBrowserPanel({ target, hidden, expanded, onExpand, onClose, 
       if (!next.closed) setStartPage(false);
       if (next.closed) setError(next.error ?? 'This browser tab closed.');
     } catch (failure) {
-      if (live.current) setError(message(failure));
+      if (panel.current === token) setError(message(failure));
     } finally {
       opening.current = undefined;
       pending.current = false;
-      if (live.current) setBusy(false);
+      if (panel.current === token) setBusy(false);
     }
   };
 
-  const act = async (work: (id: string) => Promise<unknown>) => {
+  const act = async (work: (id: string, token: string) => Promise<unknown>) => {
     const tabId = active.current;
-    if (!tabId) return;
-    try { setError(''); await work(tabId); }
-    catch (failure) { if (live.current && active.current === tabId) setError(message(failure)); }
+    const token = panel.current;
+    if (!tabId || !token) return;
+    try { setError(''); await work(tabId, token); }
+    catch (failure) { if (panel.current === token && active.current === tabId) setError(message(failure)); }
   };
 
   const toggleShare = async () => {
@@ -117,7 +144,7 @@ export function ChatBrowserPanel({ target, hidden, expanded, onExpand, onClose, 
     const next = !page.shared;
     if (next && !window.confirm('Share this tab with this chat? Visible site text may be included in the conversation. Actions that change the page require your approval.')) return;
     setShareBusy(true);
-    try { await act(tabId => window.electron.chatBrowserShare(tabId, next)); }
+    try { await act((tabId, token) => window.electron.chatBrowserShare(tabId, next, token)); }
     finally { if (live.current) setShareBusy(false); }
   };
 
@@ -125,11 +152,11 @@ export function ChatBrowserPanel({ target, hidden, expanded, onExpand, onClose, 
     const allow = window.electron.chatBrowserAllowNavigation;
     if (!allow || !page?.shared || navigationBusy) return;
     setNavigationBusy(true);
-    try { await act(tabId => allow(tabId, allowed)); }
+    try { await act((tabId, token) => allow(tabId, allowed, token)); }
     finally { if (live.current) setNavigationBusy(false); }
   };
 
-  const newTab = !page || startPage;
+  const newTab = !page || parked || startPage;
   const showNewTab = () => {
     setStartPage(true);
     setAddress('');
@@ -140,15 +167,15 @@ export function ChatBrowserPanel({ target, hidden, expanded, onExpand, onClose, 
   return <section className='flex min-h-0 min-w-0 flex-1 flex-col bg-white text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100' aria-label='Browser'>
     <header className='flex h-12 shrink-0 items-center gap-1.5 border-b border-black/[.07] px-3 dark:border-white/10' data-browser-tab-strip>
       <div className='flex min-w-0 flex-1 items-center gap-1.5'>
-        {page && <div className={`flex min-w-0 max-w-[240px] items-center rounded-lg px-1 ${!newTab ? 'bg-neutral-100 dark:bg-neutral-800' : 'text-neutral-500'}`}>
+        {page && !parked && <div className={`flex min-w-0 max-w-[240px] items-center rounded-lg px-1 ${!newTab ? 'bg-neutral-100 dark:bg-neutral-800' : 'text-neutral-500'}`}>
           <button type='button' className='flex h-8 min-w-0 items-center gap-2 px-2 text-left text-sm' aria-pressed={!newTab} onClick={() => setStartPage(false)}>
             <span className='shrink-0'><Icon name='page' /></span><span className='truncate'>{page.title || page.url}</span>
           </button>
-          <button type='button' className={iconButton} title='Close tab' aria-label='Close tab' onClick={() => void act(tabId => window.electron.chatBrowserClose(tabId))}><Icon name='close' /></button>
+          <button type='button' className={iconButton} title='Close tab (can be reopened)' aria-label='Close tab' onClick={() => void act((tabId, token) => window.electron.chatBrowserPark(tabId, true, token))}><Icon name='close' /></button>
         </div>}
         {newTab && <div className='flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg bg-neutral-100 px-2.5 text-sm dark:bg-neutral-800' data-browser-new-tab>
           <span className='shrink-0'><Icon name='plus' /></span><span className='min-w-0 flex-1 truncate'>New tab</span>
-          {(page || onClose) && <button type='button' className={iconButton} aria-label='Close new tab' title='Close new tab' onClick={() => page ? setStartPage(false) : onClose?.()}><Icon name='close' /></button>}
+          {((page && !parked) || onClose) && <button type='button' className={iconButton} aria-label='Close new tab' title='Close new tab' onClick={() => page && !parked ? setStartPage(false) : onClose?.()}><Icon name='close' /></button>}
         </div>}
         <button type='button' className={iconButton} title='New tab' aria-label='New tab' onClick={showNewTab}><Icon name='plus' /></button>
       </div>
@@ -159,17 +186,22 @@ export function ChatBrowserPanel({ target, hidden, expanded, onExpand, onClose, 
     {newTab ? <div className='flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pt-[clamp(3rem,23vh,15rem)]'>
       <form className='flex h-12 w-full max-w-[720px] shrink-0 items-center gap-2 self-center rounded-full border border-neutral-200 px-4 shadow-sm focus-within:border-neutral-400 dark:border-neutral-700' onSubmit={event => void open(event)}>
         <span className='shrink-0 text-neutral-500'><Icon name='search' /></span>
-        <input ref={locationInput} aria-label='Website URL' placeholder='Enter a URL' className='min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-neutral-500' value={address} onChange={event => setAddress(event.target.value)} disabled={busy} />
-        <button className={address.trim() || busy ? button + ' text-xs' : 'sr-only'} disabled={busy || !address.trim()}>{busy ? 'Opening…' : 'Open'}</button>
+        <input ref={locationInput} aria-label='Website URL' placeholder='Enter a URL' className='min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-neutral-500' value={address} onChange={event => setAddress(event.target.value)} disabled={!attached || busy} />
+        <button className={address.trim() || busy ? button + ' text-xs' : 'sr-only'} disabled={!attached || busy || !address.trim()}>{busy ? 'Opening…' : 'Open'}</button>
       </form>
       {error && <p role='alert' className='mx-auto mt-3 w-full max-w-[720px] break-words text-sm text-red-700 dark:text-red-300'>{error}</p>}
+      {page && parked && <div className='mx-auto mt-4 flex w-full max-w-[720px] flex-wrap items-center gap-2 text-xs'>
+        <span className='min-w-0 flex-1 truncate'>{page.title || page.url}</span>
+        <button type='button' className={button} onClick={() => { setStartPage(false); void act((tabId, token) => window.electron.chatBrowserPark(tabId, false, token)); }}>Reopen tab</button>
+        <button type='button' className={button} onClick={() => void act((tabId, token) => window.electron.chatBrowserClose(tabId, token))}>End browser session</button>
+      </div>}
       <div className='mx-auto mt-9 w-full max-w-[720px]'>
         <p className='mb-3 text-sm font-medium text-neutral-600 dark:text-neutral-300'>Open</p>
         <button type='button' onClick={() => locationInput.current?.focus()} className='flex h-[88px] w-28 flex-col justify-center gap-2 rounded-2xl bg-neutral-100 px-4 text-left text-sm hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700'><Icon name='page' />Page</button>
       </div>
     </div> : page && <>
       <div className='flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-black/[.07] px-3 py-1 text-xs dark:border-white/10'>
-        <button type='button' className={iconButton} title='Reload' aria-label='Reload' onClick={() => void act(tabId => window.electron.chatBrowserReload(tabId))} disabled={page.loading}><Icon name='reload' /></button>
+        <button type='button' className={iconButton} title='Reload' aria-label='Reload' onClick={() => void act((tabId, token) => window.electron.chatBrowserReload(tabId, token))} disabled={page.loading}><Icon name='reload' /></button>
         <span className='min-w-0 flex-1 truncate text-neutral-500 dark:text-neutral-400' title={page.url} role='status'>{page.loading ? 'Loading page…' : page.url}</span>
         <button type='button' className={button} onClick={() => void toggleShare()} disabled={shareBusy || (!page.shared && (page.loading || !!page.error))}>{page.shared ? 'Disconnect chat' : 'Give this chat access'}</button>
         {page.shared && window.electron.chatBrowserAllowNavigation && <label title='Skips approval for recognized read-only navigation in this tab. Other actions still ask.' className='flex shrink-0 items-center gap-1.5 py-1'>

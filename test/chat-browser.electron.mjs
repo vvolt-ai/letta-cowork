@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { app, BrowserWindow } from 'electron';
 import { chatBrowserTargetKey, chatBrowserUrl, isKnownChatBrowserClick, isKnownChatBrowserRoute } from '../dist-electron/services/chat-browser-policy.js';
-import { captureChatBrowser, closeChatBrowser, openChatBrowser, resizeChatBrowser, setChatBrowserNavigation, shareChatBrowser, snapshotChatBrowserGrant } from '../dist-electron/services/chat-browser.js';
+import { captureChatBrowser, closeChatBrowser, openChatBrowser, readChatBrowserState, resizeChatBrowser, setChatBrowserNavigation, setChatBrowserParked, shareChatBrowser, snapshotChatBrowserGrant } from '../dist-electron/services/chat-browser.js';
 import { getClientToolsForWire } from '../dist-electron/services/client-tools/index.js';
 import { isDelegableDesktopTool } from '../dist-electron/libs/runner/sdk/child-tool-policy.js';
 
@@ -40,9 +40,9 @@ try {
   stage = 'window load';
   window = new BrowserWindow({ show: false, width: 1000, height: 700 });
   await window.loadURL('about:blank');
-  let loads = 0, approvals = 0, approve = false, pending;
+  let loads = 0, approvals = 0, approve = false, pending, epoch = 1;
   const initial = await openChatBrowser(window, target, schedules, {
-    identity: () => ({ actor: 'fixture', epoch: 1 }),
+    identity: () => ({ actor: 'fixture', epoch }),
     approve: () => { approvals++; return pending ? pending() : Promise.resolve(approve); },
     configureFixture(session) {
       session.protocol.handle('https', request => {
@@ -68,7 +68,7 @@ try {
   shareChatBrowser(window, initial.id, true);
   const grant = snapshotChatBrowserGrant(target.conversationId);
   assert.equal(captureChatBrowser({ ...target, conversationId: 'other' }, grant), undefined);
-  const run = captureChatBrowser(target, grant);
+  let run = captureChatBrowser(target, grant);
   const get = async label => {
     const reply = await run('ChatBrowserInspect', {}, sign);
     assert.equal(reply.isError, false, reply.output);
@@ -106,8 +106,19 @@ try {
   assert.ok(clicked, 'the approved click reaches the embedded page');
   const status = await get('Status');
   assert.equal((await run('ChatBrowserSelect', { target: status, label: 'Ready' }, sign)).isError, false);
+  await view.webContents.session.cookies.set({ url: schedules, name: 'signed_in_fixture', value: 'kept', secure: true, httpOnly: true });
+  const webId = view.webContents.id;
   resizeChatBrowser(window, initial.id, null);
+  assert.equal(snapshotChatBrowserGrant(target.conversationId), undefined);
+  assert.equal((await run('ChatBrowserInspect', {}, sign)).isError, true);
+  assert.equal(readChatBrowserState(window, { ...target, conversationId: 'other' }), undefined);
+  assert.equal(readChatBrowserState(window, { ...target, connectionId: 'other' }), undefined);
+  assert.equal(readChatBrowserState(window, target).shared, true);
   resizeChatBrowser(window, initial.id, { x: 390, y: 100, width: 500, height: 500 });
+  assert.equal(view.webContents.id, webId);
+  assert.equal(captureChatBrowser(target, grant), undefined, 'A turn from before hiding cannot use the reopened page');
+  assert.equal((await view.webContents.session.cookies.get({ name: 'signed_in_fixture' }))[0].value, 'kept');
+  run = captureChatBrowser(target, snapshotChatBrowserGrant(target.conversationId));
   assert.equal(view.getBounds().width, 500);
   assert.equal(await view.webContents.executeJavaScript('document.querySelector("input").value'), 'Kept while resizing');
   assert.equal(await view.webContents.executeJavaScript('document.querySelector("select").value'), 'Ready');
@@ -119,10 +130,18 @@ try {
   const reached = new Promise(resolve => { pending = () => { resolve(); return new Promise(done => { allow = done; }); }; });
   const action = run('ChatBrowserFill', { target: held, text: 'Must not execute' }, sign);
   await reached;
-  shareChatBrowser(window, initial.id, false);
+  setChatBrowserParked(window, initial.id, true);
+  assert.equal(readChatBrowserState(window, target).parked, true);
+  resizeChatBrowser(window, initial.id, { x: 390, y: 100, width: 500, height: 500 });
+  assert.equal(view.getVisible(), false, 'A late bounds update cannot wake a closed tab');
+  setChatBrowserParked(window, initial.id, false);
+  resizeChatBrowser(window, initial.id, { x: 390, y: 100, width: 500, height: 500 });
   allow(true);
   assert.equal((await action).isError, true);
   assert.equal(await view.webContents.executeJavaScript('document.querySelector("input").value'), 'Kept while resizing');
+  assert.equal(readChatBrowserState(window, target).allowNavigation, true);
+  shareChatBrowser(window, initial.id, false);
+  assert.equal(snapshotChatBrowserGrant(target.conversationId), undefined);
   pending = undefined;
   approve = false;
   shareChatBrowser(window, initial.id, true);
@@ -134,6 +153,8 @@ try {
   assert.equal((await fresh('ChatBrowserNavigate', overview, sign)).isError, false);
   assert.equal(approvals, beforeNavigate);
   assert.equal(view.webContents.getURL(), overview.url);
+  epoch++;
+  assert.equal(readChatBrowserState(window, target), undefined, 'An old account epoch cannot restore its page');
   closeChatBrowser(window, initial.id);
   assert.equal(window.contentView.children.includes(view), false);
   console.log('Embedded Electron browser: opt-in navigation, write prompts, reset, input, resize, and revocation verified.');

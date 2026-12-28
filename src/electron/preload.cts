@@ -314,17 +314,20 @@ electron.contextBridge.exposeInMainWorld("electron", {
     electron.ipcRenderer.invoke("api:admin:list-channel-shares"),
 
   // ── Scheduler ────────────────────────────────────────────────────────────
-  chatBrowserOpen: (target: import('../shared/chat-browser.js').ChatBrowserTarget, url: string) => electron.ipcRenderer.invoke('chat-browser:open', target, url),
-  chatBrowserBounds: (id: string, bounds: import('../shared/chat-browser.js').ChatBrowserBounds | null) => electron.ipcRenderer.invoke('chat-browser:bounds', id, bounds),
-  chatBrowserReload: (id: string) => electron.ipcRenderer.invoke('chat-browser:reload', id),
+  chatBrowserAttach: (panel: string, target: import('../shared/chat-browser.js').ChatBrowserTarget) => electron.ipcRenderer.invoke('chat-browser:attach', panel, target),
+  chatBrowserDetach: (panel: string) => electron.ipcRenderer.invoke('chat-browser:detach', panel),
+  chatBrowserOpen: (target: import('../shared/chat-browser.js').ChatBrowserTarget, url: string, panel: string) => electron.ipcRenderer.invoke('chat-browser:open', target, url, panel),
+  chatBrowserBounds: (id: string, bounds: import('../shared/chat-browser.js').ChatBrowserBounds | null, panel: string) => electron.ipcRenderer.invoke('chat-browser:bounds', id, bounds, panel),
+  chatBrowserPark: (id: string, parked: boolean, panel: string) => electron.ipcRenderer.invoke('chat-browser:park', id, parked, panel),
+  chatBrowserReload: (id: string, panel: string) => electron.ipcRenderer.invoke('chat-browser:reload', id, panel),
   onChatBrowserState: (callback: (state: import('../shared/chat-browser.js').ChatBrowserState) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: import('../shared/chat-browser.js').ChatBrowserState) => callback(state);
     electron.ipcRenderer.on('chat-browser:state', listener);
     return () => electron.ipcRenderer.removeListener('chat-browser:state', listener);
   },
-  chatBrowserShare: (id: string, value: boolean) => electron.ipcRenderer.invoke('chat-browser:share', id, value),
-  chatBrowserAllowNavigation: (id: string, value: boolean) => electron.ipcRenderer.invoke('chat-browser:allow-navigation', id, value),
-  chatBrowserClose: (id: string) => electron.ipcRenderer.invoke('chat-browser:close', id),
+  chatBrowserShare: (id: string, value: boolean, panel: string) => electron.ipcRenderer.invoke('chat-browser:share', id, value, panel),
+  chatBrowserAllowNavigation: (id: string, value: boolean, panel: string) => electron.ipcRenderer.invoke('chat-browser:allow-navigation', id, value, panel),
+  chatBrowserClose: (id: string, panel: string) => electron.ipcRenderer.invoke('chat-browser:close', id, panel),
   speakLocalVoice: (id: string, text: string) => electron.ipcRenderer.invoke('voice-playback:speak', id, text),
   stopLocalVoice: (id: string) => electron.ipcRenderer.invoke('voice-playback:stop', id),
   openVoiceTranscription: (id: string) => electron.ipcRenderer.invoke('voice-transcription:open', id),

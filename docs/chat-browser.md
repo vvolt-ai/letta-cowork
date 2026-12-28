@@ -24,11 +24,17 @@ Unrecognized controls and other sites still ask. Form input, submissions,
 and other changes still require approval even with this option on. It applies
 only to this chat and tab, and defaults off whenever the tab is shared again.
 
-Choose **Disconnect chat** to revoke tool access without closing the tab. Close
-the tab or leave the sidebar/chat to close its disposable browser session. The
-grant binds the active desktop account, agent, conversation, connection and tab;
-queued turns cannot inherit a replacement grant and child agents do not inherit
-it. Server and registered-remote-computer turns cannot use it.
+Closing the right pane hides the page. Open the pane again in the same chat to
+pick up where you left off. Closing the tab hides it behind **Reopen tab**.
+Both preserve the live website session, including sign-in and page state, as
+well as the existing share for that exact chat. Hidden tabs are unavailable to
+the agent; pending approvals and earlier turns cannot act after reopening.
+Choose **Disconnect chat** to revoke access without signing out of the page, or
+**End browser session** on the closed-tab card to discard the page and its share.
+The session is in memory only. It does not restore after quitting Cowork or
+changing accounts/workspaces. The share still binds the account, agent,
+conversation, connection and tab; child agents, server turns and registered
+remote-computer turns cannot use it.
 
 The pane stays on the opened origin. Pop-ups, cross-origin sign-in, downloads,
 saved browser profiles and multiple live sites are not supported. The **+** button
