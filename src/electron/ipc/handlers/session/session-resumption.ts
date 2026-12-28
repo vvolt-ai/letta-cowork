@@ -158,6 +158,7 @@ export async function handleContinueSession(
             debug("session.continue: calling runLetta", { conversationId });
 
             const handle = await runLetta({
+                keepWarm: true,
                 timing,
                 prompt: prompt ?? "",
                 voiceProgress: ready.voiceProgress === true,

@@ -18,6 +18,52 @@ them. Server-managed agent sessions keep their existing server-side context.
 The reminder is hidden in normal chat, available in technical history, and never
 changes the agent's persistent prompt, memory, permissions, or tool grants.
 
+## Vera-managed native chat routing
+
+Cowork passes the dispatcher’s verified Vera target into the native session
+instead of querying the registry again during setup and send. A previously
+verified native chat on an explicit Letta connection can also skip the dispatch
+lookup: the required conversation read checks the live route in Vera and returns
+an acknowledgement. Cowork still requires the exact conversation and agent from
+Letta before sending. This does not change the direct Letta or registered-computer
+paths, server-managed providers, or permissions.
+
+The route hint is main-process only, account- and conversation-scoped, and expires
+after five minutes. The mutable organization default, unknown routes and older
+Vera servers still use one dispatch lookup. A denied or unacknowledged read fails
+the current send without retrying it through a different provider or connection.
+
+## Direct Letta conversation lookup
+
+For a named conversation already verified in the current direct Letta account,
+Cowork skips its separate metadata GET on repeat sends for up to five minutes.
+The native SDK still reads Letta and verifies both the agent and conversation
+before submitting input. An explicit model override is compared with the live
+conversation in the native startup response; only a real change is written and
+read back. Unknown conversations and explicit reasoning-effort settings keep the
+full metadata check. Previous-turn ownership, memory checks, and Vera-managed
+routes are unchanged.
+
+## Keeping a direct Letta SDK session warm
+
+After a verified, successful interactive direct Letta turn with no tool activity,
+Cowork can keep its SDK connection open for ten idle minutes. A follow-up with
+the same account, conversation, agent, working directory, permissions and runtime
+configuration reuses the connection without native startup. It still gets a new
+turn ID, approval state and Stop controller. Idle connections cannot send or
+cancel work. The app-server relay checks the new input ID and the exact tool IDs
+for approval continuations; an old Stop handle has no authority over the new turn.
+
+Cowork closes or replaces the idle connection on expiry, disconnect, account or
+configuration changes, deletion, or quit. A turn that uses tools, ends without
+verified success, or receives Stop is not parked. Browser grants, explicit
+reasoning settings, scheduled work, registered computers and Vera-managed routes
+retain their existing lifecycle. No uncertain input is replayed. A successful
+reuse is visible as `native_session_reused` in startup timings.
+For a fresh connection, look for `[native-session-warm]` in the Cowork process
+log. It shows whether the previous connection was parked and why Cowork did
+not park or reuse it, without logging chat content or credentials.
+
 ## Continue after a failed local turn — 2026-12-17
 
 A native desktop stream failure no longer triggers automatic Stop verification.

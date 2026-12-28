@@ -3,6 +3,8 @@ import { getVeraCoworkApiClient } from '../../api/index.js';
 import {
   requireRegistryTarget,
   requireConversationRegistryTarget,
+  isNativeLettaRegistryTarget,
+  type NativeLettaRegistryTarget,
   type RegistryTarget,
   type RegistryApi,
 } from '../../services/agents/provider-registry.js';
@@ -18,6 +20,16 @@ export interface RuntimeSessionFactoryContext {
   assertCurrent(): void;
 }
 type DispatchSettings = DesktopSdkSessionOptions & { agentScopeHint?: string };
+
+// This is a routing hint, not permission to submit input. It only comes from
+// main-process registry dispatch followed by canonical native initialization.
+// Never persist it, accept it from IPC, or reuse a mutable default connection.
+const nativeRoutes = new Map<string, { target: NativeLettaRegistryTarget; expiresAt: number }>();
+const NATIVE_ROUTE_TTL_MS = 5 * 60_000;
+const MAX_NATIVE_ROUTES = 128;
+function routeKey(scopeKey: string, connectionId: string, conversationId: string): string {
+  return JSON.stringify([scopeKey, connectionId, conversationId]);
+}
 export class RuntimeSessionFactories {
   private readonly factories = new Map<
     string,
@@ -37,11 +49,13 @@ export class RuntimeSessionFactories {
   }
 }
 export const runtimeSessionFactories = new RuntimeSessionFactories();
-runtimeSessionFactories.register('letta-native', ({ target, settings }) =>
-  settings.conversationId
-    ? resumeSdkSession(settings.conversationId, { ...settings, agentId: target.agentId })
-    : createSdkSession(target.agentId, settings),
-);
+runtimeSessionFactories.register('letta-native', ({ target, settings }) => {
+  if (!isNativeLettaRegistryTarget(target)) throw Error('DESKTOP_NATIVE_RUNTIME_TARGET_INVALID');
+  const options = { ...settings, agentId: target.agentId, nativeRegistryTarget: target };
+  return settings.conversationId
+    ? resumeSdkSession(settings.conversationId, options)
+    : createSdkSession(target.agentId, options);
+});
 runtimeSessionFactories.register(
   'server',
   ({ target, settings, readmit, assertCurrent }) =>
@@ -113,7 +127,15 @@ export class ProviderDispatchedSession implements RunnerAgentSession {
     this.assertCurrent();
     this.ctrl.signal.throwIfAborted();
     const scope = this.settings.scope!;
-    this.target = this.settings.conversationId
+    const { conversationId, agentId, agentScopeHint } = this.settings;
+    const connectionId = this.settings.lettaConnectionId?.trim();
+    const explicitConnection = scope.config.source === 'vera' && connectionId && connectionId !== 'organization-default';
+    const key = explicitConnection && conversationId ? routeKey(scope.key, connectionId, conversationId) : undefined;
+    const route = key ? nativeRoutes.get(key) : undefined;
+    const hint = agentId || agentScopeHint;
+    const cached = route && route.expiresAt > performance.now() && (!hint || hint === route.target.agentId) ? route : undefined;
+    if (key && route && !cached) nativeRoutes.delete(key);
+    this.target = cached?.target ?? (this.settings.conversationId
       ? await requireConversationRegistryTarget(this.api, {
           conversationId: this.settings.conversationId,
           agentId: this.settings.agentScopeHint || this.settings.agentId,
@@ -122,7 +144,7 @@ export class ProviderDispatchedSession implements RunnerAgentSession {
           assertCurrent: this.assertCurrent,
           signal: this.ctrl.signal,
         })
-      : await this.readmit();
+      : await this.readmit());
     this.assertCurrent();
     this.ctrl.signal.throwIfAborted();
     if (
@@ -135,18 +157,29 @@ export class ProviderDispatchedSession implements RunnerAgentSession {
       throw Error('SDK_MODEL_EFFORT_UNSUPPORTED_TRANSPORT');
     this.delegate = this.factories.create({
       target: this.target,
-      settings: this.settings,
+      settings: { ...this.settings, requireNativeConversationAdmission: !!cached },
       readmit: this.readmit,
       assertCurrent: this.assertCurrent,
     });
     bindRuntimeSessionOwner(this.delegate, this);
-    const result = await this.delegate.initialize();
-    this.assertCurrent();
-    if (
-      result.agentId !== this.target.agentId ||
-      (this.settings.conversationId && result.conversationId !== this.settings.conversationId)
-    )
-      throw Error('AGENT_SESSION_OWNER_CHANGED');
+    let result: SDKInitMessage;
+    try {
+      result = await this.delegate.initialize();
+      this.assertCurrent();
+      this.ctrl.signal.throwIfAborted();
+      if (result.agentId !== this.target.agentId || (conversationId && result.conversationId !== conversationId))
+        throw Error('AGENT_SESSION_OWNER_CHANGED');
+    } catch (error) {
+      if (key && cached && nativeRoutes.get(key) === cached) nativeRoutes.delete(key);
+      throw error; // A failed bound request must not retry on a different route.
+    }
+    if (!cached && explicitConnection && connectionId === this.target.connectionId &&
+        result.conversationId && isNativeLettaRegistryTarget(this.target) && this.target.nativeConversationAdmission === 'v1') {
+      const pinnedKey = routeKey(scope.key, connectionId, result.conversationId);
+      nativeRoutes.delete(pinnedKey);
+      if (nativeRoutes.size >= MAX_NATIVE_ROUTES) nativeRoutes.delete(nativeRoutes.keys().next().value!);
+      nativeRoutes.set(pinnedKey, { target: this.target, expiresAt: performance.now() + NATIVE_ROUTE_TTL_MS });
+    }
     return result;
   }
   async send(message: SendMessage): Promise<void> {

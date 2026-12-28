@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { LettaAgentClient, LettaCodeSession, SDKInitMessage, SDKMessage, SendMessage, SessionDeviceStatus } from '@letta-ai/letta-agent-sdk';
 import { createChatComputerClient, requireChatDeviceId } from '../../services/letta-runtime/chat-computers.js';
 import { getOwnedRuntimeSessions, registerServerSession, releaseServerSession } from './runtime-session-ownership.js';
+import { closeIdleDesktopSdkSessions } from './sdk/session.js';
 import { buildSessionCapabilitiesReminder } from './session-capabilities.js';
 import type { DesktopSdkSessionOptions, DesktopSdkScope } from './sdk/session.js';
 import type { RunnerLettaSession } from './types.js';
@@ -61,6 +62,8 @@ export class ComputerSession implements RunnerLettaSession {
       this.check();
       if (owned.id !== conversationId || !owned.agent_id || (agentId && owned.agent_id !== agentId)) throw Error('Letta conversation ownership changed.');
       if (getOwnedRuntimeSessions(conversationId).length) throw Error('The previous turn must settle before switching computers.');
+      await closeIdleDesktopSdkSessions(conversationId);
+      this.check();
       registerServerSession(this);
     }
     this.lease = computer.connectionId;

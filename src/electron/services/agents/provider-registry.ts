@@ -14,12 +14,20 @@ export interface LettaRegistryTarget {
   requestedConnectionId: string;
   configurationRevision: number;
   runtime?: { enabled: boolean; desktopTransport: string };
+  nativeConversationAdmission?: 'v1';
   name?: string;
   model?: string | null;
 }
 export type RegistryTarget = Omit<LettaRegistryTarget, 'executionProvider'> & {
   executionProvider: string;
 };
+export type NativeLettaRegistryTarget = LettaRegistryTarget & {
+  runtime: { enabled: true; desktopTransport: 'letta-native' };
+};
+export function isNativeLettaRegistryTarget(target: RegistryTarget): target is NativeLettaRegistryTarget {
+  return target.executionProvider === 'letta' && target.runtime?.enabled === true &&
+    target.runtime.desktopTransport === 'letta-native';
+}
 export async function requireConversationRegistryTarget(
   api: RegistryApi,
   input: {

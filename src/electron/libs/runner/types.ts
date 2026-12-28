@@ -51,6 +51,7 @@ export type RunnerOptions = {
   timing?:import('./sdk/startup-timing.js').StartupTiming;
   content?: MessageContentItem[];
   voiceProgress?: boolean;
+  keepWarm?: boolean;
   session: RunnerSession;
   resumeConversationId?: string;
   preferredAgentId?: string;

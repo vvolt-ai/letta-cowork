@@ -18,7 +18,7 @@ import { abortAllSessions } from "../../../libs/runner/index.js";
 import { deleteSession, updateSession, getSession } from "../../../libs/runtime-state.js";
 import { getStoredSessions, removeStoredSession, updateStoredSession, type StoredSession } from "../../../services/settings/index.js";
 import {findOwnedAbortTarget,abortCapturedSession} from '../../../libs/runner/abort-handler.js';
-import {getOwnedDesktopSdkSessions} from '../../../libs/runner/sdk/session.js';
+import {closeIdleDesktopSdkSessions, getOwnedDesktopSdkSessions} from '../../../libs/runner/sdk/session.js';
 import {stopConversationVerified,findCanonicalStopHandle} from './verified-stop.js';
 
 /**
@@ -77,6 +77,7 @@ export async function handleDeleteSession(sessionId: string): Promise<void> {
             await handle.abort();
             runnerHandles.delete(sessionId);
         }
+        await closeIdleDesktopSdkSessions(sessionId);
 
         const connectionId = getStoredSessions().find(
             (session) => session.id === sessionId

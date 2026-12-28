@@ -104,6 +104,7 @@ export async function handleStartSession(
         };
 
         const handle = await runLetta({
+            keepWarm: !background,
             prompt: safePrompt,
             voiceProgress: options.voiceProgress === true && !background,
             content: content as MessageContentItem[] | undefined,

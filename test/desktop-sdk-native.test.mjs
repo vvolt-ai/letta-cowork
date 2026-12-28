@@ -6,7 +6,9 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { DesktopSdkSession } from '../dist-electron/libs/runner/sdk/session.js';
+import Letta from '@letta-ai/letta-client';
+import { closeIdleDesktopSdkSessions, DesktopSdkSession, getOwnedDesktopSdkSessions } from '../dist-electron/libs/runner/sdk/session.js';
+import { DesktopAppServerPool } from '../dist-electron/services/letta-runtime/desktop-app-server-pool.js';
 import {
   startDesktopAppServer,
   desktopNativeEnvironment,
@@ -42,10 +44,10 @@ const conversation = {
 function sse(res, body) {
   res.write('data: ' + JSON.stringify(body) + '\n\n');
 }
-async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, nativeCommand, registryProvider = 'letta') {
+async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, nativeCommand, registryProvider = 'letta', missingAdmission = false, warm = false) {
   const requests = [],
-    paths = [];
-  let calls = 0;
+    paths = [], admissions = [];
+  let calls = 0, nativeOwner = A;
   const api = createServer(async (req, res) => {
     paths.push(req.method + ' ' + req.url);
     let text = '';
@@ -59,40 +61,46 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, na
     if (req.method === 'POST' && path.endsWith('/messages')) {
       requests.push(body);
       calls++;
+      const runId = warm && calls > 1 ? 'run-33333333-3333-4333-8333-444444444444' : R;
       if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-      if (useTool && calls === 1) {
+      if (useTool && calls === (warm ? 2 : 1)) {
         const tool = (body.client_tools ?? []).find((tool) => nativeCommand ? tool.name?.split('.').at(-1)==='exec_command' : tool.name?.startsWith('cowork_'));
         sse(res, {
           id: 'message-tool',
           message_type: 'approval_request_message',
-          run_id: R,
+          run_id: runId,
           tool_call: {
             tool_call_id: 'fixture-tool-call',
             name: tool?.name ?? 'missing-alias',
             arguments: nativeCommand ? JSON.stringify({cmd:nativeCommand,login:false,yield_time_ms:10000,max_output_tokens:200}) : '{"target":"fixture"}',
           },
         });
-        sse(res, { message_type: 'stop_reason', run_id: R, stop_reason: 'requires_approval' });
+        sse(res, { message_type: 'stop_reason', run_id: runId, stop_reason: 'requires_approval' });
       } else {
         sse(res, {
-          id: 'message-final',
+          id: warm ? `message-final-${calls}` : 'message-final',
           message_type: 'assistant_message',
-          run_id: R,
+          run_id: runId,
           content: 'Native SDK fixture answer',
         });
-        sse(res, { message_type: 'stop_reason', run_id: R, stop_reason: stopReason });
+        sse(res, { message_type: 'stop_reason', run_id: runId, stop_reason: stopReason });
       }
       res.end('data: [DONE]\n\n');
       return;
     }
-    res.writeHead(200, { 'content-type': 'application/json' });
+    const headers = { 'content-type': 'application/json' };
+    if (req.headers['x-cowork-native-route']) {
+      admissions.push([req.method, path, req.headers['x-cowork-native-route']]);
+      if (!missingAdmission) headers['x-cowork-native-route-verified'] = '1';
+    }
+    res.writeHead(200, headers);
     if (path.includes('/agents/' + A)) res.end(JSON.stringify(agent));
     else if (path.endsWith('/runs/' + R))
       res.end(JSON.stringify({ id: R, status: 'completed', agent_id: A, conversation_id: C }));
     else if (path.endsWith('/recompile')) res.end(JSON.stringify('Fixture prompt'));
     else if (path.includes('/conversations/' + C))
-      res.end(JSON.stringify(path.endsWith('/messages') ? [] : conversation));
+      res.end(JSON.stringify(path.endsWith('/messages') ? [] : { ...conversation, agent_id: nativeOwner }));
     else if (path.includes('/models')) res.end(JSON.stringify({ models: [] }));
     else res.end(JSON.stringify([]));
   });
@@ -102,6 +110,8 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, na
   return {
     requests,
     paths,
+    admissions,
+    changeOwner: () => { nativeOwner = 'agent-44444444-4444-4444-4444-444444444444'; },
     url,
     close: async () => {
       api.closeAllConnections();
@@ -110,11 +120,18 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, na
   };
 }
 async function run(useTool, options = {}) {
-  const api = await fixture(useTool, options.stopReason, options.delayMs, options.nativeCommand, options.rejectRegistry ? 'openai' : 'letta'),
+  const api = await fixture(useTool, options.stopReason, options.delayMs, options.nativeCommand, options.rejectRegistry ? 'openai' : 'letta', options.missingAdmission, options.warm),
     root = await fs.mkdtemp(join(tmpdir(), 'cowork-native-test-'));
-  let executions = 0,
+  let executions = 0, hostLookups = 0,
     approvals = 0,
     scopeChecks = 0, registryAdmissions = 0, createdConversations = 0;
+  let currentHost;
+  const launch = async (opts) => {
+    currentHost = await startDesktopAppServer({ ...opts, profileRoot: root, executablePath: process.execPath,
+      cliPath: process.env.COWORK_SDK_TEST_PACKAGED_CLI });
+    return currentHost;
+  };
+  const pool = options.warm ? new DesktopAppServerPool(launch) : undefined;
   const dispose = registerClientTool({
     name: 'DesktopSdkFixture',
     description: 'Isolated test fixture',
@@ -132,6 +149,7 @@ async function run(useTool, options = {}) {
       return { output: 'Fixture effect', isError: false };
     },
   });
+  const guardedConversations = new Letta({ apiKey: 'fixture-only-key', baseURL: api.url + '/letta/runtime' }).conversations;
   const scope = {
     key: 'native-fixture:' + api.url,
     config: { source: options.registry ? 'vera' : 'local', apiKey: 'fixture-only-key', baseURL: api.url + (options.registry ? '/letta/runtime' : '') },
@@ -139,20 +157,25 @@ async function run(useTool, options = {}) {
       scopeChecks++;
     },
     client: {
-      conversations: { create: async () => { if(options.registry) assert(registryAdmissions > 0); createdConversations++; return conversation; }, retrieve: async () => conversation, update: async () => conversation },
+      conversations: { create: async () => { if(options.registry && !options.boundTarget) assert(registryAdmissions > 0); createdConversations++; return conversation; }, retrieve: options.guarded ? guardedConversations.retrieve.bind(guardedConversations) : async () => { hostLookups++; return options.wrongOwner ? { ...conversation, agent_id: 'agent-other' } : conversation; }, update: async () => { if(options.repeatDirect) assert.fail('The conversation already has the requested model'); return conversation; } },
       runs: {
         retrieve: async () => ({ id: R, status: 'completed', agent_id: A, conversation_id: C }),
       },
     },
   };
-  const session = new DesktopSdkSession(
+  const newSession = (followup = {}) => new DesktopSdkSession(
     {
       agentId: A,
       conversationId: options.newConversation ? undefined : C,
       cwd: root,
       scope,
+      keepWarm: options.warm,
+      ...(options.guarded ? { requireNativeConversationAdmission: true, lettaConnectionId: '11111111-1111-4111-8111-111111111111' } : {}),
+      ...(options.boundTarget ? { nativeRegistryTarget: { agentId: A, executionProvider: 'letta',
+        connectionId: '11111111-1111-4111-8111-111111111111', requestedConnectionId: 'organization-default',
+        configurationRevision: 1, nativeConversationAdmission: 'v1', runtime: { enabled: true, desktopTransport: 'letta-native' } } } : {}),
       memoryDisabled: true,
-      inheritedContext: { signal: new AbortController().signal, runtimeEnv: options.nativeCommand ? {SHIPMENT_TRACKER_TOKEN:'synthetic-native-exec-fixture'} : {} },
+      inheritedContext: options.warm ? undefined : { signal: new AbortController().signal, runtimeEnv: options.nativeCommand ? {SHIPMENT_TRACKER_TOKEN:'synthetic-native-exec-fixture'} : {} },
       tools: options.nativeCommand ? undefined : useTool ? ['DesktopSdkFixture'] : [],
       maxTurns: options.maxTurns,
       permissionMode: options.nativeCommand ? 'unrestricted' : 'strict',
@@ -166,6 +189,7 @@ async function run(useTool, options = {}) {
               ...(options.updatedInput ? { updatedInput: { target: 'approved' } } : {}),
             };
       },
+      ...followup,
     },
     {
       ...(options.registry ? { admitTarget: async (agentId, capturedScope, connectionId, signal) => {
@@ -176,16 +200,10 @@ async function run(useTool, options = {}) {
           if (!response.ok) throw Error('REGISTRY_FIXTURE_FAILED'); return response.json();
         } }, { agentId, connectionId, expectedRuntimeBaseUrl: scope.config.baseURL, assertCurrent: scope.assertCurrent, signal });
       }, createPinnedClient: (connectionId) => { assert.equal(connectionId, '11111111-1111-4111-8111-111111111111'); return scope.client; } } : {}),
-      launch: (opts) =>
-        startDesktopAppServer({
-          ...opts,
-          profileRoot: root,
-          executablePath: process.execPath,
-          cliPath: process.env.COWORK_SDK_TEST_PACKAGED_CLI,
-        }),
+      ...(pool ? { acquire: (opts) => pool.acquire(opts), loadRuntimeEnv: async () => ({}), warmIdleMs: options.warmExpiry ? 15 : undefined } : { launch }),
       ...(process.env.COWORK_SDK_TEST_PACKAGED_SDK
         ? {
-            open: async (binding, controls) => {
+            open: async (binding, controls, socket) => {
               const { LettaAgentClient } = await import(
                 pathToFileURL(process.env.COWORK_SDK_TEST_PACKAGED_SDK).href
               );
@@ -193,17 +211,19 @@ async function run(useTool, options = {}) {
                 backend: 'remote',
                 url: binding.url,
                 authToken: binding.authToken,
-                WebSocket: controls.socketConstructor(),
+                WebSocket: socket ?? controls.socketConstructor(),
               });
             },
           }
         : {}),
     },
   );
+  const session = newSession();
   try {
     if (options.plan) session.planMode.setMode('plan');
-    if (options.rejectRegistry) {
-      await assert.rejects(session.send('Do not submit'), /NO_LETTA_FALLBACK/);
+    if (options.rejectRegistry || options.wrongOwner || options.missingAdmission) {
+      await assert.rejects(session.send('Do not submit'), options.missingAdmission ? /SDK_NATIVE_CONVERSATION_ADMISSION_UNAVAILABLE/ : options.wrongOwner ? /SDK_CONVERSATION_AGENT_MISMATCH/ : /NO_LETTA_FALLBACK/);
+      if (options.boundTarget) assert.equal(registryAdmissions, 0);
       assert.equal(api.requests.length, 0); assert.equal(createdConversations, 0); return;
     }
     await session.send(
@@ -231,12 +251,13 @@ async function run(useTool, options = {}) {
           event.type === 'assistant' && event.content.includes('Native SDK fixture answer'),
       ),
     );
-    assert.equal(executions, useTool && !options.nativeCommand && !options.deny && !options.plan ? 1 : 0);
-    if(!options.nativeCommand)assert.equal(approvals, useTool && !options.plan ? 1 : 0);
+    assert.equal(executions, useTool && !options.warm && !options.nativeCommand && !options.deny && !options.plan ? 1 : 0);
+    if(!options.nativeCommand)assert.equal(approvals, useTool && !options.warm && !options.plan ? 1 : 0);
     assert.ok(scopeChecks > 3);
     if (options.stopReason) assert.ok(api.requests.length >= 1 && api.requests.length <= 4);
-    else assert.equal(api.requests.length, useTool ? 2 : 1);
-    if (options.registry) { assert(registryAdmissions >= 2); assert.equal(session.agentId, A); assert.equal(session.conversationId, C); assert.equal(createdConversations, options.newConversation ? 1 : 0); }
+    else assert.equal(api.requests.length, useTool && !options.warm ? 2 : 1);
+    if (options.registry) { assert.equal(registryAdmissions, options.boundTarget ? 0 : 2); assert.equal(session.agentId, A); assert.equal(session.conversationId, C); assert.equal(createdConversations, options.newConversation ? 1 : 0); }
+    if (options.guarded) assert.deepEqual(api.admissions, [['GET', `/v1/conversations/${C}`, `${A}:1`]]);
     if(options.nativeCommand){
       const result = JSON.stringify(api.requests[1]);
       assert.match(result,/present[^a-zA-Z]{1,10}true/);
@@ -245,7 +266,7 @@ async function run(useTool, options = {}) {
       assert(!JSON.stringify(events).includes('synthetic-native-exec-fixture'));
       assert(!JSON.stringify(api.requests).includes('synthetic-native-exec-fixture'));
     }
-    if (useTool && !options.nativeCommand)
+    if (useTool && !options.nativeCommand && !options.warm)
       assert.ok(
         events.some(
           (event) => event.type === 'tool_call' && event.toolName === 'DesktopSdkFixture',
@@ -261,13 +282,74 @@ async function run(useTool, options = {}) {
             message.content.some((block) => block.type === 'image' || block.type === 'image_url'),
         ),
       );
+    if (options.warm) {
+      session.close();
+      assert.equal(getOwnedDesktopSdkSessions(C).length, 0, 'an idle connection is not a Stop target');
+      assert.equal(pool.leaseCount, 1);
+      if (options.warmDisconnect) await currentHost.close();
+      if (options.warmExpiry || options.warmDisconnect) {
+        const deadline = performance.now() + 2000;
+        while (pool.leaseCount && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+        assert.equal(pool.leaseCount, 0, 'an expired idle connection releases its pool lease');
+      }
+      const nativeReadsBefore = api.paths.filter(path => path === `GET /v1/conversations/${C}`).length;
+      const cwd = options.warmChangedCwd ? await fs.mkdtemp(join(root, 'changed-cwd-')) : root;
+      const repeat = newSession({ agentId: undefined, cwd });
+      try {
+        await repeat.initialize();
+        const freshReads = api.paths.filter(path => path === `GET /v1/conversations/${C}`).length - nativeReadsBefore;
+        assert.equal(freshReads === 0, !(options.warmExpiry || options.warmDisconnect || options.warmChangedCwd),
+          'only a valid, scope-compatible warm session skips native startup');
+        await session.abort(); // A delayed old Stop must not close the adopted connection.
+        await repeat.send('Second warm input');
+        const received = [];
+        const until = setTimeout(() => { void repeat.abort().catch(() => undefined); }, 5000);
+        try { for await (const event of repeat.stream()) received.push(event); }
+        finally { clearTimeout(until); }
+        assert.equal(received.at(-1).success, true);
+        assert.notEqual(received.at(-1).clientRunId, events.at(-1).clientRunId);
+        assert.equal(api.requests.length, useTool ? 3 : 2);
+        assert.equal(executions, useTool ? 1 : 0);
+        assert.equal(approvals, useTool ? 1 : 0);
+        assert.equal(hostLookups, 1);
+        const messages = api.requests.slice(0, 2).map(({ messages }) => messages.find(({role}) => role === 'user'));
+        assert.deepEqual(messages.map((message) => message.otid), [events.at(-1).clientRunId, received.at(-1).clientRunId]);
+        assert.equal(pool.leaseCount, 1);
+      } finally { await repeat.abort(); }
+      return;
+    }
     await session.abort();
+    if (options.repeatDirect) {
+      assert.equal(hostLookups, 1);
+      const followup = newSession({ agentId: undefined, model: conversation.model });
+      try {
+        await followup.send('Follow up in the same synthetic chat.');
+        const followupEvents = [];
+        for await (const event of followup.stream()) followupEvents.push(event);
+        assert.equal(followupEvents.at(-1).success, true);
+        assert.equal(hostLookups, 1, 'repeat send must rely on the SDK rather than making another Cowork GET');
+        assert.equal(api.requests.length, 2);
+        assert.equal(followup.agentId, A);
+        assert.equal(followup.conversationId, C);
+      } finally { await followup.abort(); }
+      api.changeOwner();
+      const denied = newSession({ agentId: undefined });
+      try {
+        await assert.rejects(denied.send('Must not be sent to the changed agent.'));
+        assert.equal(hostLookups, 1, 'failed native verification must not trigger a fallback read in the same send');
+        assert.equal(api.requests.length, 2, 'no input may be submitted when native ownership differs');
+      } finally { await denied.abort(); }
+    }
     assert.equal(
       (await fs.readdir(root)).filter((name) => name.startsWith('cowork-sdk-')).length,
       0,
     );
   } finally {
     await session.abort().catch(() => undefined);
+    if (pool) {
+      await closeIdleDesktopSdkSessions(C);
+      await pool.shutdown();
+    }
     dispose();
     await api.close();
     await fs.rm(root, { recursive: true, force: true });
@@ -280,6 +362,16 @@ test(
 );
 test('Vera registry target gates actual native SDK conversation creation and model submission', {timeout:60000}, () => run(false,{registry:true,newConversation:true}));
 test('Vera registry preserves existing conversation and approval/tool continuation through the native SDK', {timeout:60000}, () => run(true,{registry:true}));
+test('Vera dispatcher target pins the native SDK without additional registry lookups', {timeout:60000}, () => run(true,{registry:true,boundTarget:true}));
+test('repeat direct Letta send drops the desktop preflight and uses the live native owner/model', {timeout:60000}, () => run(false,{repeatDirect:true}));
+test('verified direct chat reuses a live SDK connection with a fresh turn and an inert old Stop', {timeout:60000}, () => run(false,{warm:true}));
+test('a warm direct turn keeps fresh approval and tool continuation authority', {timeout:60000}, () => run(true,{warm:true}));
+test('idle SDK expiry releases only the parked lease and a later send starts fresh', {timeout:60000}, () => run(false,{warm:true,warmExpiry:true}));
+test('idle SDK disconnect opens a fresh transport without replaying input', {timeout:60000}, () => run(false,{warm:true,warmDisconnect:true}));
+test('a changed working directory does not borrow the old SDK session', {timeout:60000}, () => run(false,{warm:true,warmChangedCwd:true}));
+test('cached route verifies live admission on the same conversation GET, with zero registry calls', {timeout:60000}, () => run(false,{registry:true,boundTarget:true,guarded:true}));
+test('a missing Vera proof header fails closed instead of submitting through an older proxy', {timeout:30000}, () => run(false,{registry:true,boundTarget:true,guarded:true,missingAdmission:true}));
+test('a bound native target still rejects mismatched conversation ownership before submitting', {timeout:30000}, () => run(false,{registry:true,boundTarget:true,wrongOwner:true}));
 test('registry provider rejection prevents any Letta conversation/model submission', {timeout:30000}, () => run(false,{registry:true,rejectRegistry:true,newConversation:true}));
 test('native SDK preserves human-corrected approval input', { timeout: 60000 }, () =>
   run(true, { updatedInput: true }),

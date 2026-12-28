@@ -15,7 +15,7 @@ export interface DesktopPoolRequest extends DesktopNativeOptions {
   workerConnectionId?: string;
   createManagedChild?: (mode: 'fork' | 'isolated', args: Record<string, unknown>, signal: AbortSignal) => Promise<{ child: unknown; grant: string }>;
 }
-interface RuntimeOwner { request: DesktopPoolRequest; released: boolean; }
+interface RuntimeOwner { request: DesktopPoolRequest; released: boolean; reused?: boolean; }
 interface Host {
   key: string;
   boundary: string;
@@ -128,6 +128,7 @@ export function authorizeDesktopPoolRelay(
     request.controls.assertExclusive();
     if (!request.controls.hasSubmitted) throw Error('SDK_POOL_INPUT_NOT_REGISTERED');
     if (request.controls.hasTerminalProof()) throw Error('SDK_POOL_MODEL_AFTER_TERMINAL_DENIED');
+    if (matches[0].reused) request.controls.authorizeReusedRelayInput(data);
   }
 }
 
@@ -300,8 +301,8 @@ export class DesktopAppServerPool {
       const release = async (verified: boolean, clientClosed = true) => {
         if (released) return;
         revoke();
-        if (clientClosed && (verified || !request.controls.hasSubmitted)) {
-          if (verified && request.controls.hasSubmitted) {
+        if (clientClosed && (verified || !owner.request.controls.hasSubmitted)) {
+          if (verified && owner.request.controls.hasSubmitted) {
             // Diagnostic only: remembers a finished scope, never grants it.
             shared.releasedScopes.delete(request.conversationId);
             shared.releasedScopes.set(request.conversationId, Date.now() + RELEASED_SCOPE_TTL_MS);
@@ -326,15 +327,28 @@ export class DesktopAppServerPool {
       };
       return {url: host.binding.url, authToken: host.binding.authToken, secretValues: host.binding.secretValues,
         poolReused: reused, memoryDirectory: host.binding.memoryDirectory,
-        isAlive: () => !shared.retired && shared.binding.isAlive?.() !== false,
+        isAlive: () => !released && !shared.retired && !shared.draining && shared.binding.isAlive?.() !== false,
+        rebindTurn: (next) => {
+          next.assertCurrent(); next.signal.throwIfAborted();
+          if (released || this.closed || !this.admission || shared.retired || shared.draining ||
+              shared.binding.isAlive?.() === false || shared.owners.get(runtime) !== owner ||
+              this.runtimeOwners.get(runtime) !== owner || runtimeKey(next) !== runtime ||
+              desktopPoolBoundary(next) !== boundary || next.cwd !== owner.request.cwd ||
+              !owner.request.controls.isIdleAfterSuccess || next.controls.hasSubmitted)
+            throw Error('SDK_WARM_LEASE_UNAVAILABLE');
+          owner.request = { ...next, runtimeEnv: snapshotNativeRuntimeEnv(next.runtimeEnv) };
+          owner.reused = true;
+        },
         observeWorkerCall: (parentToolCallId, clientRunId) => {
-          if (released || !request.onWorkerActivity) return;
-          shared.progress.authorize({ agentId: request.agentId, conversationId: request.conversationId,
-            lettaConnectionId: request.workerConnectionId ?? new Headers(request.provider.defaultHeaders).get('x-letta-connection-id') ?? undefined,
+          if (released) return;
+          const active = owner.request;
+          if (!active.onWorkerActivity) return;
+          shared.progress.authorize({ agentId: active.agentId, conversationId: active.conversationId,
+            lettaConnectionId: active.workerConnectionId ?? new Headers(active.provider.defaultHeaders).get('x-letta-connection-id') ?? undefined,
             parentToolCallId, clientRunId, assertCurrent: () => {
-              if (detached) throw Error('SDK_POOL_LEASE_DETACHED');
-              request.assertCurrent();
-            }, emit: request.onWorkerActivity });
+              if (detached || released || active !== owner.request) throw Error('SDK_POOL_LEASE_DETACHED');
+              active.assertCurrent();
+            }, emit: active.onWorkerActivity });
         },
         release, detach, close: () => release(false)};
     } catch (error) {

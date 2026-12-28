@@ -96,6 +96,7 @@ export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
 
   // Start the query in the background and retain its settlement promise.
   // Callers use this as the per-conversation ownership lease.
+  let unsubscribePlan: (() => void) | undefined;
   const runPromise = (async () => {
     try {
       // Create canUseTool handler
@@ -135,7 +136,7 @@ export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
       try {
         const planMode = lettaSession.planMode;
         if (planMode && typeof planMode.onChange === "function") {
-          planMode.onChange((state) => {
+          unsubscribePlan = planMode.onChange((state) => {
             onEvent({
               type: "plan_mode_state",
               payload: {
@@ -297,6 +298,7 @@ export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
       // unstamped terminal event after a newer turn could have started.
     } finally {
       displayClosed=true;
+      unsubscribePlan?.();
       if (sessionKey) {
         cleanupSession(sessionKey, lettaSessionRef);
       }

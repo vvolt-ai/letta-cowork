@@ -6,6 +6,7 @@
  */
 
 import { ipcMain } from "electron";
+import { closeIdleDesktopSdkSessions } from '../../libs/runner/sdk/session.js';
 
 import {
   getVeraCoworkApiClient,
@@ -74,9 +75,11 @@ export function initializeApiIpcHandlers(): void {
   // ============================================
 
   ipcMain.handle("api:set-url", async (_, url: string) => {
-    if (url !== currentApiUrl) stopRemoteAccessService();
+    const changed = url !== currentApiUrl;
+    if (changed) stopRemoteAccessService();
     currentApiUrl = url;
     setVeraCoworkApiUrl(url);
+    if (changed) await closeIdleDesktopSdkSessions().catch(() => undefined);
     return { success: true, url };
   });
 
@@ -146,6 +149,7 @@ export function initializeApiIpcHandlers(): void {
     console.log('[API IPC] login attempt for:', credentials.email);
     try {
       const tokens = await api.login(credentials.email, credentials.password);
+      await closeIdleDesktopSdkSessions().catch(() => undefined);
       console.log('[API IPC] login successful, user:', tokens.user?.email);
       await ensureSchedulerInitialized();
       restartRemoteAccessService();
@@ -208,6 +212,7 @@ export function initializeApiIpcHandlers(): void {
     console.log('[API IPC] switch-organization');
     try {
       const tokens = await api.switchOrganization(organizationId);
+      await closeIdleDesktopSdkSessions().catch(() => undefined);
       teardownScheduler();
       stopRemoteAccessService();
       await ensureSchedulerInitialized();
@@ -228,6 +233,7 @@ export function initializeApiIpcHandlers(): void {
       api.clearTokens();
       return { success: true };
     } finally {
+      await closeIdleDesktopSdkSessions().catch(() => undefined);
       teardownScheduler();
       stopRemoteAccessService();
     }
@@ -841,6 +847,7 @@ export function setupApiStatusBridge(mainWindow: Electron.BrowserWindow): void {
 
   // Set up auth expired callback to redirect to login
   setAuthExpiredCallback(() => {
+    void closeIdleDesktopSdkSessions().catch(() => undefined);
     stopRemoteAccessService();
     console.log('[API] Auth expired, sending event to renderer');
     mainWindow.webContents.send("auth-expired");

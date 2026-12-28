@@ -302,3 +302,52 @@ test('explicit automation agent mismatch fails before creating a runtime session
   await assert.rejects(session.initialize(), /OWNER_CHANGED/);
   assert.equal(created, 0);
 });
+
+test('an exact, previously admitted native chat needs no registry requests on resume', async () => {
+  const conversationId = 'conv-bound-native-fixture';
+  const paths = [], submissions = [];
+  let rejectBoundRead = false, advertise = true;
+  const api = { apiBaseUrl: 'https://fixture.invalid', request: async (path, options) => {
+    paths.push(path);
+    return {
+      ...targetFor('letta'), conversationId, requestedConnectionId: options.body.connectionId,
+      connectionId: options.body.connectionId === 'organization-default' ? connection : options.body.connectionId,
+      runtime: { enabled: true, desktopTransport: 'letta-native' },
+      ...(advertise ? { nativeConversationAdmission: 'v1' } : {}),
+    };
+  } };
+  const factories = new RuntimeSessionFactories();
+  factories.register('letta-native', ({ target, settings }) => ({
+    initialize: async () => {
+      if (rejectBoundRead) {
+        assert.equal(settings.requireNativeConversationAdmission, true);
+        throw Error('Fixture: connection revoked');
+      }
+      return { type: 'init', agentId: target.agentId, conversationId, sessionId: conversationId, model: 'fixture' };
+    },
+    send: async (text) => { submissions.push([target.connectionId, text, settings.requireNativeConversationAdmission]); },
+    stream: async function* () {}, abort: async () => {},
+  }));
+  const open = (key, connectionId) => new ProviderDispatchedSession({ conversationId,
+    lettaConnectionId: connectionId, agentScopeHint: 'agent-existing',
+    scope: { key, config: { source: 'vera', baseURL: api.apiBaseUrl + '/letta/runtime' }, assertCurrent() {} },
+  }, factories, { api, assertCurrent() {} });
+  await open('actor-one', connection).send('first');
+  await open('actor-one', connection).send('repeat');
+  assert.deepEqual(paths, ['/agent-registry/conversation-target']);
+  assert.deepEqual(submissions, [[connection, 'first', false], [connection, 'repeat', true]]);
+  rejectBoundRead = true;
+  await assert.rejects(open('actor-one', connection).send('do not send'), /connection revoked/);
+  assert.equal(paths.length, 1, 'no retry through a different route on failure');
+  assert.equal(submissions.length, 2);
+  rejectBoundRead = false;
+  await open('actor-one', connection).send('must resolve after failure');
+  await open('actor-two', connection).send('must resolve for a different scope');
+  await open('actor-one', '22222222-2222-4222-8222-222222222222').send('must resolve for a different connection');
+  await open('actor-one', undefined).send('must resolve the default');
+  await open('actor-one', undefined).send('default remains mutable');
+  advertise = false;
+  await open('older-server-scope', connection).send('older server first turn');
+  await open('older-server-scope', connection).send('older server repeat turn');
+  assert.deepEqual(paths, Array(8).fill('/agent-registry/conversation-target'));
+});
