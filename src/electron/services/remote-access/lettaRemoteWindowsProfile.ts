@@ -4,8 +4,8 @@ import { win32 } from 'node:path';
 import { promisify } from 'node:util';
 
 const run = promisify(execFile);
-// Windows mode bits do not describe privacy. Validate the real DACL, and for
-// contents validate the owner and DACL on the same handle used to read bytes.
+// Device state requires a private DACL, checked on the same handle used for
+// file reads. Letta owns its shared settings file and Windows governs access.
 const inspect = String.raw`
 $ErrorActionPreference = 'Stop'
 $PSModuleAutoLoadingPreference = 'None'
@@ -43,7 +43,7 @@ if ($env:COWORK_PROFILE_KIND -eq 'directory') {
   $sharing = [IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete
   $stream = [IO.File]::Open($path, [IO.FileMode]::Open, [IO.FileAccess]::Read, $sharing)
   try {
-    Assert-Private ($stream.GetAccessControl())
+    if ($env:COWORK_PROFILE_KIND -eq 'file') { Assert-Private ($stream.GetAccessControl()) }
     $length = $stream.Length
     if ($length -gt 262144) { exit 23 }
     $reader = [IO.BinaryReader]::new($stream)
@@ -51,7 +51,15 @@ if ($env:COWORK_PROFILE_KIND -eq 'directory') {
   } finally { $stream.Dispose() }
 }`;
 
-export async function inspectWindowsProfile(path: string, kind: 'directory' | 'file', signal?: AbortSignal): Promise<string> {
+export function inspectWindowsProfile(path: string, kind: 'directory' | 'file', signal?: AbortSignal): Promise<string> {
+  return runWindowsProfileCheck(path, kind, signal);
+}
+
+export function readWindowsLettaSettings(home: string, signal: AbortSignal): Promise<string> {
+  return runWindowsProfileCheck(win32.join(home, '.letta', 'settings.json'), 'settings', signal);
+}
+
+async function runWindowsProfileCheck(path: string, kind: 'directory' | 'file' | 'settings', signal?: AbortSignal): Promise<string> {
   const root = process.env.SystemRoot ?? process.env.WINDIR;
   if (!root || !/^[a-z]:[\\/]/i.test(root) || !/^[a-z]:[\\/]/i.test(path)) throw Error('LETTA_REMOTE_PROFILE_NOT_PRIVATE');
   try {

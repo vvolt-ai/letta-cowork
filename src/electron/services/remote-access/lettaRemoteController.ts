@@ -7,10 +7,20 @@ export type LettaListenerFailure =
   | 'cloud-registration-failed'
   | 'cloud-startup-failed'
   | 'cloud-connection-lost';
+export type LettaListenerProbe =
+  | 'online'
+  | 'listener-not-ready'
+  | 'listener-log-unavailable'
+  | 'credentials-missing'
+  | 'credentials-not-private'
+  | 'credentials-unreadable'
+  | 'cloud-auth-rejected'
+  | 'cloud-lease-unconfirmed'
+  | 'cloud-check-failed';
 export interface OwnedLettaListener {
   exited: Promise<LettaListenerFailure | void>;
   stop(): boolean;
-  isOnline(signal: AbortSignal): Promise<boolean>;
+  probe(signal: AbortSignal): Promise<LettaListenerProbe>;
 }
 
 export type LettaSignInUpdate = { status: 'pending'; userCode?: string } | { status: 'complete' };
@@ -40,6 +50,17 @@ const listenerFailureMessages: Record<LettaListenerFailure, string> = {
   'cloud-registration-failed': 'The Letta listener could not register this computer with Letta Cloud. Check this computer’s network connection and retry.',
   'cloud-startup-failed': 'The Letta listener could not finish starting its connection to Letta Cloud. Reconnect Letta to retry.',
   'cloud-connection-lost': 'The Letta listener lost its connection to Letta Cloud. Reconnect Letta to retry.',
+};
+
+const probeMessages: Record<Exclude<LettaListenerProbe, 'online'>, string> = {
+  'listener-not-ready': 'The Letta listener has not confirmed a connection to Letta Cloud.',
+  'listener-log-unavailable': 'Cowork could not read the Letta listener’s connection status.',
+  'credentials-missing': 'Cowork could not find the Letta Cloud sign-in needed to verify this computer. Reconnect Letta to retry.',
+  'credentials-not-private': 'Cowork could not use the Letta sign-in file because its permissions are not private.',
+  'credentials-unreadable': 'Cowork could not verify the Letta sign-in file. Reconnect Letta to retry.',
+  'cloud-auth-rejected': 'Letta Cloud rejected the saved sign-in for this computer.',
+  'cloud-lease-unconfirmed': 'Letta Cloud did not confirm this listener’s current connection.',
+  'cloud-check-failed': 'Cowork could not check this computer’s status with Letta Cloud. Check the network and retry.',
 };
 
 /** Keep ownership until the exact child exits. A UI toggle or kill request is not an exit receipt. */
@@ -131,14 +152,11 @@ export class LettaRemoteController {
   private async verify(attempt: Attempt): Promise<void> {
     const signal = attempt.abort.signal;
     if (this.attempt !== attempt || signal.aborted || !attempt.listener) return;
-    const online = await attempt.listener.isOnline(signal).catch(() => false);
+    const result = await attempt.listener.probe(signal).catch(() => 'cloud-check-failed' as const);
     if (this.attempt !== attempt || signal.aborted) return;
-    if (online) this.update('online');
-    else if (this.state.status === 'online' || this.state.status === 'offline') {
-      this.update('offline', 'Letta no longer confirms this computer is online.');
-    } else if (this.state.status === 'connecting' && Date.now() - attempt.startedAt >= 45_000) {
-      this.update('offline', 'Letta has not confirmed this computer is online yet.');
-    }
+    if (result === 'online') this.update('online');
+    else if (this.state.status === 'online' || this.state.status === 'offline' ||
+      (this.state.status === 'connecting' && Date.now() - attempt.startedAt >= 45_000)) this.update('offline', probeMessages[result]);
     attempt.timer = setTimeout(() => void this.verify(attempt), this.pollMs);
   }
 }

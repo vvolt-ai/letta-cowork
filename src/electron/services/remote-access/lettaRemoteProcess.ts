@@ -9,9 +9,9 @@ import { promisify } from 'node:util';
 import { LettaAgentClient } from '@letta-ai/letta-agent-sdk';
 
 import { validLettaRemoteName } from './lettaRemotePlatform.js';
-import { inspectWindowsProfile } from './lettaRemoteWindowsProfile.js';
+import { inspectWindowsProfile, readWindowsLettaSettings } from './lettaRemoteWindowsProfile.js';
 
-import type { LettaListenerFailure, LettaRemoteTarget, LettaSignInUpdate, OwnedLettaListener } from './lettaRemoteController.js';
+import type { LettaListenerFailure, LettaListenerProbe, LettaRemoteTarget, LettaSignInUpdate, OwnedLettaListener } from './lettaRemoteController.js';
 
 const shellEntry = fileURLToPath(new URL('./lettaRemoteChild.cjs', import.meta.url)).replace(/app\.asar([/\\])/, 'app.asar.unpacked$1');
 const runCli = promisify(execFile);
@@ -171,7 +171,7 @@ async function leaseFromLog(path: string): Promise<string | undefined> {
   const file = await open(path, readFlags);
   try {
     const stat = await file.stat();
-    if (!stat.isFile() || before.dev !== stat.dev || before.ino !== stat.ino) return;
+    if (!stat.isFile() || before.dev !== stat.dev || before.ino !== stat.ino) throw Error('LETTA_REMOTE_LOG_CHANGED');
     const tail = Buffer.alloc(Math.min(64 * 1024, stat.size));
     const { bytesRead } = await file.read(tail, 0, tail.length, stat.size - tail.length);
     return confirmedListenerLease(tail.toString('utf8', 0, bytesRead));
@@ -201,7 +201,14 @@ const verifyCloudLease: VerifyLease = async ({ apiKey, deviceId, lease, signal }
 // Letta owns OAuth and refresh. Main only uses the current Cloud credential
 // for the exact-device verification GET, never credentials for other servers.
 async function readListenerAccessToken(home: string, signal: AbortSignal): Promise<string | undefined> {
-  const settings = JSON.parse(await readPrivateFile(join(home, '.letta', 'settings.json'), 256 * 1024, signal));
+  const path = join(home, '.letta', 'settings.json');
+  let contents: string;
+  if (process.platform === 'win32') {
+    const info = await lstat(path);
+    if (!info.isFile() || info.size > 256 * 1024) return;
+    contents = await readWindowsLettaSettings(home, signal);
+  } else contents = await readPrivateFile(path, 256 * 1024, signal);
+  const settings = JSON.parse(contents);
   const server: unknown = settings?.env?.LETTA_BASE_URL;
   if (server !== undefined && (typeof server !== 'string' || server.trim().replace(/\/+$/, '') !== LETTA_CLOUD)) return;
   const token: unknown = settings?.env?.LETTA_API_KEY;
@@ -296,14 +303,35 @@ export async function launchBundledLettaListener(
       if (!child.connected) return false;
       try { child.disconnect(); stopping = true; return true; } catch { return false; }
     },
-    async isOnline(probeSignal) {
-      if (!log) return false;
-      const lease = await leaseFromLog(log).catch(() => undefined);
-      if (!lease || probeSignal.aborted) return false;
-      const apiKey = await readListenerAccessToken(home, probeSignal).catch(() => undefined);
-      if (!apiKey || probeSignal.aborted) return false;
-      const online = await (options.verifyLease ?? verifyCloudLease)({ apiKey, deviceId, lease, signal: probeSignal });
-      return online && !probeSignal.aborted && await leaseFromLog(log) === lease;
+    async probe(probeSignal): Promise<LettaListenerProbe> {
+      probeSignal.throwIfAborted();
+      if (!log) return 'listener-not-ready';
+      let lease: string | undefined;
+      try { lease = await leaseFromLog(log); }
+      catch { return 'listener-log-unavailable'; }
+      if (!lease) return 'listener-not-ready';
+      let apiKey: string | undefined;
+      try { apiKey = await readListenerAccessToken(home, probeSignal); }
+      catch (error) {
+        probeSignal.throwIfAborted();
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'credentials-missing';
+        if (error instanceof Error && error.message === 'LETTA_REMOTE_PROFILE_NOT_PRIVATE') return 'credentials-not-private';
+        return 'credentials-unreadable';
+      }
+      probeSignal.throwIfAborted();
+      if (!apiKey) return 'credentials-missing';
+      try {
+        if (!await (options.verifyLease ?? verifyCloudLease)({ apiKey, deviceId, lease, signal: probeSignal })) return 'cloud-lease-unconfirmed';
+      } catch (error) {
+        probeSignal.throwIfAborted();
+        const status = (error as { status?: number } | null)?.status;
+        if (status === 401 || status === 403) return 'cloud-auth-rejected';
+        if (status === 404) return 'cloud-lease-unconfirmed';
+        return 'cloud-check-failed';
+      }
+      probeSignal.throwIfAborted();
+      try { return await leaseFromLog(log) === lease ? 'online' : 'cloud-lease-unconfirmed'; }
+      catch { return 'listener-log-unavailable'; }
     },
   };
 }

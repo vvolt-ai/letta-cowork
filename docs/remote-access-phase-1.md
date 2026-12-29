@@ -21,16 +21,26 @@ Turning the switch off stops the Cowork-owned listener; its exit does not prove 
 cancelled. Vera logout, workspace switch, and Cowork quit stop the owned
 listener. A different Vera workspace must opt in separately.
 
+Browser sign-in success is not an online receipt. If Letta stays offline,
+the Remote Access panel distinguishes listener readiness, local sign-in file
+verification, and Cloud verification. Check whether the computer appears
+online in Letta under the same account; share the Cowork version and the
+panel's status message, not sign-in codes or profile files.
+
 Letta's listener loads installed skills,
 enabled mods, and settings from the standard user profile, subject to what
 `letta server` supports. On start, Cowork installs the bundled Vera mod in
 `.letta/mods` if missing. Fresh installs are enabled; existing installations,
 including a disabled Vera mod, are left alone. Cowork keeps the existing device
-ID in its private listener state directory. Cowork verifies private profile files
-using POSIX ownership and mode on macOS/Linux and Windows access-control lists
-on Windows. New Windows listener directories are created with a private ACL;
-existing permissions are checked but not rewritten. An ACL helper failure or
-timeout is distinct from an access-control rejection. The listener starts in
+ID in its private listener state directory. Cowork checks that state using
+POSIX ownership and mode on macOS/Linux and Windows access-control lists on
+Windows. New Windows listener directories are created with a private ACL;
+existing permissions are checked but not rewritten. For the shared Windows
+`.letta/settings.json` only, Cowork relies on Windows to allow or deny the
+read. Additional ACL entries do not block the status check, and Cowork never
+changes the file's permissions. Protect this file from untrusted writers:
+Cowork uses its credential only to verify the exact connection at Letta Cloud.
+The macOS/Linux settings-file privacy check is unchanged. The listener starts in
 the OS user’s home directory, which is the default for remote commands without
 a working-directory override. Existing conversation directory choices still
 apply. Restart Cowork after rebuilding to apply the new listener default.

@@ -116,7 +116,7 @@ test('disable and re-enable do not overlap owned children; losing verification i
     const exit = new Promise(resolve => { attempt.exit = resolve; });
     attempts.push(attempt);
     signIn({ status: 'pending', userCode: 'TEST-CODE' });
-    return { exited: exit, stop: () => { attempt.stopped++; return true; }, isOnline: async () => attempt.online };
+    return { exited: exit, stop: () => { attempt.stopped++; return true; }, probe: async () => attempt.online ? 'online' : 'cloud-lease-unconfirmed' };
   }, () => states.push(controller.getState()), 5, 80);
   controller.setTarget(target);
   await until(() => controller.getState().status === 'online');
@@ -124,6 +124,7 @@ test('disable and re-enable do not overlap owned children; losing verification i
   assert.equal(controller.getState().userCode, undefined);
   attempts[0].online = false;
   await until(() => controller.getState().status === 'offline');
+  assert.match(controller.getState().message, /did not confirm this listener’s current connection/);
   controller.setTarget();
   controller.setTarget({ ...target, name: 'Different Mac name' });
   assert.equal(controller.getState().status, 'stopping');
@@ -149,7 +150,7 @@ test('late startup cannot revive a revoked target', async () => {
   finishLaunch({
     stop: () => { stopped++; return true; },
     exited: new Promise(resolve => { finishExit = resolve; }),
-    isOnline: () => assert.fail('Revoked attempt must not be checked'),
+    probe: () => assert.fail('Revoked attempt must not be checked'),
   });
   await until(() => stopped === 1);
   finishExit();
@@ -162,12 +163,12 @@ test('late Cloud readback after disable cannot mark the Mac online', async () =>
   const controller = new LettaRemoteController(async () => ({
     stop: () => true,
     exited: new Promise(resolve => { finishExit = resolve; }),
-    isOnline: () => new Promise(resolve => { finishProbe = resolve; }),
+    probe: () => new Promise(resolve => { finishProbe = resolve; }),
   }), () => statuses.push(controller.getState().status), 5, 100);
   controller.setTarget(target);
   await until(() => finishProbe);
   controller.setTarget();
-  finishProbe(true);
+  finishProbe('online');
   finishExit();
   await until(() => controller.getState().status === 'disabled');
   assert.deepEqual(statuses, ['connecting', 'stopping', 'disabled']);
@@ -177,7 +178,7 @@ test('sign-in code clears on authentication and late child output cannot expose 
   let publish, finishExit;
   const controller = new LettaRemoteController(async (_target, _signal, signIn) => {
     publish = signIn;
-    return { stop: () => true, exited: new Promise(resolve => { finishExit = resolve; }), isOnline: async () => false };
+    return { stop: () => true, exited: new Promise(resolve => { finishExit = resolve; }), probe: async () => 'listener-not-ready' };
   }, () => {}, 50, 100);
   controller.setTarget(target);
   await until(() => publish);
@@ -203,6 +204,8 @@ test('starts in the user home, keeps private device state, and checks the exact 
   try {
     if (windows) await inspectWindowsProfile(userHome, 'directory');
     await mkdir(join(userHome, '.letta/mods'), { recursive: true });
+    // Reproduce Lina's ACL shape: settings.json inherits an extra Allow entry.
+    if (windows) windowsAcl(join(userHome, '.letta'), '/grant', '*S-1-1-0:(OI)(CI)(RX)');
     await writeFile(registry, packages);
     await writeFile(cli, `
       import assert from 'node:assert/strict';
@@ -238,34 +241,52 @@ test('starts in the user home, keeps private device state, and checks the exact 
     `);
     const signIn = [];
     let accepted = false;
+    let cloudError;
+    let cloudChecks = 0;
     const signal = new AbortController().signal;
     listener = await launchBundledLettaListener({
       cli, dataRoot, userHome, verifyLease: async ({ apiKey, lease, deviceId }) => {
+        cloudChecks++;
         assert.equal(apiKey, 'synthetic-fixture-only');
         assert.match(deviceId, /^[a-f\d-]{36}$/);
         assert.equal(lease, 'lease-1');
+        if (cloudError) throw cloudError;
         return accepted;
       },
     }, target, signal, update => signIn.push(update));
     await until(() => signIn.length === 3);
     assert.deepEqual(signIn, [{ status: 'pending' }, { status: 'pending', userCode: 'TEST-CODE' }, { status: 'complete' }]);
-    assert.equal(await listener.isOnline(signal).catch(() => false), false);
-    accepted = true;
-    await until(() => listener.isOnline(signal).catch(() => false));
     const deviceId = await readFile(join(dataRoot, target.owner, 'device-id'), 'utf8');
     await until(async () => (await readFile(join(userHome, 'fixture-device'), 'utf8').catch(() => '')) === deviceId);
     const readyLog = join(userHome, '.letta/logs/remote/fixture.log');
     const settings = join(userHome, '.letta/settings.json');
-    if (windows) windowsAcl(settings, '/grant', '*S-1-1-0:(R)');
-    else await chmod(settings, 0o644);
-    assert.equal(await listener.isOnline(signal), false, 'Readable by other users is not a private credential file');
-    if (windows) windowsAcl(settings, '/remove:g', '*S-1-1-0');
-    else await chmod(settings, 0o600);
-    assert.equal(await listener.isOnline(signal), true);
+    assert.equal(await listener.probe(signal), 'cloud-lease-unconfirmed', 'Successful OAuth does not prove the listener is online');
+    cloudError = Object.assign(Error('unsafe raw error'), { status: 401 });
+    assert.equal(await listener.probe(signal), 'cloud-auth-rejected');
+    cloudError = Error('synthetic transport error');
+    assert.equal(await listener.probe(signal), 'cloud-check-failed');
+    cloudError = undefined;
+    accepted = true;
+    assert.equal(await listener.probe(signal), 'online');
+    if (windows) {
+      await assert.rejects(inspectWindowsProfile(settings, 'file'), { message: 'LETTA_REMOTE_PROFILE_NOT_PRIVATE' });
+      const checksBeforeDenial = cloudChecks;
+      windowsAcl(settings, '/deny', '*S-1-1-0:(RD)');
+      try {
+        await assert.rejects(readFile(settings), { code: /^(EACCES|EPERM)$/ });
+        assert.equal(await listener.probe(signal), 'credentials-unreadable');
+        assert.equal(cloudChecks, checksBeforeDenial, 'Do not contact Cloud when Windows denies the read');
+      } finally { windowsAcl(settings, '/remove:d', '*S-1-1-0'); }
+    } else {
+      await chmod(settings, 0o644);
+      assert.equal(await listener.probe(signal), 'credentials-not-private', 'POSIX settings must still be private');
+      await chmod(settings, 0o600);
+    }
+    assert.equal(await listener.probe(signal), 'online');
     await writeFile(settings, JSON.stringify({ env: { LETTA_API_KEY: 'must-not-reach-cloud', LETTA_BASE_URL: 'https://other.example' } }));
-    assert.equal(await listener.isOnline(signal), false);
+    assert.equal(await listener.probe(signal), 'credentials-missing');
     await writeFile(readyLog, connecting + connected + '[01:02:05.000] Disconnected.\n');
-    assert.equal(await listener.isOnline(signal), false);
+    assert.equal(await listener.probe(signal), 'listener-not-ready');
     assert.equal(listener.stop(), true);
     await listener.exited;
     assert.equal(await readFile(join(userHome, 'fixture-clean-exit'), 'utf8'), 'flushed');
