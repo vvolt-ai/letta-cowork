@@ -5,10 +5,13 @@ import { open, lstat, mkdir, readFile, realpath, stat, writeFile } from 'node:fs
 import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+
 import { LettaAgentClient } from '@letta-ai/letta-agent-sdk';
-import type { LettaRemoteTarget, LettaSignInUpdate, OwnedLettaListener } from './lettaRemoteController.js';
+
 import { validLettaRemoteName } from './lettaRemotePlatform.js';
 import { inspectWindowsProfile } from './lettaRemoteWindowsProfile.js';
+
+import type { LettaListenerFailure, LettaRemoteTarget, LettaSignInUpdate, OwnedLettaListener } from './lettaRemoteController.js';
 
 const shellEntry = fileURLToPath(new URL('./lettaRemoteChild.cjs', import.meta.url)).replace(/app\.asar([/\\])/, 'app.asar.unpacked$1');
 const runCli = promisify(execFile);
@@ -112,6 +115,22 @@ function isPrivateOnPosix(info: { mode: number; uid: number }): boolean {
   return (info.mode & 0o077) === 0 && info.uid === process.getuid?.();
 }
 
+// Letta's interactive CLI reports errors as text. Keep only known categories
+// from the pinned CLI; provider messages can contain URLs or credentials.
+function classifyListenerError(line: string): LettaListenerFailure | undefined {
+  const text = line.trim().replace(/^(?:\[[\d:.]+\]|✗)\s+/, '');
+  if (/^(?:OAuth login failed:|Error: LETTA_API_KEY not found$)/.test(text)) return 'sign-in-failed';
+  if (text.startsWith('Re-registration failed:')) return 'cloud-registration-failed';
+  if (text.startsWith('Failed to start listener:')) {
+    const detail = text.slice('Failed to start listener:'.length).trimStart();
+    if (/^(?:Registration timed out after |Network error:|HTTP \d{3}\b|Server returned (?:non-JSON|unexpected) |Invalid organization (?:command|file) policy\b)/.test(detail)) {
+      return 'cloud-registration-failed';
+    }
+    return 'cloud-startup-failed';
+  }
+  if (text === 'Disconnected.') return 'cloud-connection-lost';
+}
+
 const readFlags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 
 async function readPrivateFile(path: string, maxBytes: number, signal: AbortSignal): Promise<string> {
@@ -212,7 +231,7 @@ export async function launchBundledLettaListener(
     // the owner-bound device identity stays in Cowork's private state directory.
     cwd: home,
     env,
-    stdio: ['ignore', 'pipe', 'ignore', 'ipc'],
+    stdio: ['ignore', 'pipe', 'pipe', 'ipc'],
     windowsHide: true,
   });
   let log: string | undefined;
@@ -244,9 +263,30 @@ export async function launchBundledLettaListener(
       }
     }
   });
-  const exited = new Promise<void>(resolve => {
-    child.once('exit', () => resolve());
-    child.on('error', () => { if (!child.pid) resolve(); });
+  let failure: LettaListenerFailure | undefined;
+  let stderrPrefix = '';
+  const stderr = child.stderr;
+  const stderrDrained = new Promise<void>(resolve => {
+    if (!stderr) { resolve(); return; }
+    stderr.once('end', resolve);
+    stderr.once('close', resolve);
+    stderr.once('error', resolve);
+  });
+  stderr?.setEncoding('utf8').on('data', (chunk: string) => {
+    // Keep only a bounded prefix of a partial line, never a suffix that could
+    // make part of an unrelated long line look like a real error marker.
+    const lines = (stderrPrefix + chunk).split('\n');
+    stderrPrefix = (lines.pop() ?? '').slice(0, 512);
+    for (const line of lines) failure = classifyListenerError(line) ?? failure;
+  });
+  const exited = new Promise<LettaListenerFailure | void>(resolve => {
+    child.on('error', () => { if (!child.pid) resolve('spawn-failed'); });
+    // 'exit' may arrive before the last stderr chunk. Wait for that stream,
+    // not the child's 'close' event, which also depends on IPC teardown.
+    child.once('exit', code => {
+      if (code === 0) { resolve(); return; }
+      void stderrDrained.then(() => resolve(classifyListenerError(stderrPrefix) ?? failure));
+    });
   });
   let stopping = false;
   return {

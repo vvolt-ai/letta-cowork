@@ -1,10 +1,8 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import type { ChatReasoningEffort } from '../../../../../shared/chat-reasoning-effort';
-import type { DictationLanguage } from './hooks/useDictation';
 
-const EFFORT_LABEL: Record<ChatReasoningEffort, string> = {
-  none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max',
-};
+import type { DictationLanguage } from './hooks/useDictation';
+import type { PermissionMode } from '../../../../store/useAppStore';
+
 const LANGUAGES = {
   en: 'English', hi: 'Hindi', gu: 'Gujarati', es: 'Spanish', fr: 'French', de: 'German',
 } satisfies Record<DictationLanguage, string>;
@@ -13,9 +11,9 @@ const selectClass = 'h-8 w-full rounded-md border border-[var(--color-border)] b
 interface ComposerSettingsProps {
   showReasoning: boolean;
   onToggleReasoning: () => void;
-  supportedEfforts: readonly ChatReasoningEffort[];
-  effort?: ChatReasoningEffort;
-  onSelectEffort: (effort: ChatReasoningEffort | undefined) => void;
+  permissionMode: PermissionMode;
+  permissionDisabled: boolean;
+  onSelectPermissionMode: (mode: PermissionMode) => void;
   language?: DictationLanguage;
   languageDisabled: boolean;
   onSelectLanguage: (language: DictationLanguage) => void;
@@ -23,8 +21,8 @@ interface ComposerSettingsProps {
   onToggleMultiline: () => void;
 }
 
-export function ComposerSettings({ showReasoning, onToggleReasoning, supportedEfforts, effort,
-  onSelectEffort, language, languageDisabled, onSelectLanguage, multiline, onToggleMultiline,
+export function ComposerSettings({ showReasoning, onToggleReasoning, permissionMode, permissionDisabled,
+  onSelectPermissionMode, language, languageDisabled, onSelectLanguage, multiline, onToggleMultiline,
 }: ComposerSettingsProps) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -61,11 +59,14 @@ export function ComposerSettings({ showReasoning, onToggleReasoning, supportedEf
         <div id={panelId} role='group' aria-label='Composer settings' className='absolute bottom-full right-0 z-[80] mb-2 grid max-h-[min(20rem,60vh)] w-64 max-w-full gap-3 overflow-y-auto rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-3 text-xs text-ink-800 shadow-2xl'>
           <h3 className='text-sm font-semibold'>Composer settings</h3>
           <label className='grid gap-1'>
-            <span className='font-medium'>Reasoning effort</span>
-            <select className={selectClass} value={supportedEfforts.length ? effort ?? '' : ''} disabled={!supportedEfforts.length}
-              onChange={(event) => onSelectEffort(supportedEfforts.find(level => level === event.target.value))}>
-              <option value=''>{supportedEfforts.length ? 'Keep current effort' : 'Unavailable for this model'}</option>
-              {supportedEfforts.map(level => <option key={level} value={level}>{EFFORT_LABEL[level]}</option>)}
+            <span className='font-medium'>Tool approval mode</span>
+            <select className={selectClass} value={permissionMode} disabled={permissionDisabled}
+              title='Choose how Vera handles tool approvals'
+              onChange={(event) => onSelectPermissionMode(event.target.value as PermissionMode)}>
+              <option value='standard'>Default approvals</option>
+              <option value='acceptEdits'>Auto-allow edits</option>
+              <option value='unrestricted'>Full access</option>
+              <option value='strict'>Strict approvals</option>
             </select>
           </label>
           {language && (

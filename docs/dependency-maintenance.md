@@ -1,5 +1,21 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-29
+
+Letta Code **0.34.128** / Agent SDK **0.8.122** replace 0.34.126 / 0.8.120.
+The SDK peer is `>=0.34.128 <0.35.0`; Letta Client 1.12.1, Electron, and the
+Node requirements are unchanged. The npm artifacts match Code tag revision
+`d9219f0e84e1dc3473c92d8b74fcca8df069d5ae` and SDK tag revision
+`c5385d59fbfe17857ad9fc4d3aaa9feca9a4a114`.
+
+Stock payload SHA-256: `1e324eada9744b1b5da0a3eb0a067de1f4417bb36227b717f72806a273bd5910`.
+Prepared payload SHA-256: `1ca54f135c409aedba5b778f35ef073e8ddb25788bb0502b276e3da160cb5094`.
+Existing native patches and the listener’s sign-in and connection markers
+match the upgraded bundle. The frozen Bun install, Electron/renderer build,
+and 99 focused tests passed on Node 24.22.3; the Windows-only test was skipped
+on macOS. This source upgrade does not restart Cowork or verify live Windows
+enrollment.
+
 ## Compatible dependency refresh — 2026-12-28
 
 Cowork uses Electron **45.8.2**, `node-abi` **4.45.0**, Playwright **1.66.1**,

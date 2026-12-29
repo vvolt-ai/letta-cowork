@@ -32,7 +32,7 @@ export function ComputerPicker({ connectionId, deviceId, disabled, select }: {
   return <div ref={root} className="relative min-w-0" onKeyDown={event => {
     if (event.key === 'Escape' && open) { event.stopPropagation(); setOpen(false); trigger.current?.focus(); }
   }}>
-    <button ref={trigger} type="button" className="flex h-8 max-w-36 items-center gap-1 rounded-lg px-1.5 text-xs text-ink-700 hover:bg-[var(--color-surface-hover)] disabled:opacity-60"
+    <button ref={trigger} type="button" className="flex h-8 max-w-[min(9rem,100%)] items-center gap-1 rounded-lg px-1.5 text-xs text-ink-700 hover:bg-[var(--color-surface-hover)] disabled:opacity-60"
       disabled={disabled} aria-expanded={open && !disabled} aria-label={`Execution computer: ${label}`} title={label}
       onClick={() => setOpen(value => !value)}>
       <svg className="h-3.5 w-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></svg>

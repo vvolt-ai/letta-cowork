@@ -155,6 +155,7 @@ export function ConversationList({
   const [draftTitle, setDraftTitle] = useState("");
   const [showAll, setShowAll] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const actionClass = 'conversationRowAction flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-ink-500 shadow-sm hover:bg-[var(--color-surface-hover)] hover:text-ink-900 focus-visible:outline-2 focus-visible:outline-[var(--color-accent)]';
 
   useEffect(() => {
     if (!editingId) return;
@@ -212,6 +213,8 @@ export function ConversationList({
         const relTime = formatRelativeTime(session.updatedAt);
         const canManage = canManageSession?.(session) !== false;
         const pinned = isPinned?.(session.id) ?? false;
+        const showActions = !isEditing && (canManage || onTogglePin);
+        const pinLabel = pinned ? 'Unpin conversation' : 'Pin conversation';
 
         return (
           <div
@@ -236,9 +239,11 @@ export function ConversationList({
               {isEditing ? (
                 <input
                   ref={inputRef}
+                  aria-label="Conversation title"
                   className="w-full rounded border border-[var(--color-accent)] bg-[var(--color-surface)] px-1.5 py-0.5 text-sm text-ink-900 outline-none"
                   value={draftTitle}
                   maxLength={160}
+                  onClick={(event) => event.stopPropagation()}
                   onChange={(event) => setDraftTitle(event.target.value)}
                   onBlur={() => commitRename(session)}
                   onKeyDown={(event) => {
@@ -275,18 +280,33 @@ export function ConversationList({
               )}
             </div>
 
-            {/* Relative time — hidden on hover, replaced by menu */}
-            <span className={`shrink-0 text-[11px] text-muted transition-opacity ${!isEditing ? "group-hover:opacity-0" : ""}`}>
-              {relTime}
-            </span>
-
-            {/* Context menu — appears on hover */}
-            {!isEditing && (canManage || onTogglePin) && (
-              <div className="absolute right-2 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100" onClick={event => event.stopPropagation()}>
-                <DropdownMenu.Root>
+            {/* Actions replace the timestamp and reserve their width when revealed. */}
+            <div className={`grid h-4 shrink-0 grid-rows-[minmax(0,1fr)] items-center justify-items-end ${showActions ? 'max-w-7 group-hover:max-w-none group-focus-within:max-w-none group-has-[[data-state=open]]:max-w-none [@media(hover:none)]:max-w-none' : ''}`}>
+              <span className={`col-start-1 row-start-1 text-[11px] text-muted ${showActions ? 'group-hover:invisible group-focus-within:invisible group-has-[[data-state=open]]:invisible [@media(hover:none)]:invisible' : ''}`}>
+                {relTime}
+              </span>
+              {showActions && (
+              <div className="pointer-events-none col-start-1 row-start-1 flex gap-1 opacity-0 transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-has-[[data-state=open]]:pointer-events-auto group-has-[[data-state=open]]:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100" onClick={event => event.stopPropagation()}>
+                {onTogglePin && (
+                  <button type="button" className={actionClass} aria-label={pinLabel} title={pinLabel} onClick={() => onTogglePin(session.id)}>
+                    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill={pinned ? 'currentColor' : 'none'} stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+                      <path d="m14 4 6 6-3 1-3 4v2l-2 2-7-7 2-2h2l4-3 1-3ZM5 19l4-4" />
+                    </svg>
+                  </button>
+                )}
+                {canManage && (
+                  <button type="button" className={actionClass} aria-label="Rename conversation" title="Rename conversation"
+                    onClick={() => { setDraftTitle(displayTitle); setEditingId(session.id); }}>
+                    <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="m15 5 4 4M4 20l5-1 11-11a2.8 2.8 0 0 0-4-4L5 15l-1 5Z" />
+                    </svg>
+                  </button>
+                )}
+                {canManage && <DropdownMenu.Root>
                   <DropdownMenu.Trigger asChild>
                     <button
-                      className="flex h-7 w-7 items-center justify-center rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-ink-400 shadow-sm hover:bg-[var(--color-surface-hover)] hover:text-ink-700"
+                      type="button"
+                      className={actionClass}
                       onClick={(event) => event.stopPropagation()}
                       onPointerDown={(event) => event.stopPropagation()}
                       aria-label="Conversation menu"
@@ -304,23 +324,7 @@ export function ConversationList({
                       align="end"
                       sideOffset={6}
                     >
-                      {onTogglePin && <DropdownMenu.Item
-                        className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-700 outline-none hover:bg-[var(--color-sidebar-hover)]"
-                        onSelect={() => onTogglePin(session.id)}
-                      >
-                        {pinned ? 'Unpin conversation' : 'Pin conversation'}
-                      </DropdownMenu.Item>}
-                      {canManage && <DropdownMenu.Item
-                        className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-700 outline-none hover:bg-[var(--color-sidebar-hover)]"
-                        onSelect={(event) => {
-                          event.preventDefault();
-                          setDraftTitle(session.title ?? "Untitled session");
-                          setEditingId(session.id);
-                        }}
-                      >
-                        Rename
-                      </DropdownMenu.Item>}
-                      {canManage && onResumeSession && (
+                      {onResumeSession && (
                         <DropdownMenu.Item
                           className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-ink-700 outline-none hover:bg-[var(--color-sidebar-hover)]"
                           onSelect={() => onResumeSession(session.id)}
@@ -328,7 +332,7 @@ export function ConversationList({
                           Resume in Vera
                         </DropdownMenu.Item>
                       )}
-                      {canManage && <DropdownMenu.Item
+                      <DropdownMenu.Item
                         className="flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm text-error outline-none hover:bg-error/10"
                         onSelect={(event) => {
                           event.preventDefault();
@@ -336,12 +340,13 @@ export function ConversationList({
                         }}
                       >
                         Delete conversation
-                      </DropdownMenu.Item>}
+                      </DropdownMenu.Item>
                     </DropdownMenu.Content>
                   </DropdownMenu.Portal>
-                </DropdownMenu.Root>
+                </DropdownMenu.Root>}
               </div>
-            )}
+              )}
+            </div>
           </div>
         );
       })}

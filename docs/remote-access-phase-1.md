@@ -13,8 +13,11 @@ for a user code, enter the code shown in Cowork’s Remote Access panel. A globa
 
 The switch covers both providers, but their statuses are independent. Cowork
 marks Letta online only after the local listener connects and the Cloud SDK
-confirms that listener's exact device and connection. Turning the switch off
-stops the Cowork-owned listener; its exit does not prove all remote work was
+confirms that listener's exact device and connection. If the listener exits,
+**Unavailable** shows a specific reason when Cowork recognizes a sign-in,
+Cloud registration, startup, or disconnection failure. Unknown exits still show
+a generic message. Cowork does not display the raw CLI error output.
+Turning the switch off stops the Cowork-owned listener; its exit does not prove all remote work was
 cancelled. Vera logout, workspace switch, and Cowork quit stop the owned
 listener. A different Vera workspace must opt in separately.
 

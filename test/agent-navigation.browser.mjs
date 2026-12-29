@@ -44,16 +44,41 @@ try {
   await page.getByText('Research conversation 119', { exact: true }).waitFor();
   const target = page.getByRole('button', { name: /Research conversation 119/ });
   await target.hover();
-  await target.getByRole('button', { name: 'Conversation menu' }).click();
-  await page.getByRole('menuitem', { name: 'Pin conversation' }).click();
+  assert.equal(await target.getByRole('button', { name: 'Rename conversation' }).count(), 0, 'Unmanaged chats can be pinned but not renamed');
+  await target.getByRole('button', { name: 'Pin conversation', exact: true }).click();
+  assert.equal(await page.evaluate(() => window.navigationFixture.snapshot().active), 'chat-running');
   await target.getByRole('img', { name: 'Pinned' }).waitFor();
   await page.reload();
   await target.getByRole('img', { name: 'Pinned' }).waitFor();
   assert.equal(await page.locator('.agentChatList [role="button"]').first().getByText('Research conversation 119').count(), 1);
-  await target.hover();
-  await target.getByRole('button', { name: 'Conversation menu' }).click();
-  await page.getByRole('menuitem', { name: 'Unpin conversation' }).click();
+  await target.getByRole('button', { name: 'Unpin conversation', exact: true }).press('Space');
   assert.equal(await target.count(), 0);
+  const chatSearch = page.getByLabel('Search conversations', { exact: true });
+  // Search by ID so the row stays visible when its title changes.
+  await chatSearch.fill('chat-running');
+  const managed = page.getByRole('button', { name: /Active research/ });
+  await managed.hover();
+  const rename = managed.getByRole('button', { name: 'Rename conversation', exact: true });
+  await rename.click();
+  const title = page.getByRole('textbox', { name: 'Conversation title' });
+  await title.fill('Draft rename');
+  await title.press('Escape');
+  assert.equal(await managed.getByText('Active research', { exact: true }).count(), 1);
+  await rename.press('Enter');
+  await title.fill('Renamed research');
+  await title.press('Enter');
+  const renamed = page.getByRole('button', { name: /Renamed research/ });
+  await renamed.getByText('Renamed research', { exact: true }).waitFor();
+  await renamed.getByRole('button', { name: 'Conversation menu', exact: true }).press('Enter');
+  await page.getByRole('menuitem', { name: 'Resume in Vera' }).waitFor();
+  assert.equal(await page.getByRole('menuitem', { name: 'Delete conversation' }).count(), 1);
+  assert.equal(await page.getByRole('menuitem', { name: /Rename|Pin conversation/ }).count(), 0);
+  await page.keyboard.press('Escape');
+  await renamed.getByRole('button', { name: 'Rename conversation', exact: true }).press('Enter');
+  await title.fill('Active research');
+  await title.press('Enter');
+  await managed.getByText('Active research', { exact: true }).waitFor();
+  await chatSearch.clear();
   assert.equal(await page.getByRole('combobox', { name: 'Agent list', exact: true }).count(), 0);
   assert.equal(await page.getByRole('button', { name: 'Memory', exact: true }).count(), 0);
   assert.equal(await page.locator('.agentListFilter').count(), 0);
@@ -128,37 +153,47 @@ try {
   await page.goto(origin + '/test/agent-navigation.fixture.html');
   const favorites = page.getByRole('button', { name: 'Favorite agents', exact: true });
   const star = (name) => page.getByRole('button', { name: 'Favorite ' + name, exact: true });
-  await favorites.click();
-  await page.getByText('No favorite agents yet.').waitFor();
-  await page.getByRole('button', { name: 'Browse all agents', exact: true }).click();
+  const railItems = page.locator('.agentRailItem');
+  const firstAgent = () => railItems.first().getAttribute('aria-label');
+  const shellyBadge = choose('Shelly').locator('.agentRailFavoriteBadge');
+  assert.equal(await favorites.count(), 0);
+  await page.getByRole('button', { name: 'Load more agents' }).click();
+  assert.equal(await railItems.count(), 20);
   await choose('Shelly').click();
-  await chat.fill('Keep my draft while I switch lists');
+  await chat.fill('Keep my draft while I change favorites');
   await star('Shelly').press('Space');
   assert.equal(await star('Shelly').getAttribute('aria-pressed'), 'true');
   assert.equal(await choose('Shelly').getAttribute('aria-pressed'), 'true');
-  await favorites.click();
-  assert.equal(await favorites.getAttribute('aria-pressed'), 'true');
-  assert.equal(await page.locator('.agentRailItem').count(), 1);
-  assert.equal(await chat.inputValue(), 'Keep my draft while I switch lists');
+  await shellyBadge.waitFor();
+  assert.equal(await choose('Shelly').getAttribute('aria-description'), 'Favorite agent');
+  assert.equal(await railItems.count(), 20, 'Starring preserves the loaded page and other agents');
+  assert.equal(await chat.inputValue(), 'Keep my draft while I change favorites');
+  await choose('AndrOptimus Prime').click();
+  assert.equal(await firstAgent(), 'Select agent Shelly', 'Favorites stay ahead of the more recently selected agent');
+  assert.equal(await choose('AndrOptimus Prime').getAttribute('aria-pressed'), 'true');
+  await page.screenshot({ path: 'test-results/agent-navigation/favorites.png', fullPage: true });
   await page.getByRole('button', { name: 'Find agents', exact: true }).click();
   await page.getByLabel('Search agents', { exact: true }).fill('Andr');
-  await page.getByText('No matching favorites.').waitFor();
+  await choose('AndrOptimus Prime').waitFor();
+  assert.equal(await choose('Shelly').count(), 0, 'Favorites still respect search');
   await page.getByLabel('Search agents', { exact: true }).fill('Shelly');
-  await choose('Shelly').waitFor();
+  await shellyBadge.waitFor();
   await page.reload();
-  await favorites.click();
-  await choose('Shelly').waitFor();
-  assert.equal(await page.locator('.agentRailItem').count(), 1);
+  await shellyBadge.waitFor();
+  assert.equal(await firstAgent(), 'Select agent Shelly');
+  assert.equal(await railItems.count(), 10);
   await choose('Shelly').click();
   await star('Shelly').click();
-  await page.getByText('No favorite agents yet.').waitFor();
+  await shellyBadge.waitFor({ state: 'detached' });
   assert.equal(await star('Shelly').getAttribute('aria-pressed'), 'false');
+  await choose('AndrOptimus Prime').click();
+  assert.equal(await firstAgent(), 'Select agent AndrOptimus Prime', 'Removal restores recency order');
+  await choose('Shelly').click();
   await star('Shelly').click();
-  await choose('Shelly').waitFor();
+  await shellyBadge.waitFor();
   await page.getByRole('button', { name: 'Switch fixture workspace' }).click();
   await choose('Other workspace agent').waitFor();
-  await favorites.click();
-  await page.getByText('No favorite agents yet.').waitFor();
+  assert.equal(await page.locator('.agentRailFavoriteBadge').count(), 0);
   assert.equal(await choose('Shelly').count(), 0);
   assert.equal(await page.evaluate(() => window.navigationFixture.calls.some(v => v.startsWith('list-favourites:'))), false);
   await page.goto(origin + '/test/agent-navigation.fixture.html?failure');
@@ -193,12 +228,13 @@ try {
         'flat action order',
         'agents without sessions',
         'all remote chats past four/100',
+        'direct hover and keyboard actions for pinning, unpinning, and renaming conversations',
         'selected-agent new chat without premature creation',
         'conversation/new-agent draft restoration',
         'background work retained',
         'Memory shortcut and agent-list dropdown absent',
-        'recent-first by default and workspace-local favorites without upstream queries',
-        'keyboard starring, filtering, reload persistence, removal, and workspace isolation',
+        'one list with starred favorites first and remaining agents in recency order, without upstream favorites queries',
+        'keyboard starring, search, reload persistence, removal, and workspace isolation',
         'direct feature actions',
         'stale agent response discarded',
         'workspace isolation',

@@ -38,8 +38,11 @@ the authenticated workspace, and does not transfer login tokens to the renderer.
 It rejects redirects for authenticated requests and does not replay writes on
 authentication failure. Incoming credentials are write-only; the web flow’s new
 webhook capability URL is shown only in the current editor. Zoho consent opens
-at the verified provider in the system browser. Choose an owned channel and
-enter its primary Zoho mailbox address. The desktop posts both to Vera Server,
+at the verified provider in the system browser. On an owned, disconnected
+channel, enter its primary Zoho mailbox address. On a connected channel,
+choose **Reconnect…** to reveal the form; **Cancel** discards the draft without
+starting consent. Shared channels do not offer a connection form. The desktop
+posts the channel ID and mailbox address to Vera Server,
 checks the returned channel ID, and opens the returned Zoho consent URL. After
 consent, **Refresh** reads each connected channel’s mailbox metadata separately.
 Vera Server handles the callback and credentials; there is no local Inbox,

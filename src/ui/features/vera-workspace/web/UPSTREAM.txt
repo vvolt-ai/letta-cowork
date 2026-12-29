@@ -1,4 +1,4 @@
 Verivolt Vera cowork-web source snapshot
-Commit: 0f48af95740d36443f9ba4510f0a7c77f00da24b
+Commit: 4dafbbc3568010edc7e119fa55dc0ca64b88b985
 Source: services/cowork-web/src/
 Regenerate via scripts/sync-vera-workspace.mjs.

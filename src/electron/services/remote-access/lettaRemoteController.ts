@@ -1,8 +1,14 @@
 import type { LettaRemoteState } from './types.js';
 
 export type LettaRemoteTarget = Readonly<{ owner: string; name: string }>;
+export type LettaListenerFailure =
+  | 'spawn-failed'
+  | 'sign-in-failed'
+  | 'cloud-registration-failed'
+  | 'cloud-startup-failed'
+  | 'cloud-connection-lost';
 export interface OwnedLettaListener {
-  exited: Promise<void>;
+  exited: Promise<LettaListenerFailure | void>;
   stop(): boolean;
   isOnline(signal: AbortSignal): Promise<boolean>;
 }
@@ -27,6 +33,14 @@ function launchFailureMessage(error: unknown): string {
   }
   return 'Could not start the bundled Letta listener.';
 }
+
+const listenerFailureMessages: Record<LettaListenerFailure, string> = {
+  'spawn-failed': 'Could not launch the bundled Letta listener.',
+  'sign-in-failed': 'The Letta listener could not complete sign-in. Reconnect Letta and finish the browser sign-in again.',
+  'cloud-registration-failed': 'The Letta listener could not register this computer with Letta Cloud. Check this computer’s network connection and retry.',
+  'cloud-startup-failed': 'The Letta listener could not finish starting its connection to Letta Cloud. Reconnect Letta to retry.',
+  'cloud-connection-lost': 'The Letta listener lost its connection to Letta Cloud. Reconnect Letta to retry.',
+};
 
 /** Keep ownership until the exact child exits. A UI toggle or kill request is not an exit receipt. */
 export class LettaRemoteController {
@@ -86,7 +100,10 @@ export class LettaRemoteController {
       }
     })).then(listener => {
       attempt.listener = listener;
-      void listener.exited.then(() => this.finish(attempt), () => this.finish(attempt));
+      void listener.exited.then(
+        failure => this.finish(attempt, failure ? listenerFailureMessages[failure] : undefined),
+        () => this.finish(attempt),
+      );
       if (attempt.abort.signal.aborted) { this.requestStop(attempt); return; }
       attempt.timer = setTimeout(() => void this.verify(attempt), Math.min(this.pollMs, 1_000));
     }, error => this.finish(attempt, launchFailureMessage(error)));

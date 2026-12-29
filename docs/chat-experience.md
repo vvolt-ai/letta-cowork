@@ -19,9 +19,9 @@ The chat uses one card for live turn status and activity. While there’s no rep
 
 ## Immediate send acknowledgment
 
-The composer footer keeps the model and tool approval mode visible. Open
-**Composer settings** for reasoning effort, reasoning visibility, dictation
-language, and multiline mode. Shift+Enter always inserts a line break.
+The composer footer keeps the model, execution computer, and reasoning effort
+visible. Open **Composer settings** for tool approval mode, reasoning visibility,
+dictation language, and multiline mode. Shift+Enter always inserts a line break.
 
 The composer shows **Sending your message…** synchronously before native IPC
 admission. An optional `clientRequestId` follows start/continue/stop-and-continue

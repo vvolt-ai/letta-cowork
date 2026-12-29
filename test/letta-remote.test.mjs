@@ -74,6 +74,40 @@ test('startup errors distinguish a Windows ACL timeout from a non-private profil
   }
 });
 
+test('listener exit reports only a safe reason for OAuth, registration, and unknown failures', async () => {
+  const dir = await realpath(await mkdtemp(join(tmpdir(), 'cowork-letta-exit-reason-')));
+  const userHome = join(dir, 'home');
+  const cli = join(dir, 'fixture.mjs');
+  const privateDetail = 'fixture-private-detail https://example.invalid/private';
+  try {
+    await mkdir(userHome);
+    for (const [stdout, stderr, expected] of [
+      ['No API key found. Starting OAuth login...', ['OAuth login ', 'failed: ' + privateDetail + '\r\n'], /could not complete sign-in/],
+      ['Authenticated successfully.', ['Failed to start listener: Network error: ' + privateDetail], /could not register this computer/],
+      ['Authenticated successfully.', ['Failed to start listener: ' + privateDetail + '\n'], /could not finish starting/],
+      ['Authenticated successfully.', ['x'.repeat(650), 'OAuth login failed: ' + privateDetail + '\n'], /^The Letta listener exited\./],
+    ]) {
+      await writeFile(cli, `
+        await new Promise(resolve => process.stdout.write(${JSON.stringify(stdout + '\n')}, resolve));
+        for (const chunk of ${JSON.stringify(stderr)}) {
+          await new Promise(resolve => process.stderr.write(chunk, resolve));
+        }
+        process.exit(1);
+      `);
+      const states = [];
+      const controller = new LettaRemoteController((next, signal, signIn) => launchBundledLettaListener({
+        cli, dataRoot: join(dir, 'profiles'), userHome,
+      }, next, signal, signIn), () => states.push(controller.getState()));
+      try {
+        controller.setTarget(target);
+        await until(() => controller.getState().status === 'error');
+        assert.match(controller.getState().message, expected);
+        assert.doesNotMatch(JSON.stringify(states), /fixture-private-detail|example\.invalid/);
+      } finally { await controller.shutdown(); }
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
 test('disable and re-enable do not overlap owned children; losing verification is not a Stop receipt', async () => {
   const attempts = [];
   const states = [];
@@ -96,8 +130,9 @@ test('disable and re-enable do not overlap owned children; losing verification i
   assert.equal(attempts.length, 1);
   assert.equal(attempts[0].stopped, 1);
   await until(() => controller.getState().message?.includes('not confirmed'));
-  attempts[0].exit();
+  attempts[0].exit('sign-in-failed');
   await until(() => attempts.length === 2 && controller.getState().status === 'online');
+  assert.ok(!states.some(state => state.status === 'error'), 'A stopped attempt cannot publish its failure');
   assert.equal(attempts[1].next.name, 'Different Mac name');
   const stopped = controller.shutdown();
   attempts[1].exit();

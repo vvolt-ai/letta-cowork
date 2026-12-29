@@ -15,6 +15,7 @@ type SearchableAgentSelectProps = {
   getAgentLabel?: (agent: LettaAgent) => string;
   connectionId?: string;
   ariaLabel?: string;
+  searchMode?: 'remote' | 'local';
 };
 
 export function SearchableAgentSelect({
@@ -29,6 +30,7 @@ export function SearchableAgentSelect({
   getAgentLabel = (agent) => agent.name || agent.id,
   connectionId,
   ariaLabel,
+  searchMode = 'remote',
 }: SearchableAgentSelectProps) {
   const { api } = useWorkspaceApi();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -64,7 +66,7 @@ export function SearchableAgentSelect({
     }
 
     const normalizedQuery = query.trim();
-    if (!normalizedQuery) {
+    if (searchMode === 'local' || !normalizedQuery) {
       setServerAgents(null);
       setSearching(false);
       return;
@@ -91,11 +93,11 @@ export function SearchableAgentSelect({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [connectionId, open, query]);
+  }, [connectionId, open, query, searchMode]);
 
-  const matchingAgents = query.trim() && serverAgents !== null ? serverAgents : locallyFilteredAgents;
+  const matchingAgents = searchMode === 'remote' && query.trim() && serverAgents !== null ? serverAgents : locallyFilteredAgents;
   const selectedAgent = agents.find((agent) => agent.id === value)
-    ?? serverAgents?.find((agent) => agent.id === value);
+    ?? (searchMode === 'remote' ? serverAgents?.find((agent) => agent.id === value) : undefined);
 
   function toggleOpen() {
     if (disabled) return;
@@ -131,7 +133,7 @@ export function SearchableAgentSelect({
         <span className={`searchableAgentSelectChevron${open ? ' open' : ''}`} aria-hidden="true">⌄</span>
       </button>
 
-      {open ? (
+      {open && !disabled ? (
         <div className={`searchableAgentSelectMenu${openAbove ? ' openAbove' : ''}`}>
           <div className="searchableAgentSelectSearch">
             <input

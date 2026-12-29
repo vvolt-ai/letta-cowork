@@ -28,13 +28,13 @@ test('uses the local account profile and skills without putting Cowork device st
     listener = await launchBundledLettaListener({ cli, dataRoot, userHome }, { owner, name: 'Mac' },
       new AbortController().signal, () => {});
     const home = await realpath(userHome);
-    const workDirectory = await realpath(join(dataRoot, owner));
     let receipt;
     for (let i = 0; i < 100 && !receipt; i++) {
-      receipt = await readFile(join(workDirectory, 'receipt.json'), 'utf8').then(JSON.parse).catch(() => undefined);
+      receipt = await readFile(join(home, 'receipt.json'), 'utf8').then(JSON.parse).catch(() => undefined);
       if (!receipt) await delay(10);
     }
     assert.deepEqual(receipt, { args: ['server', '--computer-name=Mac', '--skills', join(home, '.letta', 'skills')], home });
+    assert.match(await readFile(join(dataRoot, owner, 'device-id'), 'utf8'), /^[a-f0-9-]{36}$/);
   } finally {
     if (listener) {
       listener.stop();

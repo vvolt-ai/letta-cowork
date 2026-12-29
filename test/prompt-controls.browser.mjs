@@ -19,11 +19,19 @@ try{
  const settings=page.getByRole('button',{name:'Composer settings',exact:true});
  const settingsPanel=page.getByRole('group',{name:'Composer settings',exact:true});
  const reasoning=page.getByRole('checkbox',{name:'Show reasoning in chat',exact:true});
- const permission=page.locator('select[title="Choose how Vera handles tool approvals"]');
+ const permission=page.getByRole('combobox',{name:'Tool approval mode',exact:true});
+ const effort=page.getByRole('combobox',{name:'Reasoning effort',exact:true});
+ const computer=page.getByRole('button',{name:'Execution computer: This computer',exact:true});
  await model.waitFor();await page.waitForFunction(()=>window.promptFixture.snapshot().model==='fixture/model-a');
  const dictationLanguage=page.getByRole('combobox',{name:'Dictation language',exact:true});
  assert.equal(await settingsPanel.count(),0);
+ assert.equal(await permission.count(),0);
+ assert.equal(await effort.isVisible(),true);
  await settings.focus();await page.keyboard.press('Enter');await page.keyboard.press('Tab');
+ assert.equal(await permission.evaluate(el=>el===document.activeElement),true);
+ assert.equal(await settingsPanel.getByRole('combobox',{name:'Tool approval mode'}).count(),1);
+ assert.equal(await settingsPanel.getByRole('combobox',{name:'Reasoning effort'}).count(),0);
+ await page.keyboard.press('Tab');
  assert.equal(await dictationLanguage.evaluate(el=>el===document.activeElement),true);
  assert.equal(await dictationLanguage.inputValue(),'en');
  for(const [label,code] of [['Spanish','es'],['French','fr'],['German','de']]){
@@ -34,9 +42,9 @@ try{
  assert.equal(await settingsPanel.count(),0);
  assert.equal(await settings.evaluate(el=>el===document.activeElement),true);
  const assertFooter = async () => {
-  const [modelBox,permissionBox,settingsBox]=await Promise.all([model.boundingBox(),permission.boundingBox(),settings.boundingBox()]);
-  assert(modelBox.x+modelBox.width<=permissionBox.x);assert(permissionBox.x+permissionBox.width<=settingsBox.x);
-  assert(Math.abs(modelBox.y-permissionBox.y)<4);assert(Math.abs(settingsBox.y-permissionBox.y)<4);
+  const [modelBox,computerBox,effortBox,settingsBox]=await Promise.all([model.boundingBox(),computer.boundingBox(),effort.boundingBox(),settings.boundingBox()]);
+  assert(modelBox.x+modelBox.width<=computerBox.x);assert(computerBox.x+computerBox.width<=effortBox.x);assert(effortBox.x+effortBox.width<=settingsBox.x);
+  assert(Math.abs(modelBox.y-effortBox.y)<4);assert(Math.abs(computerBox.y-effortBox.y)<4);assert(Math.abs(settingsBox.y-effortBox.y)<4);
  };
  await assertFooter();
  assert.equal(await model.evaluate(el=>Boolean(el.closest('.promptControls'))),true);
@@ -63,7 +71,8 @@ try{
  assert(await prompt.evaluate(el=>parseFloat(el.style.height)<168));
  await settings.click();await reasoning.uncheck();assert.equal(await reasoning.isChecked(),false);await reasoning.check();
  await prompt.click();assert.equal(await settingsPanel.count(),0);
- await permission.selectOption('standard');assert.equal((await page.evaluate(()=>window.promptFixture.snapshot())).permission,'standard');await permission.selectOption('unrestricted');
+ await settings.click();await permission.selectOption('standard');assert.equal((await page.evaluate(()=>window.promptFixture.snapshot())).permission,'standard');await permission.selectOption('unrestricted');
+ await prompt.click();
  assert((await page.evaluate(()=>window.typingMetrics.writes))>0,'actual preference changes must still persist');
  console.log(JSON.stringify({typingMetrics,verified:['no preference writes while typing','single resize path','multiline grows and shrinks','changed preferences still persist']}));
  await model.click();await page.getByRole('tab',{name:/BYOK/}).click();
@@ -100,22 +109,20 @@ try{
  const menu=await page.getByRole('region',{name:'Available models'}).boundingBox();assert(menu.x>=-1);assert(menu.x+menu.width<=1441);
  await page.keyboard.press('Escape');
  assert.deepEqual(await page.evaluate(()=>window.promptFixture.snapshot().calls),[]);assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
- const effort=page.getByRole('combobox',{name:'Reasoning effort',exact:true});
- await settings.click();
  assert.equal(await effort.isDisabled(),true);
  await model.click();await search.fill('Personal model Sol');await search.press('Enter');
- await settings.click();
  await effort.locator('option[value="medium"]').waitFor({state:'attached'});
  assert.deepEqual(await effort.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','medium']);
  await model.click();await search.fill('Fixture model B');await search.press('Enter');
- await settings.click();
  assert.deepEqual(await effort.locator('option').evaluateAll(options=>options.map(option=>option.value)),['','low','medium','high','xhigh','max']);
  await effort.selectOption({label:'Extra High'});await effort.selectOption({label:'Max'});
+ await settings.click();await permission.selectOption('strict');
  assert.equal(await reasoning.isChecked(),true,'effort does not change the activity display preference');
  await prompt.fill('Use max effort on the fixture');await prompt.press('Enter');
  await page.waitForFunction(()=>window.promptFixture.snapshot().calls.length===1);
  const submitted=await page.evaluate(()=>window.promptFixture.submission(0));
  assert.equal(submitted.payload.reasoningEffort,'max');assert.equal(submitted.payload.model,'EngineeringChatGPT/gpt-6.1-sol');
+ assert.equal(submitted.payload.permissionMode,'strict');
  await page.evaluate(()=>window.promptFixture.receipt(0,'accepted'));
  await model.click();assert.equal(await page.getByRole('tab',{name:/Recent/}).count(),0);
  assert.equal(await page.evaluate(()=>Object.keys(localStorage).some(key=>key.startsWith('cowork:recent-models:'))),false);
@@ -135,6 +142,7 @@ try{
  assert.equal((await page.evaluate(()=>window.promptFixture.submission(0))).payload.prompt,'Start the active turn\nSecond line\nThird line');
  await page.evaluate(()=>window.promptFixture.receipt(0,'accepted'));
  await page.getByRole('button',{name:'Stop session'}).waitFor();
+ await settings.click();assert.equal(await permission.isDisabled(),true);await prompt.click();
  await prompt.fill('First waiting message');await prompt.press('Enter');await prompt.pressSequentially('Queue line two');
  assert.equal(await page.evaluate(()=>window.promptFixture.snapshot().calls.length),1);
  await prompt.press('Meta+Enter');
@@ -188,5 +196,5 @@ try{
  assert.equal(imageOnly.payload.attachments[0].url,'');
  assert.equal(imageOnly.payload.attachments[0].previewUrl,`data:image/png;base64,${png}`);
  assert.deepEqual(errors,[]);assert.deepEqual(outside,[]);
- console.log(JSON.stringify({fixtureOnly:true,screenshots,verified:['single-row footer across wide and narrow layouts','keyboard access and Escape focus restoration for composer settings','drafts and permission controls','Hosted/BYOK groups and search','catalog-specific steps and exact Max payload','multiline keyboard entry, send and queue preserve line breaks','multiple accepted queued messages, keyboard edit, removal and dispatch','scoped image drafts and native image-only payload without upload','no local model history or live requests']}));
+ console.log(JSON.stringify({fixtureOnly:true,screenshots,verified:['single-row footer with inline reasoning effort across wide and narrow layouts','keyboard access and Escape focus restoration for composer settings','approval mode in settings with running-turn lockout and exact submit payload','Hosted/BYOK groups and search','catalog-specific steps and exact Max payload','multiline keyboard entry, send and queue preserve line breaks','multiple accepted queued messages, keyboard edit, removal and dispatch','scoped image drafts and native image-only payload without upload','no local model history or live requests']}));
 }finally{await browser?.close();try{process.kill(-server.pid,'SIGTERM');}catch{server.kill('SIGTERM');}}

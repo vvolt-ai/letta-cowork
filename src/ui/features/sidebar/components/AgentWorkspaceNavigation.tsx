@@ -140,14 +140,12 @@ export function AgentWorkspaceNavigation(props: Props) {
   const [favorites, setFavorites] = useState(() => ({
     scope: props.scopeKey,
     ids: readAgentFavorites(preferenceStorage, props.scopeKey),
-    showOnly: false,
     notice: '',
   }));
   const favoritesInScope = favorites.scope === props.scopeKey;
-  const showFavorites = favoritesInScope && favorites.showOnly;
   const favoriteIds = useMemo(() => new Set(favoritesInScope ? favorites.ids : []), [favoritesInScope, favorites.ids]);
   useEffect(() => {
-    setFavorites({ scope: props.scopeKey, ids: readAgentFavorites(preferenceStorage, props.scopeKey), showOnly: false, notice: '' });
+    setFavorites({ scope: props.scopeKey, ids: readAgentFavorites(preferenceStorage, props.scopeKey), notice: '' });
   }, [props.scopeKey, preferenceStorage]);
   const [agentUsage, setAgentUsage] = useState<AgentRecency>(() =>
     readAgentRecency(preferenceStorage, recencyScope),
@@ -175,7 +173,7 @@ export function AgentWorkspaceNavigation(props: Props) {
   }, [selected, activeId, activeAgent, recencyScope, props.suspended]);
   useEffect(() => {
     setAgentLimit(NAVIGATION_PAGE_SIZE);
-  }, [agentQuery, showFavorites]);
+  }, [agentQuery, props.scopeKey]);
   useEffect(() => {
     setChatLimit(NAVIGATION_PAGE_SIZE);
   }, [selected, allChats, chatQuery]);
@@ -259,13 +257,12 @@ export function AgentWorkspaceNavigation(props: Props) {
   );
   const catalogIds = useMemo(() => new Set(agents.map(item => item.id)), [agents]);
   const catalogIsCurrent = props.connected && !props.suspended && catalogScope === props.scopeKey;
-  const filteredAgents = available.filter(
-    (a) =>
-      (!showFavorites || (catalogIsCurrent && catalogIds.has(a.id) && favoriteIds.has(a.id))) &&
-      (!agentQuery.trim() || `${a.name} ${a.id} ${a.description ?? ''}`
-        .toLowerCase()
-        .includes(agentQuery.trim().toLowerCase())),
-  );
+  const isFavorite = (id: string) => catalogIsCurrent && catalogIds.has(id) && favoriteIds.has(id);
+  const query = agentQuery.trim().toLowerCase();
+  const filteredAgents = available
+    .filter(a => !query || `${a.name} ${a.id} ${a.description ?? ''}`.toLowerCase().includes(query))
+    // Keep the existing recency order within favorites and within other agents.
+    .sort((a, b) => Number(isFavorite(b.id)) - Number(isFavorite(a.id)));
   const chats = useMemo(
     () =>
       mergeNavigationChats(
@@ -303,7 +300,7 @@ export function AgentWorkspaceNavigation(props: Props) {
       : agent?.name || (selected ? 'Selected agent' : 'Choose an agent');
   const canUseFavorites = hasFavoriteScope(props.scopeKey) && favoritesInScope;
   const canFavoriteAgent = canUseFavorites && !allChats && catalogIsCurrent && catalogIds.has(selected);
-  const selectedIsFavorite = favoriteIds.has(selected);
+  const selectedIsFavorite = isFavorite(selected);
   const toggleFavorite = () => {
     if (!canFavoriteAgent || navigationDisabled) return;
     if (!selectedIsFavorite && favorites.ids.length >= MAX_FAVORITE_AGENTS) {
@@ -313,12 +310,6 @@ export function AgentWorkspaceNavigation(props: Props) {
     const ids = selectedIsFavorite ? favorites.ids.filter(id => id !== selected) : [...favorites.ids, selected];
     const saved = writeAgentFavorites(preferenceStorage, props.scopeKey, ids);
     setFavorites({ ...favorites, ids, notice: saved ? '' : 'Favorites could not be saved on this computer.' });
-  };
-  const setShowFavorites = (showOnly: boolean) => {
-    if (!canUseFavorites || navigationDisabled) return;
-    setAgentQuery('');
-    setAgentLimit(NAVIGATION_PAGE_SIZE);
-    setFavorites({ ...favorites, showOnly });
   };
   useEffect(() => {
     props.onSelectedAgentChange(selected, agent?.name);
@@ -382,17 +373,6 @@ export function AgentWorkspaceNavigation(props: Props) {
         >
           <Icon name='search' />
         </button>
-        {canUseFavorites && <button
-          type='button'
-          className='agentRailFavorites'
-          aria-label='Favorite agents'
-          aria-pressed={showFavorites}
-          title={showFavorites ? 'Show all agents' : 'Show favorite agents'}
-          onClick={() => setShowFavorites(!showFavorites)}
-          disabled={navigationDisabled}
-        >
-          <Icon name='star' />
-        </button>}
         <div className='agentRailList'>
           {filteredAgents.slice(0, agentLimit).map((a) => (
             <button
@@ -400,6 +380,7 @@ export function AgentWorkspaceNavigation(props: Props) {
               key={a.id}
               className='agentRailItem'
               aria-label={`Select agent ${a.name}`}
+              aria-description={isFavorite(a.id) ? 'Favorite agent' : undefined}
               aria-pressed={!allChats && selected === a.id}
               title={a.name}
               onClick={() => selectAgent(a.id)}
@@ -407,6 +388,7 @@ export function AgentWorkspaceNavigation(props: Props) {
             >
               <AgentThumbnail key={JSON.stringify([props.scopeKey, a.id])} agentId={a.id} name={a.name}
                 load={!props.suspended && props.connected && catalogScope === props.scopeKey && catalogIds.has(a.id)} revision={revision} />
+              {isFavorite(a.id) && <span className='agentRailFavoriteBadge' aria-hidden='true'><Icon name='star' /></span>}
             </button>
           ))}
           {filteredAgents.length > agentLimit ? (
@@ -476,11 +458,8 @@ export function AgentWorkspaceNavigation(props: Props) {
             <span role='alert'>
               {agentError} <button onClick={() => setRevision((v) => v + 1)}>Retry</button>
             </span>
-          ) : showFavorites && !filteredAgents.length ? (
-            <span role='status'>
-              {!catalogIsCurrent ? 'Connect to view favorite agents. ' : agentQuery.trim() ? 'No matching favorites. ' : favoriteIds.size ? 'No saved favorites are available in this catalog. ' : 'No favorite agents yet. '}
-              <button type='button' onClick={() => setShowFavorites(false)} disabled={navigationDisabled}>Browse all agents</button>
-            </span>
+          ) : query && !filteredAgents.length ? (
+            <span role='status'>No matching agents.</span>
           ) : !available.length ? (
             <span>No agents available.</span>
           ) : null}

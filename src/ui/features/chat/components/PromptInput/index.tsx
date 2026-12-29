@@ -18,7 +18,7 @@ import { PromptTextArea } from "./PromptTextArea";
 import { QueuedMessageList, type QueuedMessageListHandle } from './QueuedMessageList';
 import { SlashCommandSuggestions } from "./SlashCommandSuggestions";
 import { buildTextWithLinks } from "./utils/formatPrompt";
-import { composerDraftKey, useAppStore, type AppState, type PermissionMode } from "../../../../store/useAppStore";
+import { composerDraftKey, useAppStore, type AppState } from "../../../../store/useAppStore";
 import { VoiceMode } from '../VoiceMode';
 import { sendProgress, sendProgressLabel, useSendProgress } from '../../../../utils/send-progress';
 import type { ChatReasoningEffort } from '../../../../../shared/chat-reasoning-effort';
@@ -27,6 +27,9 @@ import type { ChatAttachment, ClientEvent, MessageContentItem } from "../../../.
 
 const MAX_HEIGHT = 168;
 const MIN_HEIGHT = 44;
+const EFFORT_LABEL: Record<ChatReasoningEffort, string> = {
+  none: 'Off', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra High', max: 'Max',
+};
 
 function resizePromptArea(textarea: HTMLTextAreaElement) {
   textarea.style.height = 'auto';
@@ -159,6 +162,7 @@ export const PromptInput = memo(function PromptInput({
     setSelectedModel,
   });
   const supportedEfforts = allModels.find((model) => model.name === selectedModel)?.reasoningEfforts ?? [];
+  const availableEfforts = modelsLoading ? [] : supportedEfforts;
   const effort = effortChoice?.scope === effortScope && effortChoice.model === selectedModel &&
     effortChoice.value !== undefined && supportedEfforts.includes(effortChoice.value)
     ? effortChoice.value : undefined;
@@ -367,31 +371,24 @@ export const PromptInput = memo(function PromptInput({
             hasSelectedModelOption={hasSelectedModelOption} modelsLoading={modelsLoading} onSelectModel={handleSelectModel} />
           <ComputerPicker key={JSON.stringify([scope, activeConnectionId])} connectionId={activeConnectionId}
             deviceId={computerDeviceId} disabled={disabled || isRunning || isUploading} select={selectComputer} />
-          <label className="relative ml-auto inline-flex min-w-0 max-w-[46%] items-center gap-1.5 rounded-lg px-1 text-xs text-muted hover:bg-[var(--color-surface-hover)]">
-            <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-              <path d="M12 3 5 6v5c0 4.7 2.8 8.1 7 10 4.2-1.9 7-5.3 7-10V6l-7-3Z" />
-              <path d="m9.5 12 1.6 1.6 3.6-3.8" />
-            </svg>
+          <div className='relative ml-auto min-w-0 max-w-[46%]'>
             <select
-              value={permissionMode}
-              onChange={(event) => setPermissionMode(event.target.value as PermissionMode)}
-              disabled={isRunning}
-              className="h-8 min-w-0 truncate appearance-none bg-transparent pr-4 text-xs font-medium text-ink-600 transition hover:text-ink-900 disabled:cursor-not-allowed disabled:opacity-60"
-              aria-label="Tool approval mode"
-              title="Choose how Vera handles tool approvals"
+              aria-label='Reasoning effort'
+              title={availableEfforts.length ? 'Reasoning effort' : 'Reasoning effort unavailable for this model'}
+              className='h-8 w-full min-w-0 truncate appearance-none rounded-lg bg-transparent pl-1.5 pr-5 text-xs font-medium text-ink-600 transition enabled:hover:bg-[var(--color-surface-hover)] enabled:hover:text-ink-900 disabled:opacity-60'
+              value={availableEfforts.length ? effort ?? '' : ''}
+              disabled={!availableEfforts.length}
+              onChange={(event) => setEffortChoice({ scope: effortScope, model: selectedModel, value: availableEfforts.find(level => level === event.target.value) })}
             >
-              <option value="standard">Default approvals</option>
-              <option value="acceptEdits">Auto-allow edits</option>
-              <option value="unrestricted">Full access</option>
-              <option value="strict">Strict approvals</option>
+              <option value=''>{availableEfforts.length ? 'Keep current effort' : 'Effort unavailable'}</option>
+              {availableEfforts.map(level => <option key={level} value={level}>{EFFORT_LABEL[level]}</option>)}
             </select>
             <svg viewBox="0 0 24 24" className="pointer-events-none absolute right-1 top-2.5 h-3 w-3 text-muted" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
               <path d="m7 10 5 5 5-5" />
             </svg>
-          </label>
+          </div>
           <ComposerSettings showReasoning={showReasoningInChat} onToggleReasoning={handleToggleReasoning}
-            supportedEfforts={modelsLoading ? [] : supportedEfforts} effort={effort}
-            onSelectEffort={(value) => setEffortChoice({ scope: effortScope, model: selectedModel, value })}
+            permissionMode={permissionMode} permissionDisabled={isRunning} onSelectPermissionMode={setPermissionMode}
             language={dictation.supported ? dictationLanguage : undefined} languageDisabled={dictation.phase !== 'idle'}
             onSelectLanguage={setDictationLanguage} multiline={multiline} onToggleMultiline={() => setMultiline(value => !value)} />
         </div>

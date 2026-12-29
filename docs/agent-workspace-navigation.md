@@ -2,16 +2,19 @@
 
 ## Conversation shortcuts and agent pictures
 
-- To save an agent, select it and click the star beside its name. The star in
-  the agent rail switches between Favorites and the normal recent-first list.
-  Click the star beside the name again to remove the agent. Only agent IDs are
+- To save an agent, select it and click the star beside its name. Favorites
+  appear at the top of the same agent rail, with a star on their avatar. Other
+  agents remain below them in recency order. Click the star beside the name
+  again to remove the agent from favorites. Only agent IDs are
   saved locally per signed-in workspace and user. Favorites never expose agents
   missing from the loaded catalog and do not sync with Letta's favorites.
-- **Pin conversation** in a row's menu keeps it ahead of recent results for the
-  current view. Pins are local to the signed-in workspace on this computer;
-  they store IDs only and never make uncataloged conversations accessible.
-- Use the pencil beside the chat title to rename it. Signed-in titles are local
-  to the workspace, survive restart, and do not rename the Letta Cloud conversation.
+- Hover or focus a conversation row to show **Pin/Unpin** and, for locally
+  managed chats, **Rename**. Pins keep chats ahead of recent results in the
+  current view. They store IDs only, stay local to the signed-in workspace on
+  this computer, and never make uncataloged conversations accessible.
+- Use the row pencil or the pencil beside the open chat title to rename it.
+  Signed-in titles are local to the workspace, survive restart, and do not
+  rename the Letta Cloud conversation.
 - Visible agents request their Letta profile picture through the same
   authenticated connection as the catalog. Missing, denied, or unsupported
   images retain the initials. No credential or arbitrary image URL is sent to
@@ -21,7 +24,7 @@ Source/date: Bhavesh approved the screenshot-based desktop navigation plan on202
 
 ## Layout and entry points
 
-The resizable sidebar has a narrow agent rail and an independently scrolling conversation column. The rail shows recent agents by default. Settings stays on the rail; workspace selection, logout, inbox and resume dialogs remain reachable. A new installation defaults to 336px total sidebar width; valid saved widths still apply.
+The resizable sidebar has a narrow agent rail and an independently scrolling conversation column. The rail shows favorites first, then recent agents. Settings stays on the rail; workspace selection, logout, inbox and resume dialogs remain reachable. A new installation defaults to 336px total sidebar width; valid saved widths still apply.
 
 Agents are fetched through the current authenticated listLettaAgents IPC. Cached session agents remain available for navigation, and All conversations retains unknown-agent/legacy sessions. Selecting an agent opens that agent's blank composer without creating a server conversation or mutating global environment configuration merely to browse. New chat uses the existing configuration/first-send flow with the correct selected agent. Creating work remains a human send action; an active previous request is not stopped by view selection. Vera Remote Access handles individual tools and is not a chat computer selector. A selectable computer requires a separately validated full-turn transport with approval, Stop, queue, account, and offline behavior preserved.
 
@@ -37,7 +40,7 @@ Electron conversation listing now follows the installed SDK's public after curso
 
 ## Recent-first ten-item lists (2026-11-16)
 
-At Bhavesh's follow-up request, the rail shows the10 most recently used agents first; Load more agents adds at most10 each time. Agent rank combines owner-scoped recent selection, cached conversation activity and the provider's last_run_completion when supplied by the existing IPC list. The currently selected agent stays reachable; entries without known usage fall back to stable name ordering rather than fabricated history. Only agent IDs/timestamps are persisted, capped at500 entries per user/workspace storage key; unavailable/corrupt storage does not block navigation or create agents not returned by the authorized catalog/cache.
+The rail shows 10 agents initially; Load more agents adds up to 10 each time. Catalog favorites are ranked before other agents, with the existing recency order within each group. Recency combines owner-scoped recent selection, cached conversation activity and the provider's last_run_completion when supplied by the existing IPC list; entries without known usage fall back to stable name ordering. Only agent IDs/timestamps are persisted, capped at 500 entries per user/workspace storage key; unavailable/corrupt storage does not block navigation or create agents not returned by the authorized catalog/cache.
 
 The conversation list likewise starts with10 recent rows and Load more conversations adds the next10. Search filters the full loaded metadata before taking the visible batch, so older results remain findable without expanding every page. Query/agent/workspace changes restart the visible count; same-scope Refresh preserves it and existing selection/drafts. This is incremental presentation over the already bounded metadata IPC loader, not a claim of lazy10-row network fetching. Browser fixtures cover25 agents,120 remote chats, exact10/20/page-tail counts, active-agent recency and searching beyond the first page.
 
