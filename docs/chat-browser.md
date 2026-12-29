@@ -1,7 +1,8 @@
 # Browser sharing in desktop chat
 
 In an existing **This computer** chat with a desktop agent, open the right pane.
-Enter an HTTPS address on **New tab** and press Enter. The website opens beside
+Enter an HTTPS address or a local dev URL such as `http://localhost:5173` on
+**New tab** and press Enter. The website opens beside
 chat, not in a separate Chrome window. Drag the divider to resize it (or use the
 arrow keys while the divider is focused). The tab strip can expand or close the
 pane and show Activity and permissions. Click, type, scroll and sign in directly
@@ -9,6 +10,13 @@ in the page.
 Resizing updates only the embedded view bounds; it doesn't navigate or reload.
 **Reload** is explicit. URL and loading indicators use browser events, not
 screenshot polling.
+
+Local previews also accept `127.0.0.1` and `[::1]`. The server must already be
+running. A preview stays on the exact scheme, host, and port you open, and loads
+only same-origin resources and matching hot-reload WebSockets. Another port or
+host requires a separate tab opening. The pane does not accept LAN URLs as local
+previews, and normal website URL rules are unchanged. Local tabs start unshared
+like any other tab; share only an app you intend the agent to inspect.
 
 Choose **Give this chat access**, then send a message in the same conversation.
 The agent can inspect visible text, navigate within the site, click, fill ordinary

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { BrowserWindow, Session, WebContentsView } from 'electron';
 import { getVeraCoworkApiClient } from '../api/index.js';
-import { chatBrowserTargetKey, chatBrowserUrl, isKnownChatBrowserClick, isKnownChatBrowserRoute } from './chat-browser-policy.js';
+import { chatBrowserTargetKey, chatBrowserUrl, isAllowedChatBrowserRequest, isKnownChatBrowserClick, isKnownChatBrowserRoute } from './chat-browser-policy.js';
 import { runEmbeddedBrowserProgram, type EmbeddedBrowserDocument, type EmbeddedBrowserTarget } from './chat-browser-view.js';
 import type { ChatBrowserBounds, ChatBrowserState, ChatBrowserTarget } from '../../shared/chat-browser.js';
 import type { ChatBrowserExecutor } from './client-tools/runners/chat-browser.js';
@@ -117,8 +117,7 @@ export async function openChatBrowser(owner: BrowserWindow, target: ChatBrowserT
     try {
       assertTab(tab);
       const dest = new URL(details.url);
-      const top = details.resourceType === 'mainFrame';
-      done({ cancel: top ? dest.protocol !== 'https:' || dest.origin !== tab.origin : !['https:', 'wss:'].includes(dest.protocol) });
+      done({ cancel: !isAllowedChatBrowserRequest(dest, url, details.resourceType === 'mainFrame') });
     } catch { done({ cancel: true }); }
   });
   const restrict = (event: { url: string; isMainFrame: boolean; preventDefault(): void }) => {

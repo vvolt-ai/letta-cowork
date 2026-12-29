@@ -1,8 +1,10 @@
 // Run with Electron after compiling desktop sources: this exercises a real WebContentsView.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { app, BrowserWindow } from 'electron';
-import { chatBrowserTargetKey, chatBrowserUrl, isKnownChatBrowserClick, isKnownChatBrowserRoute } from '../dist-electron/services/chat-browser-policy.js';
+import { WebSocketServer } from 'ws';
+import { chatBrowserTargetKey, chatBrowserUrl, isAllowedChatBrowserRequest, isKnownChatBrowserClick, isKnownChatBrowserRoute } from '../dist-electron/services/chat-browser-policy.js';
 import { captureChatBrowser, closeChatBrowser, openChatBrowser, readChatBrowserState, resizeChatBrowser, setChatBrowserNavigation, setChatBrowserParked, shareChatBrowser, snapshotChatBrowserGrant } from '../dist-electron/services/chat-browser.js';
 import { getClientToolsForWire } from '../dist-electron/services/client-tools/index.js';
 import { isDelegableDesktopTool } from '../dist-electron/libs/runner/sdk/child-tool-policy.js';
@@ -14,12 +16,26 @@ const schedules = 'https://app-vera.ngrok.app/workspace/schedules';
 void main();
 async function main() {
 let window;
+const localServers = [];
 let stage = 'Electron startup';
 const watchdog = setTimeout(() => { console.error(`Embedded browser fixture timed out during ${stage}`); app.exit(1); }, 25000);
 try {
   assert.equal(chatBrowserUrl('example.com').href, 'https://example.com/');
   assert.throws(() => chatBrowserUrl('file:///tmp/example'));
-  assert.throws(() => chatBrowserUrl('https://127.0.0.1/'));
+  assert.equal(chatBrowserUrl('localhost:5173/app').href, 'http://localhost:5173/app');
+  assert.equal(chatBrowserUrl('https://127.0.0.1:8443/').origin, 'https://127.0.0.1:8443');
+  assert.equal(chatBrowserUrl('[::1]:5173').origin, 'http://[::1]:5173');
+  for (const address of ['https://127.1:5173', 'http://2130706433', 'http://192.168.1.10:5173', 'http://example.com', 'https://example.com:5173', 'http://user:pass@localhost:5173', 'http://localhost:65536']) {
+    assert.throws(() => chatBrowserUrl(address), address);
+  }
+  const dev = chatBrowserUrl('localhost:5173');
+  const allows = (url, mainFrame = false) => isAllowedChatBrowserRequest(new URL(url), dev, mainFrame);
+  assert.equal(allows('ws://localhost:5173/hmr'), true);
+  assert.equal(allows('ws://localhost:5173/hmr', true), false);
+  assert.equal(allows('http://localhost:5174/'), false);
+  assert.equal(allows('http://127.0.0.1:5173/'), false);
+  assert.equal(allows('https://localhost:5173/'), false);
+  assert.equal(allows('blob:http://localhost:5173/synthetic', true), false);
   assert.equal(chatBrowserTargetKey(target), chatBrowserTargetKey({ ...target, connectionId: 'organization-default' }));
   const known = { tag: 'button', type: '', href: '', placement: 'vera-schedule-tab', label: 'Inbound webhook' };
   assert.equal(isKnownChatBrowserClick(new URL(schedules), known), true);
@@ -157,7 +173,66 @@ try {
   assert.equal(readChatBrowserState(window, target), undefined, 'An old account epoch cannot restore its page');
   closeChatBrowser(window, initial.id);
   assert.equal(window.contentView.children.includes(view), false);
-  console.log('Embedded Electron browser: opt-in navigation, write prompts, reset, input, resize, and revocation verified.');
+  stage = 'loopback preview';
+  const listen = async handler => {
+    const server = createServer(handler);
+    localServers.push(server);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    return server;
+  };
+  let outsideHits = 0;
+  const outsidePort = (await listen((_req, res) => { outsideHits++; res.end('Unexpected'); })).address().port;
+  const outside = `http://localhost:${outsidePort}`;
+  const localServer = await listen((request, response) => {
+    if (request.url === '/asset.js') {
+      response.writeHead(200, { 'content-type': 'application/javascript' });
+      response.end("document.querySelector('output').textContent = 'Local asset loaded';");
+    } else if (request.url === '/redirect') {
+      response.writeHead(302, { location: outside });
+      response.end();
+    } else {
+      response.writeHead(200, { 'content-type': 'text/html' });
+      response.end('<!doctype html><output>Local preview</output><script src="/asset.js"></script>');
+    }
+  });
+  const sockets = new WebSocketServer({ server: localServer });
+  sockets.on('connection', socket => { socket.send('fixture hmr'); socket.close(); });
+  const localOrigin = `http://localhost:${localServer.address().port}`;
+  const local = await openChatBrowser(window, target, localOrigin, {
+    identity: () => ({ actor: 'fixture', epoch }),
+    approve: async () => { approvals++; return approve; },
+  });
+  const localView = window.contentView.children.at(-1);
+  await once(localView.webContents, 'did-stop-loading', { signal: AbortSignal.timeout(8000) });
+  resizeChatBrowser(window, local.id, { x: 500, y: 100, width: 390, height: 500 });
+  assert.equal(await localView.webContents.executeJavaScript('document.querySelector("output").innerText'), 'Local asset loaded');
+  assert.equal(snapshotChatBrowserGrant(target.conversationId), undefined);
+  const hmr = await localView.webContents.executeJavaScript(`new Promise(resolve => {
+    const sock = new WebSocket('ws://' + location.host + '/hmr');
+    sock.onmessage = event => resolve(event.data);
+    sock.onerror = () => resolve('blocked');
+  })`);
+  assert.equal(hmr, 'fixture hmr');
+  assert.equal(await localView.webContents.executeJavaScript(`fetch(${JSON.stringify(outside)}, {mode:'no-cors'}).then(() => 'loaded', () => 'blocked')`), 'blocked');
+  shareChatBrowser(window, local.id, true);
+  const localRun = captureChatBrowser(target, snapshotChatBrowserGrant(target.conversationId));
+  assert.match((await localRun('ChatBrowserInspect', {}, sign)).output, /Local asset loaded/);
+  setChatBrowserNavigation(window, local.id, true);
+  const beforeLocal = approvals;
+  assert.equal((await localRun('ChatBrowserNavigate', { url: localOrigin + '/other' }, sign)).isError, true);
+  assert.equal(approvals, beforeLocal + 1, 'Local navigation does not inherit Vera’s approval shortcut');
+  assert.equal((await localRun('ChatBrowserNavigate', { url: outside }, sign)).isError, true);
+  assert.equal(approvals, beforeLocal + 1, 'Cross-port actions are blocked before prompting');
+  approve = true;
+  assert.equal((await localRun('ChatBrowserNavigate', { url: localOrigin + '/other' }, sign)).isError, false);
+  assert.equal(localView.webContents.getURL(), localOrigin + '/other');
+  assert.equal((await localRun('ChatBrowserNavigate', { url: localOrigin + '/redirect' }, sign)).isError, true);
+  assert.equal(outsideHits, 0, 'No cross-port request or redirect reaches the other server');
+  shareChatBrowser(window, local.id, false);
+  assert.equal((await localRun('ChatBrowserInspect', {}, sign)).isError, true);
+  closeChatBrowser(window, local.id);
+  console.log('Embedded Electron browser: public-site and local-preview navigation, assets, hot reload, approvals, and revocation verified.');
   clearTimeout(watchdog);
   window.destroy();
   app.exit(0);
@@ -166,5 +241,7 @@ try {
   console.error(error);
   window?.destroy();
   app.exit(1);
+} finally {
+  for (const server of localServers) server.close();
 }
 }

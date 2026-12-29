@@ -189,6 +189,7 @@ export function ChatBrowserPanel({ target, hidden, expanded, onExpand, onClose, 
         <input ref={locationInput} aria-label='Website URL' placeholder='Enter a URL' className='min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-neutral-500' value={address} onChange={event => setAddress(event.target.value)} disabled={!attached || busy} />
         <button className={address.trim() || busy ? button + ' text-xs' : 'sr-only'} disabled={!attached || busy || !address.trim()}>{busy ? 'Opening…' : 'Open'}</button>
       </form>
+      <p className='mx-auto mt-2 w-full max-w-[720px] px-4 text-xs text-neutral-500 dark:text-neutral-400'>Open an HTTPS website or a local dev server, e.g. localhost:5173.</p>
       {error && <p role='alert' className='mx-auto mt-3 w-full max-w-[720px] break-words text-sm text-red-700 dark:text-red-300'>{error}</p>}
       {page && parked && <div className='mx-auto mt-4 flex w-full max-w-[720px] flex-wrap items-center gap-2 text-xs'>
         <span className='min-w-0 flex-1 truncate'>{page.title || page.url}</span>
