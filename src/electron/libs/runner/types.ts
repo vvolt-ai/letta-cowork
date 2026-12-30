@@ -52,6 +52,8 @@ export type RunnerOptions = {
   content?: MessageContentItem[];
   voiceProgress?: boolean;
   keepWarm?: boolean;
+  /** Main-owned foreground chat grant; never read from renderer input. */
+  interactiveLocalMcp?: boolean;
   session: RunnerSession;
   resumeConversationId?: string;
   preferredAgentId?: string;

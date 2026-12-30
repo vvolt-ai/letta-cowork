@@ -74,7 +74,8 @@ export function emit(event: ServerEvent): void {
  * Waits for a real Letta conversation ID before creating/exposing the session.
  */
 export async function handleStartSession(
-    options: SessionStartOptions
+    options: SessionStartOptions,
+    fromWorkspace = false,
 ): Promise<void> {
     const { prompt, content, attachments, cwd, agentId, lettaConnectionId, model, permissionMode, title, background, isEmailSession } = options;
     clearAgentCache();
@@ -105,6 +106,7 @@ export async function handleStartSession(
 
         const handle = await runLetta({
             keepWarm: !background,
+            interactiveLocalMcp: fromWorkspace && !background && !isEmailSession,
             prompt: safePrompt,
             voiceProgress: options.voiceProgress === true && !background,
             content: content as MessageContentItem[] | undefined,

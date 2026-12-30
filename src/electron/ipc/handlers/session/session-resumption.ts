@@ -30,6 +30,7 @@ import { emitSendProgress } from './send-progress.js';
 export async function handleContinueSession(
     options: SessionContinueOptions,
     chatBrowserGrant?: string,
+    fromWorkspace = false,
 ): Promise<void> {
     const { sessionId: conversationId } = options;
 
@@ -159,6 +160,7 @@ export async function handleContinueSession(
 
             const handle = await runLetta({
                 keepWarm: true,
+                interactiveLocalMcp: fromWorkspace && !storedSession?.isEmailSession,
                 timing,
                 prompt: prompt ?? "",
                 voiceProgress: ready.voiceProgress === true,

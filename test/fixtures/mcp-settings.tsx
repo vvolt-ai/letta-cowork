@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { McpServerFormDialog } from '../../src/ui/features/settings/components/McpSettings/McpServerFormDialog';
+import { LocalMcpSettings } from '../../src/ui/features/settings/components/McpSettings/LocalMcpSettings';
+import type { LocalMcpConfig, LocalMcpServer } from '../../src/shared/local-mcp';
 import type { McpServer } from '../../src/ui/features/settings/components/McpSettings/types';
 import '../../src/ui/index.css';
 
@@ -20,11 +22,30 @@ const server = {
 } as McpServer;
 const fixture = {
   payloads: [] as unknown[],
+  localSaves: [] as LocalMcpServer[],
+  localRemovals: [] as string[],
+  confirmLocalRemoval: false,
   mode: 'ok',
   resolve: undefined as undefined | (() => void),
   open: (_edit: boolean) => {},
 };
-Object.assign(window, { mcpFixture: fixture });
+let local: LocalMcpConfig = { revision: 'fixture-0', servers: [] };
+Object.assign(window, { mcpFixture: fixture, electron: {
+  getLocalMcp: async () => local,
+  saveLocalMcp: async (revision: string, next: LocalMcpServer) => {
+    if (revision !== local.revision) throw Error('Fixture stale revision');
+    fixture.localSaves.push(next);
+    local = { revision: `fixture-${fixture.localSaves.length}`, servers: [next] };
+    return local;
+  },
+  removeLocalMcp: async (revision: string, name: string) => {
+    if (revision !== local.revision) throw Error('Fixture stale revision');
+    fixture.localRemovals.push(name);
+    if (!fixture.confirmLocalRemoval) return local;
+    local = { revision: 'fixture-removed', servers: local.servers.filter(server => server.name !== name) };
+    return local;
+  },
+} });
 function App() {
   const [open, setOpen] = useState(false),
     [editing, setEditing] = useState<McpServer | null>(null);
@@ -40,6 +61,7 @@ function App() {
       <h1>MCP fixture — no live API calls</h1>
       <button onClick={() => show(false)}>New MCP</button>
       <button onClick={() => show(true)}>Edit fixture</button>
+      <LocalMcpSettings />
       <McpServerFormDialog
         open={open}
         editing={editing}

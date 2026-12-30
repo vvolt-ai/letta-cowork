@@ -41,6 +41,8 @@ import { PlanModeManager } from '../plan-mode/mode-manager.js';
 import { buildTurnReminders, createReminderState } from '../plan-mode/reminders.js';
 import { buildSessionCapabilitiesReminder } from '../session-capabilities.js';
 import { DesktopNativeControls } from './native-controls.js';
+import { localMcpDefinitions, LocalMcpTurn } from '../../../services/local-mcp/session.js';
+import { isLocalMcpTool, LOCAL_MCP_CALL, LOCAL_MCP_LIST } from '../../../services/local-mcp/config.js';
 import { filterDelegatedVeraCatalog, isDelegableDesktopTool, isDelegableVeraTool, localChildVeraGateway, veraGateways, type ChildVeraApi } from './child-tool-policy.js';
 import {delegatedToolNames} from './tool-grants.js';
 import {admittedNativeTools,authorizeNativeTool,usesNativeAuto} from './native-tools.js';
@@ -87,6 +89,7 @@ export interface DesktopSdkSessionOptions {
   requireNativeConversationAdmission?: boolean;
   /** Interactive direct-Letta desktop chat only. */
   keepWarm?: boolean;
+  interactiveLocalMcp?: boolean;
   inheritedContext?: ToolRunContext;
   tools?: readonly string[];
   /** Legacy explicit limited-native override; normal sessions use Auto. Not model input. */
@@ -250,6 +253,7 @@ export class DesktopSdkSession {
   private aliasPrefix = 'cowork_' + randomUUID().replace(/-/g, '').slice(0, 10) + '_';
   private nativeSlot?: NativeTurnSlot;
   private warmKey?: string;
+  private localMcp?: LocalMcpTurn;
   private warmModel?: string;
   private warmMemoryVerified = false;
   private warmCwd?: string;
@@ -436,6 +440,7 @@ export class DesktopSdkSession {
 
   private warmEligibilityReason() {
     if (!this.options.keepWarm) return 'disabled';
+    if (this.localMcp) return 'local_mcp_enabled';
     if (this.scope?.config.source !== 'local') return 'not_direct_letta';
     if (!/^conv-[\w-]+$/.test(this._conversationId ?? '')) return 'not_named_conversation';
     if (this.options.chatBrowserGrant) return 'browser_shared';
@@ -573,6 +578,7 @@ export class DesktopSdkSession {
     const binding = this.binding;
     binding?.detach?.();
     this.ctrl.abort();
+    void this.localMcp?.close();
     this.wakeStream();
     const forget = () => {
       if (this.ownerKey && owners.get(this.ownerKey) === this) owners.delete(this.ownerKey);
@@ -680,6 +686,15 @@ export class DesktopSdkSession {
     if (reasoningEffort !== undefined && (!isChatReasoningEffort(reasoningEffort) || !model?.includes('/') || this.options.memoryDisabled))
       throw Error('SDK_MODEL_EFFORT_UNSUPPORTED_SETTINGS');
     this.scope = this.options.scope ?? captureDesktopSdkScope(this.options.lettaConnectionId);
+    if (this.options.interactiveLocalMcp && !this.options.inheritedContext && this.options.maxTurns === undefined && !this.options.tools) {
+      try {
+        const { captureLocalMcp } = await import('../../../services/local-mcp/settings.js');
+        this.checkOpen();
+        const grant = captureLocalMcp();
+        if (grant.servers.length) this.localMcp = new LocalMcpTurn(grant);
+      } catch { /* Unavailable local configuration does not block the chat. */ }
+      this.checkOpen();
+    }
     this.scheduler = schedulers.get(this.scope) ?? new SdkToolScheduler();
     schedulers.set(this.scope, this.scheduler);
     // A process default selects an agent only when creating a conversation.
@@ -1054,6 +1069,8 @@ export class DesktopSdkSession {
           let wireInput=input;
           if(decision.behavior==='allow'){
             const args=decision.updatedInput??operation.args;
+            if (isLocalMcpTool(operation.name) && json(args) !== json(operation.args))
+              return { behavior: 'deny', message: 'Local MCP approval cannot change the original arguments.' };
             if(operation.kind==='discovery')this.toolCatalog!.resolve(DESKTOP_DISCOVER,args,this.enabledDefinitions());
             else if(name===DESKTOP_INVOKE)this.toolCatalog!.validate(operation.name,args,this.enabledDefinitions());
             if(decision.updatedInput!==undefined)wireInput=name===DESKTOP_INVOKE?{toolName:operation.name,args}:args;
@@ -1154,7 +1171,7 @@ export class DesktopSdkSession {
       memfsEnabled: this.warmMemoryVerified,
     };
   }
-  private enabledDefinitions(){return getClientToolsForWire({nativeAuto:this.nativeAuto,chatBrowser:!!this.chatBrowser}).filter(tool=>!this.nativeNames.has(tool.name)&&(!this.options.tools||this.options.tools.includes(tool.name)));}
+  private enabledDefinitions(){return [...getClientToolsForWire({nativeAuto:this.nativeAuto,chatBrowser:!!this.chatBrowser}), ...(this.localMcp?.names.length ? localMcpDefinitions : [])].filter(tool=>!this.nativeNames.has(tool.name)&&(!this.options.tools||this.options.tools.includes(tool.name)));}
   private resolveTool(alias:string,input:unknown):DesktopOperation{
     const name=this.aliases.get(alias);if(!name||!this.toolCatalog)throw Error('Unregistered desktop tool.');
     return this.toolCatalog.resolve(name,input,this.enabledDefinitions());
@@ -1167,6 +1184,9 @@ export class DesktopSdkSession {
   }
   private async requestPermission(name: string, input: unknown, signal = this.ctrl.signal): Promise<CanUseToolResponse> {
     this.checkOpen();
+    if (isLocalMcpTool(name) && (this.planMode.getMode() === 'plan' ||
+        !this.localMcp?.names.includes((input as { server?: string })?.server ?? '')))
+      return { behavior: 'deny', message: 'Local MCP requires an enabled server and is unavailable in plan mode.' };
     const plan = this.planMode.checkPermission(name, input as Record<string, unknown>);
     if (plan.decision === 'deny')
       return { behavior: 'deny', message: plan.reason ?? 'Plan mode denied this tool.' };
@@ -1226,6 +1246,7 @@ export class DesktopSdkSession {
             isError: true,
           };
         const args = decision.updatedInput ?? operation.args;
+        if (isLocalMcpTool(name) && json(args) !== json(operation.args)) throw Error('Local MCP approval cannot change the original arguments.');
         if(operation.kind==='discovery'){
           this.toolCatalog!.resolve(DESKTOP_DISCOVER,args,this.enabledDefinitions());
           this.checkOpen();signal?.throwIfAborted();
@@ -1268,6 +1289,10 @@ export class DesktopSdkSession {
           const plan = this.planMode.checkPermission(name, args);
           if (plan.decision === 'deny') throw Error(plan.reason ?? 'Plan mode denied this tool.');
           if(this.aliases.get(alias)===DESKTOP_INVOKE)this.toolCatalog!.validate(name,args,this.enabledDefinitions());
+          if (isLocalMcpTool(name)) {
+            if (!this.localMcp || this.planMode.getMode() === 'plan') throw Error('Local MCP is unavailable.');
+            return this.localMcp.run(name, args, executionSignal);
+          }
           if (this.invokeManagedVera && ['VeraMcpListTools', 'VeraMcpCallTool'].includes(name)) {
             this.toolCatalog!.validate(name, args, this.enabledDefinitions());
             return this.invokeManagedVera(name, args, executionSignal);
@@ -1339,6 +1364,7 @@ export class DesktopSdkSession {
     const child = new DesktopSdkSession(
       {
         ...this.options,
+        interactiveLocalMcp: false,
         timing:undefined,
         scope: this.scope,
         agentId: request.agentId,
@@ -1411,6 +1437,9 @@ export class DesktopSdkSession {
         buildSessionCapabilitiesReminder({
           target: 'local', approvalMode: this.effectiveApprovalMode,
           nativeAuto: this.nativeAuto, exposedTools, planMode: this.planMode.getMode() === 'plan',
+          localMcpServers: this.planMode.getMode() !== 'plan' &&
+            ((exposedTools.has(LOCAL_MCP_LIST) && exposedTools.has(LOCAL_MCP_CALL)) ||
+            (exposedTools.has(DESKTOP_DISCOVER) && exposedTools.has(DESKTOP_INVOKE))) ? this.localMcp?.names : undefined,
           sharedTab: hasBrowserTools && !!this.chatBrowser && !!this.options.chatBrowserGrant &&
             !!captureChatBrowser({ agentId: this._agentId!, conversationId: this._conversationId!, connectionId: this.options.lettaConnectionId }, this.options.chatBrowserGrant),
         }),
@@ -1575,6 +1604,7 @@ export class DesktopSdkSession {
     if (this.shutdown) return this.shutdown;
     this.stopRequested = true;
     this.ctrl.abort();
+    void this.localMcp?.close();
     const operation = (async () => {
       const preparation =
         this.sendSettled ??
@@ -1656,6 +1686,7 @@ export class DesktopSdkSession {
     if (this.shutdown) return this.shutdown;
     this.closed = true;
     this.shutdown = (async () => {
+      await this.localMcp?.close();
       if (this.proof) this.controls!.assertSnapshot(this.proof);
       let clientClosed = false;
       try {

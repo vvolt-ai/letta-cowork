@@ -58,14 +58,14 @@ export async function handleSessionEvent(event: ClientEvent, fromWorkspace = fal
 
     if (event.type === "session.start") {
         emitSendProgress(event.payload, 'preparing');
-        await handleStartSession(event.payload as Parameters<typeof handleStartSession>[0]);
+        await handleStartSession(event.payload as Parameters<typeof handleStartSession>[0], fromWorkspace);
         return;
     }
 
     if (event.type === "session.continue") {
         emitSendProgress(event.payload, 'preparing');
         await handleContinueSession(event.payload as Parameters<typeof handleContinueSession>[0],
-            fromWorkspace ? snapshotChatBrowserGrant(event.payload.sessionId) : undefined);
+            fromWorkspace ? snapshotChatBrowserGrant(event.payload.sessionId) : undefined, fromWorkspace);
         return;
     }
 
@@ -83,7 +83,7 @@ export async function handleSessionEvent(event: ClientEvent, fromWorkspace = fal
             scope?.assertCurrent();
         }
         catch (error) { emitSendProgress(payload, 'failed'); throw error; }
-        await handleContinueSession(payload, chatBrowserGrant);
+        await handleContinueSession(payload, chatBrowserGrant, fromWorkspace);
         return;
     }
 

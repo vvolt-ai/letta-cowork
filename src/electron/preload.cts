@@ -106,6 +106,10 @@ electron.contextBridge.exposeInMainWorld("electron", {
 
   // Cowork settings
   getCodexWorker: () => electron.ipcRenderer.invoke('codex-worker:get'),
+  getLocalMcp: () => electron.ipcRenderer.invoke('local-mcp:get'),
+  removeLocalMcp: (revision: string, name: string) => electron.ipcRenderer.invoke('local-mcp:remove', revision, name),
+  saveLocalMcp: (revision: string, server: import('../shared/local-mcp.js').LocalMcpServer) =>
+    electron.ipcRenderer.invoke('local-mcp:save', revision, server),
   saveCodexWorker: (scope: string, settings: import('../shared/codex-worker.js').CodexWorkerSettings) =>
     electron.ipcRenderer.invoke('codex-worker:save', scope, settings),
   probeCodexWorker: (scope: string, settings: import('../shared/codex-worker.js').CodexWorkerSettings) =>

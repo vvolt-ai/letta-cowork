@@ -1,5 +1,15 @@
 # MCP create/edit parity
 
+## Local stdio MCP scope
+
+The desktop-only Local MCP panel is separate from Vera's HTTP/SSE editor. Its
+reviewed command/args stay in the current Cowork account's local app profile.
+Only interactive native SDK chats on **This computer** can use the local tools;
+Vera Server, registered computers, schedules and children do not inherit them.
+After explicit enablement, discovery and invocation follow the chat's normal
+approval mode and tool/session grants rather than a separate once-only rule.
+See `docs/mcp-settings.md` for the launch and approval boundaries.
+
 Source/date: Bhavesh, 2026-12-04. Level2 internal engineering; confirmed source comparison. Use current checkouts without worktrees; no commit/push/restart/live connector changes authorized.
 
 ## Baseline and approved scope

@@ -3,6 +3,7 @@ import { PersonalMcpAuthDialog, type PersonalAuthInput } from './PersonalMcpAuth
 
 import { McpServerFormDialog } from "./McpServerFormDialog";
 import { useMcpServers } from "./useMcpServers";
+import { LocalMcpSettings } from './LocalMcpSettings';
 
 import type { McpServer, UpdateMcpServerInput, CreateMcpServerInput } from "./types";
 
@@ -124,6 +125,7 @@ export function McpSettings() {
         </div>
       )}
 
+      <LocalMcpSettings />
       <McpServerFormDialog open={showForm} editing={editing} onClose={() => setShowForm(false)} onSubmit={handleSubmit} />
       {personalServer && <PersonalMcpAuthDialog key={personalServer.id} serverName={personalServer.name} request={personalRequest} onClose={() => setPersonalServer(null)} />}
     </div>

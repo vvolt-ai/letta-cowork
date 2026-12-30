@@ -49,6 +49,29 @@ try {
     await page.getByLabel('URL', { exact: true }).fill('https://example.invalid/mcp');
   };
   await page.goto(origin + '/test/fixtures/mcp-settings.html');
+  const local = page.getByRole('region', { name: 'Local MCP' });
+  await local.getByRole('button', { name: 'Add Local MCP' }).click();
+  await local.getByLabel('Paste one stdio MCP configuration').fill(JSON.stringify({ mcpServers: {
+    fixture: { command: 'fixture-cli', args: ['original'] },
+  } }));
+  await local.getByRole('button', { name: 'Review config' }).click();
+  const localSaves = () => page.evaluate(() => window.mcpFixture.localSaves);
+  assert.deepEqual(await localSaves(), []);
+  await local.getByLabel('Arguments (JSON array)').fill('["reviewed"]');
+  await local.getByRole('button', { name: 'Save Local MCP' }).click();
+  await local.getByText('Disabled', { exact: true }).waitFor();
+  assert.deepEqual((await localSaves())[0], { name: 'fixture', command: 'fixture-cli', args: ['reviewed'], enabled: false });
+  await local.getByRole('button', { name: 'Enable', exact: true }).click();
+  await local.getByText('Enabled', { exact: true }).waitFor();
+  assert.equal((await localSaves())[1].enabled, true);
+  const removeLocal = local.getByRole('button', { name: 'Remove fixture' });
+  await removeLocal.click();
+  await page.waitForFunction(() => window.mcpFixture.localRemovals.length === 1);
+  assert.equal(await removeLocal.isVisible(), true);
+  await page.evaluate(() => { window.mcpFixture.confirmLocalRemoval = true; });
+  await removeLocal.click();
+  await removeLocal.waitFor({ state: 'detached' });
+  assert.deepEqual(await page.evaluate(() => window.mcpFixture.localRemovals), ['fixture', 'fixture']);
   await open();
   assert.equal(await page.getByLabel('Share with workspace').isChecked(), true);
   assert.equal(await page.getByLabel('Enabled', { exact: true }).isChecked(), true);
@@ -164,6 +187,8 @@ try {
     JSON.stringify({
       verified: [
         'create/edit fields and sharing defaults',
+        'local stdio import stays disabled until a separate enable request',
+        'local removal preserves a cancelled entry and removes the confirmed entry',
         'explicit parse and manual overrides',
         'blank secret preservation',
         'OAuth HTTP/scopes',

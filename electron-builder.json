@@ -8,6 +8,7 @@
         "node_modules/@letta-ai/letta-agent-sdk/**/*",
         "node_modules/@vscode/ripgrep*/**/*",
         "node_modules/@letta-ai/letta-code/**/*",
+        "node_modules/@modelcontextprotocol/sdk/**/*",
         "node_modules/ws/**/*"
     ],
     "extraResources": [

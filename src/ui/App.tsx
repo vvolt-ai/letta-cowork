@@ -655,7 +655,7 @@ function FullApp() {
             <SuperAdminPanel onClose={() => setShowSettings(false)} />
           ) : settingsSection === "mcp-servers" ? (
             <InnerPageLayout title="MCP servers" description="Connect and manage external tool providers." onClose={() => setShowSettings(false)} contentWidthClassName="max-w-6xl">
-              <McpSettings />
+              <McpSettings key={`${user?.id ?? ''}:${user?.organizationId ?? ''}`} />
             </InnerPageLayout>
           ) : settingsSection === "runtime-secrets" ? (
             <InnerPageLayout title="Runtime secrets" description="Manage encrypted values available to your agent tools." onClose={() => setShowSettings(false)} contentWidthClassName="max-w-5xl">

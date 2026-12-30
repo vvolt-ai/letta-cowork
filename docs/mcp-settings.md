@@ -13,6 +13,36 @@ The desktop editor follows the normal web MCP form in `ai-platform/services/cowo
 
 ## Credentials and lifecycle
 
+### Local MCP (desktop only)
+
+In **Settings → MCP Servers → Local MCP**, paste a single stdio entry under
+`mcpServers`, review the exact command and arguments, then save it. Saving does
+not start the process. Enable the entry explicitly; enabling or editing an
+enabled command requires local confirmation. Local chats on **This computer**
+can discover and invoke it with `LocalMcpListTools` and `LocalMcpCallTool`.
+Discovery and invocation follow the chat's normal approval mode. Full Access
+does not prompt per call. Standard, Auto-allow edits, and Strict use their
+normal prompts and honor tool/session grants; arbitrary Local MCP calls are not
+classified as read-only or as built-in edits, and discovery may start a process.
+An **Always allow** grant applies to the Cowork gateway (for example,
+`LocalMcpCallTool`), not just the specific MCP operation shown in the prompt.
+The command runs with your OS account's privileges, not in a sandbox; only
+enable software you trust. Prefer a pinned version instead of `@latest`.
+
+Command and argument configuration stays in the local app profile, scoped to
+the signed-in Cowork account. Do not put credentials in command arguments.
+The process receives a limited OS environment, not Cowork credentials or agent
+secrets. There is no env/HTTP import in this local panel. It is not available to
+Vera Server, registered computers, background turns, or subagents. Cowork starts
+the connection on the first permitted discovery and closes it when the turn is
+released; the server may start its own subprocesses under your OS account. Local
+MCP results deliberately returned to the agent can be sent to the model provider.
+Use **Remove** and confirm the named server to forget its configuration on
+this computer. It does not uninstall the program or affect Vera connectors.
+Editing, disabling, or removing a server invalidates the current Local MCP
+turn grant; it does not undo an operation that has already started. No
+automatic call replay.
+
 ### My credentials (personal static-token override)
 
 Desktop and web MCP settings offer **My credentials** on every visible connector, including shared rows with `canManage: false`. For HTTPS HTTP/SSE connectors using static/no authentication, a signed-in user can save a write-only personal token for the server's configured authentication header (default `Authorization`), or explicitly remove their override with **Use shared credentials**. Include `Bearer ` when the provider requires it. OAuth still uses the existing per-user Connect flow; trusted Vera runtime identities are not replaceable.
@@ -36,5 +66,10 @@ The drawer blocks dismissal and duplicate submissions while saving. Failed/uncer
 ## Validation
 
 `bun test test/mcp-settings-form.test.ts` checks defaults, import/manual-edit precedence, write-only credentials, validation and payloads. `node test/mcp-settings.browser.mjs` exercises the real component/theme with in-memory fake saves, including mobile geometry and lifecycle guards. Browser fixtures require an already-installed Playwright/Chrome; they do not use live connector credentials or APIs.
+
+After Electron compilation, run `node --test test/local-mcp.test.mjs` and
+`bun test test/local-mcp-form.test.ts` for the synthetic stdio handshake,
+approval modes and grants, revocation, and disabled-by-default import. These tests do
+not install or run Desktop Commander.
 
 See `.cowork/memory/mcp-settings-parity.md` for the dated implementation receipt. Desktop and web production bundles are validated in temporary output directories rather than overwriting existing generated output.

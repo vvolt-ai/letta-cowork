@@ -161,6 +161,9 @@ interface Window {
     // Cowork Settings
     getCoworkSettings: () => Promise<any>;
     getCodexWorker: () => Promise<import('../shared/codex-worker.js').CodexWorkerConfiguration>;
+    getLocalMcp: () => Promise<import('../shared/local-mcp.js').LocalMcpConfig>;
+    removeLocalMcp: (revision: string, name: string) => Promise<import('../shared/local-mcp.js').LocalMcpConfig>;
+    saveLocalMcp: (revision: string, server: import('../shared/local-mcp.js').LocalMcpServer) => Promise<import('../shared/local-mcp.js').LocalMcpConfig>;
     saveCodexWorker: (scope: string, settings: import('../shared/codex-worker.js').CodexWorkerSettings) => Promise<import('../shared/codex-worker.js').CodexWorkerConfiguration>;
     probeCodexWorker: (scope: string, settings: import('../shared/codex-worker.js').CodexWorkerSettings) => Promise<import('../shared/codex-worker.js').CodexWorkerDiagnostic>;
     updateCoworkSettings: (updates: any) => Promise<any>;

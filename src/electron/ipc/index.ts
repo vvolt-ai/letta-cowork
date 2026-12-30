@@ -31,6 +31,7 @@ import { registerChatBrowserHandlers } from './handlers/chat-browser-handlers.js
 import { registerVoicePlaybackHandlers } from './handlers/voice-playback-handlers.js';
 import { registerVoiceTranscriptionHandlers } from './handlers/voice-transcription-handlers.js';
 import { registerCodexWorkerHandlers } from './handlers/codex-worker-handlers.js';
+import { registerLocalMcpHandlers } from './handlers/local-mcp-handlers.js';
 import { registerSkillSyncHandlers } from "./handlers/skill-sync-handlers.js";
 import { registerAgentMigrationHandlers } from "./handlers/agent-migration-handlers.js";
 import { getLettaEnvConfig, updateLettaEnvConfig, type LettaEnvConfig } from "../services/env/index.js";
@@ -582,6 +583,7 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
     registerVoicePlaybackHandlers();
     registerVoiceTranscriptionHandlers();
     registerCodexWorkerHandlers(mainWindow);
+    registerLocalMcpHandlers();
     registerSkillSyncHandlers();
     registerAgentMigrationHandlers();
     registerLivePatchHandlers();

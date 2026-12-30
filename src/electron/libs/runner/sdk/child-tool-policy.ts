@@ -1,5 +1,6 @@
 import type { getVeraCoworkApiClient } from '../../../api/index.js';
 import { CHAT_BROWSER_TOOLS } from '../../../services/chat-browser-policy.js';
+import { isLocalMcpTool } from '../../../services/local-mcp/config.js';
 
 export type ChildVeraApi = Pick<ReturnType<typeof getVeraCoworkApiClient>,
   'isAuthenticated' | 'mcpFetchVisibleTools' | 'mcpInvokeVisibleTool'>;
@@ -15,7 +16,7 @@ const ownerOnly = new Set([
   'CodeDiagnostics', 'CodeFormatFiles', 'CodeOrganizeImports', 'Git',
 ]);
 export function isDelegableDesktopTool(name: string) {
-  return !ownerOnly.has(name) && !/^(?:agent|task|dispatch|handoff|sendagentmessage)$/i.test(name);
+  return !ownerOnly.has(name) && !isLocalMcpTool(name) && !/^(?:agent|task|dispatch|handoff|sendagentmessage)$/i.test(name);
 }
 
 export function isDelegableVeraTool(name: string) {
