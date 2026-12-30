@@ -1,5 +1,23 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-30
+
+Letta Code **0.34.130** / Agent SDK **0.8.124** replace 0.34.128 / 0.8.122.
+The SDK peer is `>=0.34.130 <0.35.0`. Letta Client 1.12.1, Electron, and Node
+requirements are unchanged. npm integrity and Git tags match Code revision
+`02d303efe664c57042e80932614488447a5b8761` and SDK revision
+`4606ae5799c8bb8b1d76c675b36afcad99531e97`.
+
+Stock payload SHA-256: `ae0a17bd548d257f14f635602625b509a4f08cdfa77ee39acfed04a1ae0d8ef1`.
+Prepared payload SHA-256: `970b9374bfa72d9831f5c06e4f127a127696f7e25401f8f28d1e99ece3bd399f`.
+All managed patch anchors match and preparation is idempotent. The Code release
+fixes provider-timeout replay and listener eviction during recorded recovery.
+Local MCP settings and grants are unchanged by this dependency upgrade.
+
+On Node 24.22.3, a frozen Bun install, Electron and renderer builds, and
+136 focused tests passed, with one Windows-only test skipped on macOS. The
+running app and registered listener were not restarted.
+
 ## Paired runtime upgrade — 2026-12-29
 
 Letta Code **0.34.128** / Agent SDK **0.8.122** replace 0.34.126 / 0.8.120.

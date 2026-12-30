@@ -144,7 +144,14 @@ After a separately authorized app restart/new session, check only
 for an authorized read-only count. No real credentials, production reads, memory
 cleanup, restart, commit, push or deployment are part of the source tests.
 
-## Current pair — 2026-12-29 (activation separate)
+## Current pair — 2026-12-30 (activation separate)
+
+Cowork pins Letta Code **0.34.130** and Agent SDK **0.8.124** (Code peer
+`>=0.34.130 <0.35.0`). The native handshake, pool key, and guarded MemFS,
+Codex, and child-tool patch fingerprints use this exact Code release.
+See [dependency maintenance](dependency-maintenance.md).
+
+## Previous pair — 2026-12-29 (historical receipt)
 
 Cowork pins Letta Code **0.34.128** and Agent SDK **0.8.122** (Code peer
 `>=0.34.128 <0.35.0`). The native handshake, pooled host identity, and managed
