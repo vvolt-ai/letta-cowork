@@ -27,12 +27,15 @@ app
       });
       let snooze,
         opened = 0,
+        stagedOpened = 0,
+        verified = 0,
         requests = 0;
       const service = new DesktopUpdateService({
         version: '1.0.2',
         platform: 'darwin',
         arch: 'arm64',
         isPackaged: true,
+        variant: 'full',
         now: Date.now,
         scope: () => ({
           key: 'isolated-fixture',
@@ -47,6 +50,7 @@ app
                 platform: 'darwin',
                 arch: 'arm64',
                 format: 'dmg',
+                variant: 'full',
                 notes: 'Fixture only',
                 publishedAt: '2020-01-01T00:00:00Z',
                 sha256: 'a'.repeat(64),
@@ -62,6 +66,11 @@ app
         openDownload: async () => {
           opened++;
         },
+        stage: async () => ({
+          verify: async () => { verified++; },
+          open: async () => { stagedOpened++; },
+          discard: async () => {},
+        }),
         emit: (state) => window.webContents.send('desktop-updates:state', state),
       });
       unwire = registerUpdateIpc(
@@ -73,18 +82,22 @@ app
       );
       await window.loadURL(url);
       const result = await window.webContents.executeJavaScript(
-        `(async()=>{const events=[];const off=window.electron.onDesktopUpdateState(state=>events.push(state.status));const available=await window.electron.checkDesktopUpdates(true);const dismissed=await window.electron.dismissDesktopUpdate('1.0.3');const checked=await window.electron.checkDesktopUpdates(true);const download=await window.electron.downloadDesktopUpdate('1.0.3');off();return {available,dismissed,checked,download,events,node:typeof require};})()`,
+        `(async()=>{const events=[];const off=window.electron.onDesktopUpdateState(state=>events.push(state.status));const available=await window.electron.checkDesktopUpdates(true);const dismissed=await window.electron.dismissDesktopUpdate('1.0.3');const checked=await window.electron.checkDesktopUpdates(true);const download=await window.electron.downloadDesktopUpdate('1.0.3','browser');const beforeOpen=await window.electron.getDesktopUpdateState();const install=await window.electron.downloadDesktopUpdate('1.0.3','installer');off();return {available,dismissed,checked,download,beforeOpen,install,events,node:typeof require};})()`,
       );
       assert.equal(result.available.status, 'available');
       assert.equal(result.available.showPrompt, true);
       assert.equal(result.dismissed.showPrompt, false);
       assert.equal(result.checked.showPrompt, true);
       assert.equal(result.download.opened, true);
+      assert.equal(result.beforeOpen.backgroundDownload, 'ready');
+      assert.equal(result.install.opened, true);
       assert.equal(result.node, 'undefined');
       assert.ok(result.events.includes('available'));
       assert.ok(!JSON.stringify(result.available).includes('https://'));
       assert.equal(opened, 1);
-      assert.equal(requests, 2);
+      assert.equal(stagedOpened, 1);
+      assert.equal(verified, 1);
+      assert.equal(requests, 3);
       console.log(
         JSON.stringify({
           updatePreload: true,
@@ -93,6 +106,8 @@ app
           snooze: true,
           manualCheck: true,
           downloadExplicit: true,
+          installerExplicit: true,
+          installerActuallyOpened: false,
           browserActuallyOpened: false,
         }),
       );

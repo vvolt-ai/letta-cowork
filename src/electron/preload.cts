@@ -12,7 +12,7 @@ electron.contextBridge.exposeInMainWorld("electron", {
   getDesktopUpdateState: () => ipcInvoke('desktop-updates:get'),
   checkDesktopUpdates: (manual = true) => ipcInvoke('desktop-updates:check',manual),
   dismissDesktopUpdate: (version:string) => ipcInvoke('desktop-updates:dismiss',version),
-  downloadDesktopUpdate: (version:string) => ipcInvoke('desktop-updates:download',version),
+  downloadDesktopUpdate: (version:string, action?: 'browser' | 'installer' | 'restart') => ipcInvoke('desktop-updates:download',version,action),
   onDesktopUpdateState: (callback:(state:DesktopUpdateState)=>void) => ipcOn('desktop-updates:state',callback),
 
   // Letta Agent IPC APIs
@@ -324,6 +324,7 @@ electron.contextBridge.exposeInMainWorld("electron", {
   chatBrowserBounds: (id: string, bounds: import('../shared/chat-browser.js').ChatBrowserBounds | null, panel: string) => electron.ipcRenderer.invoke('chat-browser:bounds', id, bounds, panel),
   chatBrowserPark: (id: string, parked: boolean, panel: string) => electron.ipcRenderer.invoke('chat-browser:park', id, parked, panel),
   chatBrowserReload: (id: string, panel: string) => electron.ipcRenderer.invoke('chat-browser:reload', id, panel),
+  chatBrowserOpenDevTools: (id: string, panel: string) => electron.ipcRenderer.invoke('chat-browser:devtools', id, panel),
   onChatBrowserState: (callback: (state: import('../shared/chat-browser.js').ChatBrowserState) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: import('../shared/chat-browser.js').ChatBrowserState) => callback(state);
     electron.ipcRenderer.on('chat-browser:state', listener);

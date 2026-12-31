@@ -204,6 +204,7 @@ export function ChatBrowserPanel({ target, hidden, expanded, onExpand, onClose, 
       <div className='flex min-h-10 shrink-0 flex-wrap items-center gap-x-2 gap-y-1 border-b border-black/[.07] px-3 py-1 text-xs dark:border-white/10'>
         <button type='button' className={iconButton} title='Reload' aria-label='Reload' onClick={() => void act((tabId, token) => window.electron.chatBrowserReload(tabId, token))} disabled={page.loading}><Icon name='reload' /></button>
         <span className='min-w-0 flex-1 truncate text-neutral-500 dark:text-neutral-400' title={page.url} role='status'>{page.loading ? 'Loading page…' : page.url}</span>
+        {window.electron.chatBrowserOpenDevTools && <button type='button' className={button} title='Open DevTools for this page' onClick={() => void act((tabId, token) => window.electron.chatBrowserOpenDevTools!(tabId, token))} disabled={page.loading || !attached}>Inspect page</button>}
         <button type='button' className={button} onClick={() => void toggleShare()} disabled={shareBusy || (!page.shared && (page.loading || !!page.error))}>{page.shared ? 'Disconnect chat' : 'Give this chat access'}</button>
         {page.shared && window.electron.chatBrowserAllowNavigation && <label title='Skips approval for recognized read-only navigation in this tab. Other actions still ask.' className='flex shrink-0 items-center gap-1.5 py-1'>
           <input type='checkbox' checked={page.allowNavigation} disabled={navigationBusy || shareBusy} onChange={event => void setNavigation(event.target.checked)} />

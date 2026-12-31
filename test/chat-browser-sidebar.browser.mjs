@@ -17,6 +17,7 @@ try {
   const calls = () => page.evaluate(() => window.browserFixtureCalls);
   const input = page.getByRole('textbox', { name: 'Website URL' });
   await page.locator('[data-browser-new-tab]').waitFor();
+  assert.equal(await button('Inspect page').count(), 0);
   await button('Page').click();
   assert.ok(await input.evaluate(element => document.activeElement === element));
   const blankBounds = await input.boundingBox();
@@ -44,6 +45,8 @@ try {
   page.once('dialog', dialog => dialog.dismiss());
   await button('Give this chat access').click();
   assert.deepEqual((await calls()).filter(call => call[0] !== 'bounds').map(call => call[0]), ['open']);
+  await button('Inspect page').click();
+  await page.waitForFunction(() => window.browserFixtureCalls.some(call => call[0] === 'devtools'));
   page.once('dialog', dialog => dialog.accept());
   await button('Give this chat access').click();
   await button('Disconnect chat').waitFor();
@@ -59,6 +62,7 @@ try {
   assert.equal(await allowNavigation.isChecked(), true);
   await button('Close tab').click();
   await button('Reopen tab').waitFor();
+  assert.equal(await button('Inspect page').count(), 0);
   await page.locator('[data-chat-browser-view]').waitFor({ state: 'hidden' });
   await button('Switch conversation').click();
   await input.waitFor();
@@ -75,7 +79,7 @@ try {
   await button('End browser session').click();
   await button('Reopen tab').waitFor({ state: 'hidden' });
   const result = (await calls()).filter(call => call[0] !== 'bounds');
-  assert.deepEqual(result.map(call => call[0]), ['open', 'share', 'navigation', 'reload', 'park', 'park', 'share', 'park', 'close']);
+  assert.deepEqual(result.map(call => call[0]), ['open', 'devtools', 'share', 'navigation', 'reload', 'park', 'park', 'share', 'park', 'close']);
   assert.equal(result[0][1].conversationId, 'conv-first');
   assert.deepEqual(errors, []);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

@@ -5,7 +5,7 @@ import { getMainWindow } from '../../main/window.js';
 import { getVeraCoworkApiClient } from '../../api/index.js';
 import { captureDesktopSdkScope } from '../../libs/runner/sdk/session.js';
 import { requireConversationRegistryTarget } from '../../services/agents/provider-registry.js';
-import { closeChatBrowser, openChatBrowser, readChatBrowserState, reloadChatBrowser, resizeChatBrowser, setChatBrowserNavigation, setChatBrowserParked, shareChatBrowser } from '../../services/chat-browser.js';
+import { closeChatBrowser, openChatBrowser, openChatBrowserDevTools, readChatBrowserState, reloadChatBrowser, resizeChatBrowser, setChatBrowserNavigation, setChatBrowserParked, shareChatBrowser } from '../../services/chat-browser.js';
 import { chatBrowserTargetKey } from '../../services/chat-browser-policy.js';
 import type { ChatBrowserBounds, ChatBrowserTarget } from '../../../shared/chat-browser.js';
 
@@ -81,6 +81,8 @@ export function registerChatBrowserHandlers() {
     return setChatBrowserParked(owningPanel(event, id, token), id, parked);
   });
   ipcMain.handle('chat-browser:reload', (event, id: string, token: string) => reloadChatBrowser(owningPanel(event, id, token), id));
+  ipcMain.handle('chat-browser:devtools', (event, id: string, token: string) =>
+    openChatBrowserDevTools(owningPanel(event, id, token), id, () => { owningPanel(event, id, token); }));
   ipcMain.handle('chat-browser:share', (event, id: string, value: boolean, token: string) => {
     if (typeof value !== 'boolean') throw Error('Invalid sharing request.');
     return shareChatBrowser(owningPanel(event, id, token), id, value);

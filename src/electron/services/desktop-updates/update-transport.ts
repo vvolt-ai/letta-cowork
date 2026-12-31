@@ -1,7 +1,15 @@
+import type { DesktopBuildVariant } from './update-types.js';
+
 export async function fetchDesktopRelease(
   baseUrl: string,
   accessToken: string,
-  target: { version: string; platform: string; arch: string; osVersion: string },
+  target: {
+    version: string;
+    platform: string;
+    arch: string;
+    osVersion: string;
+    variant?: DesktopBuildVariant;
+  },
   fetcher: typeof fetch = fetch,
 ): Promise<unknown> {
   const base = new URL(baseUrl);
@@ -15,7 +23,9 @@ export async function fetchDesktopRelease(
   )
     throw Error('A secure Vera origin is required for update checks');
   const url = new URL(base.href.replace(/\/+$/, '') + '/desktop-updates/latest');
-  for (const [key, value] of Object.entries(target)) url.searchParams.set(key, value);
+  for (const [key, value] of Object.entries(target)) {
+    if (value !== undefined) url.searchParams.set(key, value);
+  }
   const controller = new AbortController(),
     timer = setTimeout(() => controller.abort(), 10000);
   try {

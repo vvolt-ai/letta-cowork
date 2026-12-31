@@ -80,7 +80,7 @@ interface Window {
     getDesktopUpdateState: () => Promise<import('../electron/services/desktop-updates/update-types').DesktopUpdateState>;
     checkDesktopUpdates: (manual?:boolean) => Promise<import('../electron/services/desktop-updates/update-types').DesktopUpdateState>;
     dismissDesktopUpdate: (version:string) => Promise<import('../electron/services/desktop-updates/update-types').DesktopUpdateState>;
-    downloadDesktopUpdate: (version:string) => Promise<{opened:boolean}>;
+    downloadDesktopUpdate: (version:string, action?: 'browser' | 'installer' | 'restart') => Promise<{opened:boolean}>;
     onDesktopUpdateState: (callback:(state:import('../electron/services/desktop-updates/update-types').DesktopUpdateState)=>void) => () => void;
 
     // Client events
@@ -472,6 +472,7 @@ interface Window {
     chatBrowserBounds: (id: string, bounds: import('../shared/chat-browser').ChatBrowserBounds | null, panel: string) => Promise<void>;
     chatBrowserPark: (id: string, parked: boolean, panel: string) => Promise<void>;
     chatBrowserReload: (id: string, panel: string) => Promise<void>;
+    chatBrowserOpenDevTools?: (id: string, panel: string) => Promise<void>;
     onChatBrowserState: (callback: (state: import('../shared/chat-browser').ChatBrowserState) => void) => () => void;
     chatBrowserShare: (id: string, value: boolean, panel: string) => Promise<void>;
     chatBrowserAllowNavigation?: (id: string, value: boolean, panel: string) => Promise<void>;

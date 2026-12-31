@@ -3,7 +3,10 @@ import { execSync } from "child_process";
 import { app, globalShortcut } from "electron";
 
 import { cleanupAllSessions } from "../ipc/index.js";
-import { shutdownDesktopSdkSessions } from '../libs/runner/sdk/index.js';
+import { getOwnedDesktopSdkSessions, shutdownDesktopSdkSessions } from '../libs/runner/sdk/index.js';
+import { schedulerService } from '../services/scheduler/index.js';
+import { teardownScheduler } from '../services/scheduler/bootstrap.js';
+import type { WindowsRestartHandoff } from '../services/desktop-updates/windows-restart.js';
 import { isDev, DEV_PORT } from "../utils/index.js";
 import { stopPolling } from "../utils/test-helper.js";
 import { shutdownRemoteAccessService } from '../services/remote-access/remoteAccessService.js';
@@ -68,6 +71,18 @@ export function handleSignal(): void {
       cleanupComplete = true;
       app.quit();
     });
+}
+
+export function restartForWindowsUpdate(handoff: WindowsRestartHandoff): void {
+    if (process.platform !== 'win32' || !app.isPackaged || quitRequested)
+        throw Error('Cowork is not ready to restart.');
+    if (schedulerService.hasActiveRuns || getOwnedDesktopSdkSessions().some(session => !session.canRestartDesktop))
+        throw Error('Finish active Cowork work before restarting.');
+    // No await between the last busy check, arming, and shutdown initiation.
+    handoff.commit();
+    try { teardownScheduler(); }
+    catch { console.warn('[lifecycle] Scheduler teardown incomplete during requested update.'); }
+    finally { handleSignal(); }
 }
 
 /**

@@ -1,5 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   AUTO_UPDATE_CHECK_INTERVAL_MS,
   DesktopUpdateService,
@@ -9,6 +13,12 @@ import {
 } from '../dist-electron/services/desktop-updates/update-service.js';
 import { fetchDesktopRelease } from '../dist-electron/services/desktop-updates/update-transport.js';
 import { registerUpdateIpc } from '../dist-electron/services/desktop-updates/update-ipc.js';
+import { stageInstaller } from '../dist-electron/services/desktop-updates/update-installer.js';
+import {
+  WINDOWS_INSTALL_KEY,
+  WINDOWS_UPDATE_ARGS,
+  prepareWindowsRestart,
+} from '../dist-electron/services/desktop-updates/windows-restart.js';
 test('update IPC accepts only the owned live main frame and cleans up handlers', () => {
   const callbacks = new Map(),
     frame = { url: 'file:///fixture' },
@@ -392,4 +402,271 @@ test('transport rejects oversized metadata and insecure non-loopback API origins
     ),
     /too large/,
   );
+});
+
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+const tagged = (variant = 'full') => {
+  const result = good();
+  result.release.variant = variant;
+  return result;
+};
+const windowsRelease = () => {
+  const update = tagged();
+  Object.assign(update.release, {
+    platform: 'win32',
+    arch: 'x64',
+    format: 'exe',
+    windowsRestart: true,
+  });
+  return update;
+};
+test(
+  'Windows helper binds to the current process and cancels without executing anything',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    const controller = new AbortController();
+    // No registry changes, real staged installer, or INSTALL instruction.
+    const handoff = await prepareWindowsRestart(
+      join(tmpdir(), 'nonexistent-cowork-test.exe'),
+      'a'.repeat(64),
+      process.execPath,
+      controller.signal,
+    );
+    handoff.cancel();
+    assert.throws(() => handoff.commit(), /no longer ready/);
+  },
+);
+test('Windows signed NSIS restart waits for an explicit click and transfers staged file ownership', async () => {
+  const ops = [];
+  const h = harness({
+    platform: 'win32',
+    arch: 'x64',
+    variant: 'full',
+    restart: (handoff) => {
+      handoff.commit();
+      ops.push('quit');
+    },
+    stage: async () => ({
+      verify: async () => ops.push('verify'),
+      open: async () => assert.fail('no manual execution of restart artifact'),
+      discard: async () => ops.push('discard'),
+      prepareRestart: async () => ({
+        commit: () => ops.push('commit'),
+        cancel: () => ops.push('cancel'),
+      }),
+    }),
+  });
+  h.data = windowsRelease();
+  await h.service.check();
+  await turn();
+  assert.equal(h.service.getState().restartReady, true);
+  h.service.dismiss('1.0.3');
+  assert.deepEqual(ops, []);
+  await assert.rejects(h.service.download('1.0.3', 'installer'), /Use Restart/);
+  await h.service.download('1.0.3', 'restart');
+  h.service.dispose();
+  assert.deepEqual(ops, ['verify', 'commit', 'quit']);
+  assert.equal(h.opened.length, 0);
+});
+test('busy Cowork does not commit a restart; changing a published opt-in invalidates staging', async () => {
+  const ops = [];
+  const h = harness({
+    platform: 'win32',
+    arch: 'x64',
+    variant: 'full',
+    restart: () => {
+      throw Error('Finish active Cowork work before restarting.');
+    },
+    stage: async () => ({
+      verify: async () => {},
+      open: async () => assert.fail(),
+      discard: async () => ops.push('discard'),
+      prepareRestart: async () => ({
+        commit: () => assert.fail(),
+        cancel: () => ops.push('cancel'),
+      }),
+    }),
+  });
+  h.data = windowsRelease();
+  await h.service.check();
+  await turn();
+  await assert.rejects(h.service.download('1.0.3', 'restart'), /Finish active/);
+  assert.equal(h.service.getState().restartReady, true);
+  assert.deepEqual(ops, ['cancel']);
+  const withdrawn = windowsRelease();
+  delete withdrawn.release.windowsRestart;
+  h.data = withdrawn;
+  await assert.rejects(h.service.download('1.0.3', 'restart'), /details changed/);
+  assert.deepEqual(ops, ['cancel', 'discard']);
+});
+test('Windows restart only accepts an explicit checksum and edition, and preserves the NSIS upgrade contract', async () => {
+  assert.deepEqual(WINDOWS_UPDATE_ARGS, ['--updated', '/S', '--force-run']);
+  assert.equal(WINDOWS_INSTALL_KEY, 'Software\\779b75a3-e650-5cb6-9217-76a917cf6bbb');
+  for (const field of ['sha256', 'variant']) {
+    const h = harness({ platform: 'win32', arch: 'x64', variant: 'full' });
+    const unapproved = windowsRelease();
+    delete unapproved.release[field];
+    h.data = unapproved;
+    assert.equal((await h.service.check()).status, 'error');
+  }
+});
+test('only a packaged, explicit matching edition with a checksum stages an installer', async () => {
+  let staged = 0;
+  const deps = {
+    variant: 'full',
+    stage: async () => {
+      staged++;
+      throw Error();
+    },
+  };
+  const legacy = harness(deps);
+  await legacy.service.check();
+  const hashless = harness(deps);
+  const noDigest = tagged();
+  delete noDigest.release.sha256;
+  hashless.data = noDigest;
+  await hashless.service.check();
+  const dev = harness({ ...deps, isPackaged: false });
+  dev.data = tagged();
+  await dev.service.check(true);
+  const remote = harness({ ...deps, variant: 'remote-only' });
+  assert.equal((await remote.service.check()).status, 'unsupported');
+  remote.data = tagged('remote-only');
+  assert.equal((await remote.service.check(true, true)).backgroundDownload, 'downloading');
+  await turn();
+  assert.equal(staged, 1);
+  assert.equal(remote.service.getState().backgroundDownload, 'failed');
+});
+test('background staging does not open anything; a matching click rechecks feed and bytes', async () => {
+  const operations = [];
+  const h = harness({
+    variant: 'full',
+    stage: async () => ({
+      verify: async () => operations.push('verify'),
+      open: async () => operations.push('open'),
+      discard: async () => operations.push('discard'),
+    }),
+  });
+  h.data = tagged();
+  await h.service.check();
+  await turn();
+  assert.equal(h.service.getState().backgroundDownload, 'ready');
+  assert.deepEqual(operations, []);
+  await h.service.download('1.0.3', 'browser');
+  assert.deepEqual(operations, []);
+  assert.equal(h.opened.length, 1);
+  await h.service.download('1.0.3', 'installer');
+  assert.equal(h.calls, 3);
+  assert.deepEqual(operations, ['verify', 'open']);
+  assert.equal(h.opened.length, 1);
+  h.data = { schemaVersion: 1, currentVersion: '1.0.2', status: 'unconfigured' };
+  await assert.rejects(h.service.download('1.0.3', 'installer'), /details changed/);
+  assert.deepEqual(operations, ['verify', 'open', 'discard']);
+});
+test('logout aborts a pending download and discards its late completion', async () => {
+  let finish,
+    signal,
+    discarded = 0;
+  const pending = new Promise((resolve) => {
+    finish = resolve;
+  });
+  const h = harness({
+    variant: 'full',
+    stage: (_asset, given) => {
+      signal = given;
+      return pending;
+    },
+  });
+  h.data = tagged();
+  await h.service.check();
+  h.key = null;
+  assert.equal(h.service.getState().status, 'signed-out');
+  assert.equal(signal.aborted, true);
+  finish({ discard: async () => discarded++ });
+  await turn();
+  assert.equal(discarded, 1);
+  assert.equal(h.service.getState().backgroundDownload, undefined);
+});
+test('an account change during file verification prevents installer launch', async () => {
+  const operations = [];
+  let h;
+  h = harness({
+    variant: 'full',
+    stage: async () => ({
+      verify: async () => {
+        h.key = 'scope-b';
+      },
+      open: async () => operations.push('open'),
+      discard: async () => operations.push('discard'),
+    }),
+  });
+  h.data = tagged();
+  await h.service.check();
+  await turn();
+  await assert.rejects(h.service.download('1.0.3', 'installer'), /details changed/);
+  assert.deepEqual(operations, ['discard']);
+  assert.deepEqual(h.opened, []);
+});
+test('installer transport omits credentials and redirects, cleans partial files, and detects changed bytes', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cowork-installer-test-'));
+  const data = 'fixture bytes';
+  const digest = createHash('sha256').update(data).digest('hex');
+  const asset = {
+    url: 'https://updates.example.test/file.dmg',
+    version: '2.0.10',
+    format: 'dmg',
+    sha256: digest,
+  };
+  const signal = new AbortController().signal;
+  let path,
+    marks = 0;
+  const deps = {
+    tempDir: dir,
+    markOrigin: async (p) => {
+      path = p;
+      marks++;
+    },
+    openLocal: async () => assert.fail('no real installer launch'),
+    fetcher: async (url, options) => {
+      assert.equal(url, asset.url);
+      assert.equal(options.credentials, 'omit');
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.headers.Authorization, undefined);
+      return new Response(data);
+    },
+  };
+  try {
+    await assert.rejects(
+      stageInstaller({ ...asset, sha256: 'a'.repeat(64) }, signal, deps),
+      /checksum mismatch/,
+    );
+    assert.deepEqual(await readdir(dir), []);
+    await assert.rejects(
+      stageInstaller(asset, signal, {
+        ...deps,
+        fetcher: async () => new Response(data, { headers: { 'content-length': '2147483649' } }),
+      }),
+      /too large/,
+    );
+    assert.deepEqual(await readdir(dir), []);
+    await assert.rejects(
+      stageInstaller(asset, signal, {
+        ...deps,
+        markOrigin: async () => {
+          throw Error('provenance unavailable');
+        },
+      }),
+      /provenance unavailable/,
+    );
+    assert.deepEqual(await readdir(dir), []);
+    const file = await stageInstaller(asset, signal, deps);
+    await file.verify(signal);
+    assert.equal(marks, 2);
+    await writeFile(path, 'tampered byte');
+    await assert.rejects(file.verify(signal), /checksum mismatch/);
+    await file.discard();
+    assert.deepEqual(await readdir(dir), []);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

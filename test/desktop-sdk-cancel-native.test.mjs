@@ -107,6 +107,7 @@ test(
         runs: { retrieve: async () => ({ id: R, status, agent_id: A, conversation_id: C }) },
       },
     };
+    let fixtureHost;
     const session = new DesktopSdkSession(
       {
         agentId: A,
@@ -118,13 +119,13 @@ test(
         inheritedContext: { signal: new AbortController().signal, runtimeEnv: {} },
       },
       {
-        launch: (options) =>
-          startDesktopAppServer({
+        launch: async (options) =>
+          (fixtureHost = await startDesktopAppServer({
             ...options,
             profileRoot: root,
             executablePath: process.execPath,
             cliPath:process.env.COWORK_SDK_TEST_PACKAGED_CLI,
-          }),
+          })),
         ...(process.env.COWORK_SDK_TEST_PACKAGED_SDK?{open:async(binding,controls)=>{
           const {LettaAgentClient}=await import(pathToFileURL(process.env.COWORK_SDK_TEST_PACKAGED_SDK).href);
           return new LettaAgentClient({backend:'remote',url:binding.url,authToken:binding.authToken,WebSocket:controls.socketConstructor()});
@@ -153,6 +154,9 @@ test(
       status = 'cancelled';
       finish();
       await session.abort().catch(() => undefined);
+      // The fixture owns this process even if Stop never verifies. Shut it
+      // down before removing the profile so cleanup cannot hide the failure.
+      await fixtureHost?.close();
       api.closeAllConnections();
       await new Promise((resolve) => api.close(resolve));
       await fs.rm(root, { recursive: true, force: true });

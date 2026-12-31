@@ -1,5 +1,26 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2026-12-31
+
+Letta Code **0.34.134** and Agent SDK **0.8.128** replace 0.34.130 / 0.8.124.
+The SDK peer is `>=0.34.134 <0.35.0`. Letta Client 1.12.1, Electron, and Node
+requirements are unchanged. npm metadata matches the upstream Git tags at Code
+`901fddd6b81f23c9b67aff6d7ee877c296f7d881` and SDK
+`213dfd718109ba1700d4dd1e7c540fcd90908998`.
+
+Stock payload SHA-256: `a59b97d83fcca5fa05d9730a710d41775a90c5abc247751fb1af37b60f705f8d`.
+Prepared payload SHA-256: `cc0e731a3eef86c206a63dd072e50d3ff2b59c4e3b53cae98d02f7852b9b5c06`.
+Patch anchors and idempotent preparation were verified against the published
+bundle. The exact runtime verification remains in force. No running app reload
+or installer release is implied.
+
+On Node 24.22.3, a frozen Bun install and the Electron/renderer build passed.
+The focused desktop suite passed serially (212 passed, one Windows-only
+skip on macOS), and both installed native integrations passed. The parallel
+run hit two process-lifecycle fixture failures; both passed on the serial
+rerun. The broader UI suite recorded 223 passes and one pre-existing
+scheduler source assertion failure, unchanged from the pre-upgrade checkout.
+
 ## Paired runtime upgrade — 2026-12-30
 
 Letta Code **0.34.130** / Agent SDK **0.8.124** replace 0.34.128 / 0.8.122.

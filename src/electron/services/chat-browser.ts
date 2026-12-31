@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
 import type { BrowserWindow, Session, WebContentsView } from 'electron';
 import { getVeraCoworkApiClient } from '../api/index.js';
 import { chatBrowserTargetKey, chatBrowserUrl, isAllowedChatBrowserRequest, isKnownChatBrowserClick, isKnownChatBrowserRoute } from './chat-browser-policy.js';
@@ -17,6 +18,8 @@ type Tab = Identity & {
   origin: string; ports: BrowserPorts; view: WebContentsView; initialUrl: string; grant?: string;
   allowNavigation: boolean; parked: boolean;
   revision: number; busy: boolean; loading: boolean; error?: string;
+  inspector?: BrowserWindow;
+  inspectorClosing?: true;
   cleanupOwner: () => void; targets: Map<number, EmbeddedBrowserTarget>;
 };
 let current: Tab | undefined;
@@ -65,6 +68,7 @@ function release(tab: Tab) {
   current = undefined;
   tab.grant = undefined;
   tab.targets.clear();
+  closeDevTools(tab);
   if (!tab.owner.isDestroyed()) {
     tab.cleanupOwner();
     tab.owner.contentView.removeChildView(tab.view);
@@ -90,7 +94,7 @@ export async function openChatBrowser(owner: BrowserWindow, target: ChatBrowserT
   const id = randomUUID();
   const isolated = session.fromPartition(`cowork-browser-${id}`, { cache: false });
   const view = new WebContentsView({ webPreferences: { session: isolated, sandbox: true, contextIsolation: true,
-    nodeIntegration: false, webviewTag: false, navigateOnDragDrop: false, safeDialogs: true, devTools: false } });
+    nodeIntegration: false, webviewTag: false, navigateOnDragDrop: false, safeDialogs: true, devTools: true } });
   const tab: Tab = { ...scope, id, owner, key: chatBrowserTargetKey(target), conversationId: target.conversationId, origin: url.origin,
     initialUrl: url.href, ports, view, revision: 0, busy: false, loading: true, allowNavigation: false, parked: false, targets: new Map(), cleanupOwner: () => undefined };
   current = tab;
@@ -107,6 +111,19 @@ export async function openChatBrowser(owner: BrowserWindow, target: ChatBrowserT
   view.setVisible(false);
   owner.contentView.addChildView(view);
   const web = contents(tab);
+  web.on('devtools-opened', () => {
+    // Opening the frontend is asynchronous; the panel could have closed or
+    // changed chats while DevTools was starting up.
+    try {
+      assertTab(tab);
+      if (tab.inspector && !tab.parked && tab.view.getVisible() && onOrigin(tab, web.getURL())) {
+        tab.inspector.show();
+        return;
+      }
+    } catch { /* A detached or stale tab must not keep a DevTools window. */ }
+    closeDevTools(tab);
+  });
+  web.on('devtools-closed', () => { tab.inspectorClosing = undefined; });
   web.once('destroyed', () => release(tab));
   web.on('render-process-gone', () => { tab.error = 'The page stopped responding. Open the URL again.'; release(tab); });
   web.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -158,7 +175,18 @@ export function readChatBrowserState(owner: BrowserWindow, target: ChatBrowserTa
   if (tab.key === chatBrowserTargetKey(target)) return state(tab);
 }
 
+function closeDevTools(tab: Tab) {
+  const inspector = tab.inspector;
+  if (!inspector) return;
+  tab.inspector = undefined;
+  tab.inspectorClosing = true;
+  const web = contents(tab);
+  if (!web.isDestroyed()) web.closeDevTools();
+  if (!inspector.isDestroyed()) inspector.destroy();
+}
+
 function hide(tab: Tab) {
+  closeDevTools(tab);
   if (tab.view.getVisible()) {
     // Any pending approval/inspection belongs to the old presentation, even
     // if the same page is reopened before the confirmation returns.
@@ -217,6 +245,57 @@ export function reloadChatBrowser(owner: BrowserWindow, id: string) {
   const web = contents(tab);
   if (onOrigin(tab, web.getURL())) web.reload();
   else void web.loadURL(tab.initialUrl).catch(() => undefined);
+}
+
+export async function openChatBrowserDevTools(owner: BrowserWindow, id: string, assertAttached?: () => void) {
+  const { BrowserWindow, session } = await import('electron');
+  assertAttached?.();
+  const tab = owned(owner, id);
+  const web = contents(tab);
+  const assertVisible = () => {
+    if (tab.parked || !tab.view.getVisible() || tab.loading || !onOrigin(tab, web.getURL()))
+      throw Error('Open a website in the browser panel before inspecting it.');
+  };
+  assertVisible();
+  if (tab.inspectorClosing) {
+    // Electron detaches the external frontend when its WebContents finishes
+    // destroying, which can be later than the window's close event.
+    const revision = tab.revision;
+    await once(web, 'devtools-closed', { signal: AbortSignal.timeout(5000) }).catch(() => {
+      throw Error('The previous DevTools window has not finished closing.');
+    });
+    assertAttached?.();
+    assertTab(tab);
+    if (revision !== tab.revision) throw Error('The browser panel changed while DevTools was opening.');
+    assertVisible();
+  }
+  if (tab.inspector) {
+    if (tab.inspector.isVisible()) tab.inspector.focus();
+    return;
+  }
+  // Keep Chromium's built-in frontend separate: the website's session must
+  // never admit devtools:// requests, and the inspector gets no Cowork preload.
+  const inspectorSession = session.fromPartition(`cowork-inspector-${tab.id}`, { cache: false });
+  const isBundled = (address: string) => {
+    const url = new URL(address);
+    return url.protocol === 'devtools:' && url.host === 'devtools' && url.pathname.startsWith('/bundled/');
+  };
+  inspectorSession.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (request, done) => done({ cancel: !isBundled(request.url) }));
+  inspectorSession.setPermissionRequestHandler((_web, _permission, callback) => callback(false));
+  inspectorSession.setPermissionCheckHandler(() => false);
+  const inspector = new BrowserWindow({ parent: owner, show: false, title: 'Page DevTools', width: 1040, height: 720,
+    webPreferences: { session: inspectorSession, sandbox: true, contextIsolation: true, nodeIntegration: false, devTools: false } });
+  tab.inspector = inspector;
+  inspector.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  inspector.webContents.on('will-navigate', event => { if (!isBundled(event.url)) event.preventDefault(); });
+  inspector.on('close', event => { event.preventDefault(); closeDevTools(tab); });
+  try {
+    web.setDevToolsWebContents(inspector.webContents);
+    web.openDevTools({ mode: 'detach' });
+  } catch (error) {
+    closeDevTools(tab);
+    throw error;
+  }
 }
 
 export function snapshotChatBrowserGrant(conversationId: string): string | undefined {

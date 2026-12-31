@@ -41,10 +41,12 @@ function useDesktopUpdates() {
     try {
       const value = await action();
       if ('revision' in value) accept(value);
-    } catch {
+    } catch (cause) {
       if (alive.current)
         setError(
-          'Could not complete that update action. Check your Vera connection and try again.',
+          String(cause).includes('Finish active Cowork work before restarting.')
+            ? 'Finish active Cowork work before restarting.'
+            : 'Could not complete that update action. Check for updates again or use the browser download.',
         );
     } finally {
       if (alive.current) setBusy(false);
@@ -58,8 +60,39 @@ function useDesktopUpdates() {
     later: () =>
       state?.release && run(() => window.electron.dismissDesktopUpdate(state.release!.version)),
     download: () =>
-      state?.release && run(() => window.electron.downloadDesktopUpdate(state.release!.version)),
+      state?.release &&
+      run(() =>
+        window.electron.downloadDesktopUpdate(
+          state.release!.version,
+          state.restartReady
+            ? 'restart'
+            : state.backgroundDownload === 'ready'
+              ? 'installer'
+              : 'browser',
+        ),
+      ),
+    browserDownload: () =>
+      state?.release &&
+      run(() => window.electron.downloadDesktopUpdate(state.release!.version, 'browser')),
   };
+}
+function installerAction(state: DesktopUpdateState) {
+  if (state.backgroundDownload === 'downloading') return 'Downloading update…';
+  if (state.restartReady) return 'Restart to update';
+  if (state.backgroundDownload === 'ready')
+    return state.platform === 'linux' ? 'Show downloaded archive' : 'Open installer';
+  return state.backgroundDownload === 'failed' ? 'Download in browser' : 'Download update';
+}
+function installerDetails(state: DesktopUpdateState) {
+  if (state.backgroundDownload === 'downloading')
+    return 'Cowork is downloading and verifying the installer in the background.';
+  if (state.restartReady)
+    return 'Update verified and ready. Save your work, then restart Cowork to install it without an installer wizard.';
+  if (state.backgroundDownload === 'ready')
+    return 'Installer downloaded and verified. Open it when convenient; Cowork won’t restart automatically.';
+  if (state.backgroundDownload === 'failed')
+    return 'Cowork couldn’t stage a verified installer. You can use the browser download instead.';
+  return 'Download in your browser and install when convenient. Cowork won’t restart automatically.';
 }
 export function AppUpdateNotice() {
   const { state, busy, error, later, download } = useDesktopUpdates();
@@ -70,18 +103,18 @@ export function AppUpdateNotice() {
       aria-live='polite'
       className='fixed top-20 right-5 z-30 w-[360px] max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-ink-900 shadow-elevated'
     >
-      <p className='text-sm font-semibold'>New version available</p>
+      <p className='text-sm font-semibold'>
+        {state.restartReady ? 'Update ready' : 'New version available'}
+      </p>
       <p className='mt-1 text-xs text-muted'>
-        Vera Cowork {state.release.version} is ready. You are using {state.currentVersion}.
+        Vera Cowork {state.release.version} is available. You are using {state.currentVersion}.
       </p>
       {state.release.notes && (
         <p className='mt-2 max-h-24 overflow-y-auto whitespace-pre-wrap text-xs text-ink-700'>
           {state.release.notes}
         </p>
       )}
-      <p className='mt-2 text-[11px] text-muted'>
-        Download now and install when convenient. Your active work will not be restarted.
-      </p>
+      <p className='mt-2 text-[11px] text-muted'>{installerDetails(state)}</p>
       {error && (
         <p role='alert' className='mt-2 text-xs text-red-600'>
           {error}
@@ -98,18 +131,18 @@ export function AppUpdateNotice() {
         </button>
         <button
           type='button'
-          disabled={busy}
+          disabled={busy || state.backgroundDownload === 'downloading'}
           onClick={() => void download()}
           className='rounded-lg bg-[var(--color-accent)] px-3 py-1.5 text-xs text-white disabled:opacity-50'
         >
-          {busy ? 'Checking…' : 'Download update'}
+          {busy ? 'Checking…' : installerAction(state)}
         </button>
       </div>
     </aside>
   );
 }
 export function AppUpdatesPanel() {
-  const { state, busy, error, check, download, later } = useDesktopUpdates();
+  const { state, busy, error, check, download, browserDownload, later } = useDesktopUpdates();
   const status = state?.status ?? 'idle';
   const title: Record<string, string> = {
     idle: 'Check for a newer version',
@@ -153,8 +186,7 @@ export function AppUpdatesPanel() {
               <summary className='cursor-pointer'>Installer SHA-256</summary>
               <code className='mt-1 block break-all select-all'>{state.release.sha256}</code>
               <p className='mt-1'>
-                Provided by Vera. The app opens your browser; it does not download, verify, or
-                install the file for you.
+                Provided by Vera. Cowork verifies background downloads against this checksum.
               </p>
             </details>
           )}
@@ -163,6 +195,16 @@ export function AppUpdatesPanel() {
       {state?.downloadOpened && (
         <p className='text-sm text-green-700'>
           Download opened in your browser. Save your work before installing the new version.
+        </p>
+      )}
+      {state?.status === 'available' && (
+        <p className='text-sm text-muted'>{installerDetails(state)}</p>
+      )}
+      {state?.installerOpened && (
+        <p className='text-sm text-green-700'>
+          {state.platform === 'linux'
+            ? 'Downloaded archive shown in your file manager.'
+            : 'Installer opened. Save your work before installing.'}
         </p>
       )}
       {error && (
@@ -179,16 +221,26 @@ export function AppUpdatesPanel() {
         >
           {busy || status === 'checking' ? 'Checking…' : 'Check for updates'}
         </button>
-        {status === 'available' && (
+        {state?.status === 'available' && (
           <>
             <button
               type='button'
-              disabled={busy}
+              disabled={busy || state.backgroundDownload === 'downloading'}
               onClick={() => void download()}
               className='rounded-lg bg-[var(--color-accent)] px-4 py-2 text-sm text-white disabled:opacity-50'
             >
-              Download update
+              {installerAction(state)}
             </button>
+            {state.restartReady && (
+              <button
+                type='button'
+                disabled={busy}
+                onClick={() => void browserDownload()}
+                className='rounded-lg border border-[var(--color-border)] px-4 py-2 text-sm disabled:opacity-50'
+              >
+                Download in browser
+              </button>
+            )}
             <button
               type='button'
               disabled={busy}
@@ -202,7 +254,7 @@ export function AppUpdatesPanel() {
       </div>
       <p className='text-xs text-muted'>
         Packaged apps check after sign-in and every hour. Later snoozes this version for 24 hours.
-        Development builds check only when requested. No automatic install or restart.
+        Development builds check only when requested. Cowork never restarts without your request.
       </p>
     </section>
   );

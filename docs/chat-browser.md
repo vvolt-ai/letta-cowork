@@ -11,6 +11,12 @@ Resizing updates only the embedded view bounds; it doesn't navigate or reload.
 **Reload** is explicit. URL and loading indicators use browser events, not
 screenshot polling.
 
+After the site loads, click **Inspect page** for Chromium DevTools (Elements,
+Console, Network, and more) in a separate window. It inspects the embedded site,
+not Cowork itself, and does not require sharing the tab with an agent. Hiding or
+closing the page closes its DevTools. This does not launch Chrome or expose a
+remote debugging port.
+
 Local previews also accept `127.0.0.1` and `[::1]`. The server must already be
 running. A preview stays on the exact scheme, host, and port you open, and loads
 only same-origin resources and matching hot-reload WebSockets. Another port or

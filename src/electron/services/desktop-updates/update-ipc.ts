@@ -36,9 +36,9 @@ export function registerUpdateIpc(
     authorize(event);
     return service.dismiss(version);
   });
-  ipc.handle(channels[3], (event, version: unknown) => {
+  ipc.handle(channels[3], (event, version: unknown, action: unknown) => {
     authorize(event);
-    return service.download(version);
+    return service.download(version, action);
   });
   return () => {
     for (const channel of channels) ipc.removeHandler(channel);

@@ -30,6 +30,10 @@ Object.assign(window, {
     chatBrowserBounds: async (id: string, bounds: unknown, token: string) => { if (panel === token) calls.push(['bounds', id, bounds]); },
     chatBrowserPark: async (id: string, parked: boolean) => { calls.push(['park', id, parked]); state.parked = parked; notify?.({ ...state }); },
     chatBrowserReload: async (id: string) => { calls.push(['reload', id]); },
+    chatBrowserOpenDevTools: async (id: string, token: string) => {
+      if (panel !== token || id !== state.id) throw Error('Stale browser tab');
+      calls.push(['devtools', id]);
+    },
     chatBrowserShare: async (id: string, shared: boolean) => { calls.push(['share', id, shared]); Object.assign(state, { shared, allowNavigation: false }); notify?.({ ...state }); },
     chatBrowserAllowNavigation: async (id: string, allowNavigation: boolean) => { calls.push(['navigation', id, allowNavigation]); state.allowNavigation = allowNavigation; notify?.({ ...state }); },
     chatBrowserClose: async (id: string) => { calls.push(['close', id]); owner = undefined; notify?.({ ...state, closed: true }); },

@@ -198,7 +198,7 @@ async function openSdk(
     if (
       info.backend !== 'api' ||
       info.protocol_version !== 1 ||
-      info.letta_code_version !== '0.34.130' ||
+      info.letta_code_version !== '0.34.134' ||
       !info.capabilities.runtime_start
     )
       throw Error('SDK_NATIVE_HOST_INCOMPATIBLE');
@@ -352,6 +352,9 @@ export class DesktopSdkSession {
   }
   get isVerified() {
     return Boolean(this.proof || this.stoppedVerified);
+  }
+  get canRestartDesktop() {
+    return this.isVerified && !this.streaming && !this.work.size;
   }
   private checkOpen() {
     if (this.closed || this.ctrl.signal.aborted) throw Error('SDK_SESSION_CLOSED');
