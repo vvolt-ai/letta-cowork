@@ -44,6 +44,8 @@ import { DesktopNativeControls } from './native-controls.js';
 import { localMcpDefinitions, LocalMcpTurn } from '../../../services/local-mcp/session.js';
 import { isLocalMcpTool, LOCAL_MCP_CALL, LOCAL_MCP_LIST } from '../../../services/local-mcp/config.js';
 import { filterDelegatedVeraCatalog, isDelegableDesktopTool, isDelegableVeraTool, localChildVeraGateway, veraGateways, type ChildVeraApi } from './child-tool-policy.js';
+import { readVeraCapabilityHints } from './vera-capabilities.js';
+import { desktopCapabilityHints } from './desktop-capabilities.js';
 import {delegatedToolNames} from './tool-grants.js';
 import {admittedNativeTools,authorizeNativeTool,usesNativeAuto} from './native-tools.js';
 import {ODOO_ATTACHMENT_TOOL} from '../../../services/client-tools/runners/_shared/attachmentApproval.js';
@@ -767,8 +769,11 @@ export class DesktopSdkSession {
     const freshSlot: NativeTurnSlot = { current: this, disconnected: false, priorRuns: new Set() };
     if (this.nativeNames.size && this.options.maxTurns !== undefined) throw Error('SDK_NATIVE_HEADLESS_ADMISSION_NOT_VERIFIED');
     if (this.options.chatBrowserGrant) this.chatBrowser = captureChatBrowser({ agentId: this._agentId!, conversationId: this._conversationId!, connectionId: this.options.lettaConnectionId }, this.options.chatBrowserGrant);
-    this.toolCatalog=new DesktopToolCatalog(this.enabledDefinitions(),this.options.progressiveTools!==false);
+    const desktopDefinitions = this.enabledDefinitions();
+    this.toolCatalog=new DesktopToolCatalog(desktopDefinitions,this.options.progressiveTools!==false);
     const definitions = this.toolCatalog.bootstrap();
+    const desktopHints = this.toolCatalog.progressive
+      ? desktopCapabilityHints(new Set(desktopDefinitions.map(({ name }) => name))) : '';
     const tools: AnyAgentTool[] = definitions.map((tool, index) => {
       const alias =
         this.aliasPrefix + tool.name.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 38) + '_' + index;
@@ -776,12 +781,12 @@ export class DesktopSdkSession {
       return {
         name: alias,
         label: tool.name,
-        description: 'Cowork tool ' + tool.name + '. ' + tool.description,
+        description: 'Cowork tool ' + tool.name + '. ' + tool.description +
+          (tool.name === DESKTOP_DISCOVER ? desktopHints : ''),
         parameters: tool.parameters,
         execute: (id, input, signal) => freshSlot.current.executeTool(id, alias, input, signal),
       };
     });
-    this.timing.mark('tools_registered');
     this.controls = new DesktopNativeControls(
       this._agentId,
       this._conversationId!,
@@ -801,28 +806,59 @@ export class DesktopSdkSession {
     const localGateways = new Map<string, ReturnType<typeof localChildVeraGateway>>();
     this.controls.reportChildGateway(ownedVera ? 'managed' : localChildVera ? 'local_vera' : 'none', gateways.length);
     let parentGrant: Promise<{ grant: string }> | undefined;
-    const grantFor = async (signal: AbortSignal) => {
+    const requestParentGrant = async (signal: AbortSignal) => {
       this.checkOpen();
       signal.throwIfAborted();
       if (!ownedVera || !gateways.length) throw Error('SDK_MANAGED_VERA_GRANT_UNAVAILABLE');
-      parentGrant ??= ownedVera.request('/desktop-execution/v1/turns', {
-        method: 'POST', signal: this.ctrl.signal, body: { agentId: this._agentId,
+      const { grant } = await ownedVera.request<{ grant: string }>('/desktop-execution/v1/turns', {
+        method: 'POST', signal, body: { agentId: this._agentId,
           conversationId: this._conversationId, connectionId: this.registryPinnedConnection, tools: gateways },
       });
-      const { grant } = await waitForRead(parentGrant, signal);
+      signal.throwIfAborted();
       if (typeof grant !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(grant)) throw Error('SDK_MANAGED_VERA_GRANT_INVALID');
+      this.checkOpen();
+      return { grant };
+    };
+    const grantFor = async (signal: AbortSignal) => {
+      this.checkOpen();
+      signal.throwIfAborted();
+      parentGrant ??= requestParentGrant(this.ctrl.signal);
+      const { grant } = await waitForRead(parentGrant, signal);
       this.checkOpen();
       return grant;
     };
-    if (ownedVera && gateways.length) this.invokeManagedVera = async (name, args, signal) => {
+    const runManagedVera = async (name: string, args: Record<string, unknown>, signal: AbortSignal, grant: string) => {
+      if (!ownedVera) throw Error('SDK_MANAGED_VERA_GRANT_UNAVAILABLE');
       if (!gateways.includes(name)) throw Error('SDK_MANAGED_VERA_TOOL_NOT_GRANTED');
-      const grant = await grantFor(signal);
       const result = await ownedVera.request<{ output: string; isError: boolean }>('/desktop-execution/v1/tools', {
         method: 'POST', body: { name, args, conversationId: this._conversationId }, executionGrant: grant, signal,
       });
       return { ...result, output: result.output.replaceAll(grant, '[REDACTED]') };
     };
+    if (ownedVera && gateways.length) this.invokeManagedVera = async (name, args, signal) =>
+      runManagedVera(name, args, signal, await grantFor(signal));
     const childActor = actor();
+    const discover = tools.find(tool => tool.label === 'VeraMcpListTools');
+    if (discover && tools.some(tool => tool.label === 'VeraMcpCallTool') &&
+        !this.options.inheritedContext && this.options.maxTurns === undefined) {
+      const direct = ownedVera ? undefined : getVeraCoworkApiClient();
+      if (this.invokeManagedVera || direct?.isAuthenticated()) {
+        const hints = await readVeraCapabilityHints(async (query, signal) => {
+          if (direct) return direct.mcpFetchVisibleTools(query, signal);
+          if (!parentGrant) {
+            // Share only a verified grant. Optional discovery cannot cache a
+            // rejection or cancellation for a later explicit tool call.
+            const verified = await requestParentGrant(signal);
+            parentGrant = Promise.resolve(verified);
+          }
+          return runManagedVera('VeraMcpListTools', query, signal, await grantFor(signal));
+        }, this.ctrl.signal);
+        this.checkOpen();
+        this.scope!.assertCurrent();
+        if (actor() === childActor) discover.description = (discover.description ?? '') + hints;
+      }
+    }
+    this.timing.mark('tools_registered');
     const childReceipts = new Map<string, { identity: string; work: ReturnType<typeof runChildTool> }>();
     const runChildTool = async (
       scope: { conversationId: string; agentId: string | null; managedGrant?: string },
@@ -1554,7 +1590,9 @@ export class DesktopSdkSession {
         this.binding?.observeWorkerCall?.(value.toolCallId, this.controls!.messageId);
       for (const key of ['content','result','error','errorDetail','message'] as const) if (key in value && typeof (value as unknown as Record<string,unknown>)[key] === 'string') (value as unknown as Record<string,unknown>)[key]=this.safe((value as unknown as Record<string,string>)[key]);
       if (value.type === 'result') {
-        this.controls!.validateSdkResult(value);
+        await this.controls!.waitForSdkResultScope(value);
+        if (this.closed) throw Error('SDK_SESSION_CLOSED');
+        this.scope!.assertCurrent();
         this.sdkTerminalSeen = true;
         this.resolveSdkTerminal();
         this.timing.markOnce('sdk_result_received');

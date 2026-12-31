@@ -107,6 +107,7 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
         runtime,
         delta: { message_type: 'assistant_message', run_id: R, content: 'Fixture answer' },
       });
+      if (options.lateResultScope) reply({type:'update_loop_status',runtime,loop_status:{status:'WAITING_ON_INPUT',active_run_ids:[]}});
       reply({
         type: 'turn_finished',
         runtime,
@@ -117,7 +118,7 @@ async function fixture(tool = false, conflict = false, terminalReason = 'end_tur
       if (options.lateNativeErrorHint) reply({type:'turn_finished',runtime,run_id:R,turn_id:'turn-fixture',stop_reason:'llm_api_error'});
     };
     const active = (messageId, foreign = false) => {
-      reply({type:'update_loop_status',runtime,loop_status:{status:'PROCESSING_API_RESPONSE',active_run_ids:foreign?['run-foreign']:[R],executing_tool_call_ids:[],client_message_ids_by_run_id:foreign?{'run-foreign':['foreign-input']}:{[R]:[messageId]}}});
+      reply({type:'update_loop_status',runtime,loop_status:{status:'PROCESSING_API_RESPONSE',active_run_ids:foreign?['run-foreign']:[R],executing_tool_call_ids:[],client_message_ids_by_run_id:options.lateResultScope?{}:foreign?{'run-foreign':['foreign-input']}:{[R]:[messageId]}}});
       if (!foreign) reply({type:'stream_delta',runtime,delta:{message_type:'reasoning_message',run_id:R,reasoning:'Fixture turn evidence'}});
     };
     const queue = (messageId) => reply({
@@ -701,6 +702,62 @@ test('native error terminal remains failed without backend verification or model
     await s.abort().catch(() => undefined);
     await f.close();
   }
+});
+
+test('the original SDK result is delivered once when exact run ownership arrives late', {timeout: 5000}, async () => {
+  const f = await fixture(false, false, 'end_turn', { lateResultScope: true });
+  const s = f.make();
+  const received = deferred();
+  try {
+    await s.initialize();
+    const wait = s.controls.waitForSdkResultScope.bind(s.controls);
+    s.controls.waitForSdkResultScope = (value) => {
+      received.resolve();
+      return wait(value);
+    };
+    await s.send('Synthetic delayed correlation');
+    const collected = collect(s);
+    void collected.catch(() => {});
+    await received.promise;
+    assert.equal(s.sdkTerminalSeen, false);
+    assert.equal(s.isVerified, false);
+    assert.equal(s.controls.ownedRuns.size, 0);
+    f.emit({type:'update_loop_status',runtime,loop_status:{status:'WAITING_ON_INPUT',active_run_ids:[],client_message_ids_by_run_id:{[R]:[s.controls.messageId]}}});
+    const results = (await collected).filter((value) => value.type === 'result');
+    assert.equal(results.length, 1);
+    assert.equal(results[0].success, true);
+    assert.equal(results[0].result, 'Fixture answer');
+    assert.equal(f.submissions, 1);
+    assert.equal(f.backendReads, 0);
+    assert.equal(f.frames.some((frame) => frame.type === 'abort_message' || frame.type === 'sync'), false);
+  } finally { await s.detachLocal().catch(() => {}); await f.close(); }
+});
+
+test('result ownership waits for every run, not merely the first correlated run', async () => {
+  const c = new DesktopNativeControls(A, C);
+  c.outgoing(JSON.stringify({type:'input',runtime,request_id:'fixture',payload:{kind:'create_message',messages:[{client_message_id:c.messageId}]}}));
+  const publish = (scope, runId) => c.incoming(JSON.stringify({type:'update_loop_status',runtime:scope,loop_status:{client_message_ids_by_run_id:{[runId]:[c.messageId]}}}));
+  let verified = false;
+  const waiting = c.waitForSdkResultScope({conversationId:C,runIds:[R,'run-second']}).then(() => { verified = true; });
+  publish(runtime, R);
+  publish({...runtime,conversation_id:'conv-other'}, 'run-second');
+  await tick();
+  assert.equal(verified, false);
+  publish(runtime, 'run-second');
+  await waiting;
+  assert.equal(verified, true);
+});
+
+test('missing and foreign run ownership remain failures', async () => {
+  const stages = [];
+  const c = new DesktopNativeControls(A, C, undefined, (stage) => stages.push(stage));
+  c.outgoing(JSON.stringify({type:'input',runtime,request_id:'fixture',payload:{kind:'create_message',messages:[{client_message_id:c.messageId}]}}));
+  await assert.rejects(c.waitForSdkResultScope({conversationId:C,runIds:[R]}, 0), /SDK_RESULT_SCOPE_UNVERIFIED/);
+  const foreign = assert.rejects(c.waitForSdkResultScope({conversationId:C,runIds:[R]}), /SDK_RESULT_SCOPE_UNVERIFIED/);
+  c.incoming(JSON.stringify({type:'update_loop_status',runtime,loop_status:{client_message_ids_by_run_id:{[R]:['foreign-input']}}}));
+  await foreign;
+  assert.deepEqual(stages, ['sdk_result_scope_waiting','sdk_result_run_unowned','sdk_result_scope_waiting','sdk_result_run_foreign']);
+  assert.equal(c.ownedRuns.size, 0);
 });
 
 test('terminal diagnostics are scoped, validate the frame and cannot affect ownership',()=>{

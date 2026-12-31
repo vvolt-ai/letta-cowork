@@ -12,6 +12,15 @@ Authentication is not authorization for every resource or operation. A listed to
 
 ## Discovery and invocation
 
+In interactive Cowork Desktop turns with both Vera gateways, `VeraMcpListTools`
+can include a compact list of exact native search hints. Cowork builds the list
+from a bounded, read-only discovery on the turn's existing Vera route. If that
+read is unavailable or exceeds its deadline, the base gateway still works. Hint
+text is attached to the tool description, not chat history. Delegated children
+keep base discovery without inheriting the parent's hints. Desktop does not
+advertise the server-only current-webhook lookup. Configured connector and
+Desktop-local discovery are unchanged.
+
 ```json
 {"area":"remote","limit":20}
 ```

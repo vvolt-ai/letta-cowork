@@ -96,6 +96,8 @@ for (const mode of ['fork', 'slow-fork', 'isolated', 'managed', 'local-email', '
       const first = childInputs === 1;
       if (first) {
         childTools = body.client_tools?.map(({ name }) => name) ?? [];
+        assert.doesNotMatch(JSON.stringify(body.client_tools), /Native Vera capabilities for this turn/);
+        assert.doesNotMatch(JSON.stringify(body.client_tools), /Desktop capabilities \(discovery hints only\)/);
         if (isolated) isolatedInput = body;
         recordChildInput();
         await answerChild;
@@ -132,7 +134,27 @@ for (const mode of ['fork', 'slow-fork', 'isolated', 'managed', 'local-email', '
       const phase = ++parentInputs;
       const first = phase === 1;
       const dispatch = phase === (mode === 'managed' ? 2 : 1);
-      if (first) parentTools = body.client_tools?.map(({ name }) => name) ?? [];
+      if (first) {
+        parentTools = body.client_tools?.map(({ name }) => name) ?? [];
+        if (approve) {
+          const desktop = body.client_tools.find(({ name }) => /_DesktopListTools_/.test(name));
+          const invoke = body.client_tools.find(({ name }) => /_DesktopCallTool_/.test(name));
+          assert.match(desktop.description, /Desktop capabilities \(discovery hints only\)/);
+          assert.match(desktop.description, /Inspect projects and code/);
+          assert.match(desktop.description, /summary, not a full inventory/);
+          assert.doesNotMatch(desktop.description, /ProjectContext|CodeSearch/);
+          assert.doesNotMatch(invoke.description, /Desktop capabilities/);
+          assert.doesNotMatch(JSON.stringify(body.messages), /Desktop capabilities \(discovery hints only\)/);
+          assert.ok(!parentTools.some(name => /_CodeSearch_/.test(name)));
+        }
+        if (managed) {
+          const gateway = body.client_tools.find(({ name }) => /_VeraMcpListTools_/.test(name));
+          assert.match(gateway.description, /Schedules and webhooks: vera_list_schedules, vera_create_webhook/);
+          assert.doesNotMatch(gateway.description, /PRIVATE_CATALOG_DESCRIPTION|vera_get_current_webhook_email/);
+          assert.doesNotMatch(JSON.stringify(body.messages), /Native Vera capabilities for this turn|vera_create_webhook/);
+          assert.ok(!parentTools.some(name => /vera_create_webhook/.test(name)));
+        }
+      }
       const tool = parentTools.find(name => name.toLowerCase() === 'agent');
       const listing = mode === 'managed' && first && parentTools.find(name => /cowork_.*VeraMcpListTools_/i.test(name));
       if ((dispatch && !tool) || (mode === 'managed' && first && !listing)) return json({ error: 'Expected callback not exposed' }, 400);
@@ -193,7 +215,7 @@ for (const mode of ['fork', 'slow-fork', 'isolated', 'managed', 'local-email', '
     agentId, conversationId: parent, cwd: root, memoryDisabled: true,
     progressiveTools: approve, permissionMode: 'unrestricted',
     scope: { config, key: 'native-agent-fork-fixture', assertCurrent() {}, client: new Letta(config) },
-    inheritedContext: { signal: new AbortController().signal, runtimeEnv: {} },
+    ...(!managed ? { inheritedContext: { signal: new AbortController().signal, runtimeEnv: {} } } : {}),
     canUseTool: async (name, args) => {
       if (name === 'VeraMcpListTools') {
         if (args?.query === 'parent') { parentApprovals++; return { behavior: 'allow' }; }
@@ -232,6 +254,7 @@ for (const mode of ['fork', 'slow-fork', 'isolated', 'managed', 'local-email', '
       },
     } } : {}),
     ...(managed ? {
+      loadRuntimeEnv: async () => ({}),
       admitTarget: async () => ({ agentId, connectionId, executionProvider: 'letta', configurationRevision: 1 }),
       createPinnedClient: () => new Letta(config),
       captureVeraExecution: () => ({ request: async (path, options) => {
@@ -257,6 +280,14 @@ for (const mode of ['fork', 'slow-fork', 'isolated', 'managed', 'local-email', '
         if (options.body.conversationId === parent) {
           assert.equal(options.body.name, 'VeraMcpListTools');
           assert.equal(options.executionGrant, 'synthetic-root-grant');
+          if (options.body.args.area === 'native') {
+            assert.deepEqual(options.body.args, { area: 'native', serverSlug: 'vera_native', limit: 50, offset: 0 });
+            return { output: JSON.stringify({ serverSlug: 'vera_native', nextOffset: null, tools: [
+              { name: 'vera_native__vera_list_schedules', description: 'PRIVATE_CATALOG_DESCRIPTION' },
+              { name: 'vera_native__vera_create_webhook' },
+              { name: 'vera_native__vera_get_current_webhook_email' },
+            ] }), isError: false };
+          }
           assert.equal(options.body.args.query, 'parent');
           return { output: 'Fixture parent tool result', isError: false };
         }
@@ -360,8 +391,8 @@ for (const mode of ['fork', 'slow-fork', 'isolated', 'managed', 'local-email', '
     assert.equal(skillApprovals, localEmail ? 1 : 0);
     assert.deepEqual(localReads, localEmail ? ['discovery', 'invocation'] : []);
     assert.deepEqual(managedCalls, !managed ? [] : approve
-      ? ['/desktop-execution/v1/turns', '/desktop-execution/v1/tools', '/desktop-execution/v1/children', '/desktop-execution/v1/tools', '/desktop-execution/v1/tools']
-      : ['/desktop-execution/v1/turns', '/desktop-execution/v1/children']);
+      ? ['/desktop-execution/v1/turns', '/desktop-execution/v1/tools', '/desktop-execution/v1/tools', '/desktop-execution/v1/children', '/desktop-execution/v1/tools', '/desktop-execution/v1/tools']
+      : ['/desktop-execution/v1/turns', '/desktop-execution/v1/tools', '/desktop-execution/v1/children']);
   } finally {
     clearTimeout(timer);
     finishFork();

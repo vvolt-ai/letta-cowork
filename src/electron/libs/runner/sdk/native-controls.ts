@@ -1,10 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import type { LettaCodeSocketConstructor } from '@letta-ai/letta-agent-sdk';
+import { withoutVeraCapabilityHints } from './vera-capabilities.js';
+import { withoutDesktopCapabilityHints } from './desktop-capabilities.js';
 
 type Frame = Record<string, any>; // Validated, narrowly consumed native wire boundary.
 type WireMilestone = 'native_terminal_received' | 'native_idle_received' | 'native_child_delta_isolated' |
-  'sdk_result_without_submission' | 'sdk_result_conversation_mismatch' | 'sdk_result_run_unowned';
+  'sdk_result_without_submission' | 'sdk_result_conversation_mismatch' | 'sdk_result_run_unowned' |
+  'sdk_result_run_foreign' | 'sdk_result_scope_waiting' | 'sdk_result_scope_reconciled';
+type SdkResultScope = { conversationId?: string | null; runIds?: string[] };
+const RESULT_SCOPE_TIMEOUT_MS = 1000;
 interface NativeChild {
   id: string;
   conversationId: string;
@@ -35,6 +40,7 @@ type ChildCallback = (scope: { agentId: string | null; conversationId: string; m
 export class DesktopNativeControls {
   readonly messageId = randomUUID();
   readonly ownedRuns = new Set<string>();
+  private readonly foreignRuns = new Set<string>();
   private readonly terminals = new Set<string>();
   private readonly reasons = new Map<string, string>();
   get stopReason() {
@@ -158,7 +164,16 @@ export class DesktopNativeControls {
         }
       this.aliases = aliases;
       this.childTools = (m.external_tools ?? []).flatMap((group: Frame) =>
-        (group.tools ?? []).filter((tool: Frame) => this.childAliases.has(tool.name)).map((tool: Frame) => structuredClone(tool)));
+        (group.tools ?? []).filter((tool: Frame) => this.childAliases.has(tool.name)).map((tool: Frame) => {
+          const childTool = structuredClone(tool);
+          if (typeof childTool.description === 'string') {
+            if (/_VeraMcpListTools_\d+$/.test(childTool.name))
+              childTool.description = withoutVeraCapabilityHints(childTool.description);
+            if (/_DesktopListTools_\d+$/.test(childTool.name))
+              childTool.description = withoutDesktopCapabilityHints(childTool.description);
+          }
+          return childTool;
+        }));
       if (this.maxTurns !== undefined) {
         // Native step limits activate headless mode. Only exact callbacks may
         // pass that gate; actual user approval remains inside Cowork execution.
@@ -265,9 +280,10 @@ export class DesktopNativeControls {
       if (map && typeof map === 'object')
         for (const [id, ids] of Object.entries(map)) {
           if (!Array.isArray(ids)) continue;
+          if (ids.some((x) => typeof x === 'string' && x !== this.messageId)) this.foreignRuns.add(id);
           if (this.ownedRuns.has(id) && ids.some((x) => x !== this.messageId)) this.mixed = true;
           if (!ids.includes(this.messageId)) continue;
-          if (this.rejected || ids.some((x) => x !== this.messageId)) {
+          if (this.rejected || this.foreignRuns.has(id) || ids.some((x) => x !== this.messageId)) {
             this.mixed = true;
             continue;
           }
@@ -512,15 +528,53 @@ export class DesktopNativeControls {
     this.queueRemoved = true;
     this.revision++;
   }
-  validateSdkResult(result: {conversationId?:string|null;runIds?:string[]}) {
+  private sdkResultScopeFailure(result: SdkResultScope) {
     this.assertExclusive();
-    const failure = !this.submitted ? 'sdk_result_without_submission'
+    return !this.submitted ? 'sdk_result_without_submission'
       : result.conversationId && result.conversationId !== this.conversationId ? 'sdk_result_conversation_mismatch'
+      : result.runIds?.some(id => this.foreignRuns.has(id)) ? 'sdk_result_run_foreign'
       : result.runIds?.some(id => !this.ownedRuns.has(id)) ? 'sdk_result_run_unowned' : null;
+  }
+  validateSdkResult(result: SdkResultScope) {
+    const failure = this.sdkResultScopeFailure(result);
     if (failure) {
       this.observeSafely(failure);
       throw Error('SDK_RESULT_SCOPE_UNVERIFIED');
     }
+  }
+  async waitForSdkResultScope(result: SdkResultScope, timeout = RESULT_SCOPE_TIMEOUT_MS): Promise<void> {
+    if (this.sdkResultScopeFailure(result) !== 'sdk_result_run_unowned') {
+      this.validateSdkResult(result);
+      return;
+    }
+    // Only a scoped native mapping can fill this gap. Do not resend input,
+    // query backend run status, or accept the SDK result itself as proof.
+    this.observeSafely('sdk_result_scope_waiting');
+    await new Promise<void>((resolve, reject) => {
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.listeners.delete(check);
+      };
+      const check = () => {
+        try {
+          if (this.sdkResultScopeFailure(result) === 'sdk_result_run_unowned') return;
+          this.validateSdkResult(result);
+          cleanup();
+          resolve();
+        } catch (error) {
+          cleanup();
+          reject(error);
+        }
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        try { this.validateSdkResult(result); resolve(); }
+        catch (error) { reject(error); }
+      }, timeout);
+      this.listeners.add(check);
+      check();
+    });
+    this.observeSafely('sdk_result_scope_reconciled');
   }
   confirmSdkTerminal(result: {success:boolean;conversationId?:string|null;runIds?:string[];stopReason?:string}, stopping: boolean) {
     this.validateSdkResult(result);

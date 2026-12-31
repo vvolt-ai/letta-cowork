@@ -453,6 +453,11 @@ separate child lifecycle and exact client-message ownership checks still apply.
 An unverified normal result reports that its final reply could not be verified,
 not that Stop failed. Fixed timing labels distinguish missing input ownership,
 a wrong conversation, and an unowned run without recording their IDs or text.
+If the SDK result arrives before its exact run-to-client-message mapping,
+Cowork holds the original result for up to one second for the same socket's
+scoped status frames. Every result run must be linked to this request; foreign
+or still-unverified runs fail closed. This wait does not sync the runtime,
+invoke tools, query the backend, or resend the input.
 
 The pinned SDK session that sends a turn is also the session that owns cancellation. `send()` starts one internal `session.stream()` consumer; UI subscriptions read its recorded events and do not create competing SDK consumers. Tool cancellation does not terminate that consumer. Keep consuming the original SDK stream through its terminal result, drain owned callbacks/children, then close transport and release the client lease. `close()` is not cancellation; the adapter refuses to quietly abort an unverified owner from cleanup.
 

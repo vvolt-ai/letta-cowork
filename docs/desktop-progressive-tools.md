@@ -10,6 +10,14 @@ The session-private catalog snapshots only the caller-enabled definitions. Thin 
 
 `DesktopListTools` searches the original enabled names/descriptions. Exact-name matches are ranked first. A focused query returns schemas by default; empty queries return summaries unless includeSchemas=true. Results are paginated and bounded to 24,000 encoded characters, below the tool-result limit. Oversized schemas appear explicitly in schemaUnavailable and are never silently truncated. Discovery is metadata, not execution permission. Removed/changed definitions disappear from discovery; newly registered tools cannot expand an already-open session's grant.
 
+On broad Desktop turns, the registered `DesktopListTools` description summarizes
+what enabled tools can help with in plain language, such as inspecting code or
+running tests. It is not an inventory. Use the existing discovery query and
+pagination for exact names and schemas. The summary uses no network lookup and
+does not start Local MCP servers. SDK-native tools remain separate. The summary
+is not included in chat history, and native children retain their scoped
+discovery gateway without the parent's summary.
+
 `DesktopCallTool` accepts `{toolName,args}`. It resolves only a real enabled target, validates arguments against that target's captured/current JSON schema with the existing pinned Zod dependency, and preserves submitted arguments without applying defaults/coercion/stripping. Unsupported schemas fail closed. Current built-in schemas are covered by a compile/validation regression. Neither wrapper can recursively invoke itself or the other wrapper.
 
 There is no additional repeated gateway instruction injected into chat: the two tool descriptions explain discovery. This complements, rather than replaces, [compact memory and plan notices](desktop-prompt-context.md).
@@ -26,7 +34,8 @@ The trusted extensions' existing lifecycle is unchanged; schema checks do not cl
 
 ## Measured payload
 
-Offline current built-in registry, no real tool handlers/model/provider requests:
+Offline baseline for the base gateway definitions, before per-turn hints and
+with no real tool handlers/model/provider requests:
 
 | Component | Before | After |
 |---|---:|---:|
