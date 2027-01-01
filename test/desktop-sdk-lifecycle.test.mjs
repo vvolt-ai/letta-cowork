@@ -462,6 +462,95 @@ test('installed SDK does not include projected child runs in a parent result, ev
   assert.equal(f.frames.filter(m=>m.type==='abort_message').length,0);
  }finally{await s.detachLocal().catch(()=>{});await f.close();}
 });
+for (const path of ['active status', 'mixed active list', 'delta', 'early terminal']) {
+  test(`installed SDK completes the owned turn after isolating a foreign ${path}`, { timeout: 5000 }, async () => {
+    const queued = path === 'early terminal';
+    const f = await fixture(false, false, 'end_turn', { hold: true, queued }), s = f.make();
+    try {
+      await s.send('Synthetic owned input');
+      await until(() => queued ? s.controls.ownQueuedItem() === 'queue-owned' : s.controls.ownedRuns.has(R));
+      const foreign = 'run-previous';
+      const map = { [foreign]: ['previous-input'], ...(!queued && { [R]: [s.controls.messageId] }) };
+      const status = (state, active) => f.emit({ type: 'update_loop_status', runtime,
+        loop_status: { status: state, active_run_ids: active, client_message_ids_by_run_id: map },
+      });
+      const received = collect(s);
+      void received.catch(() => {});
+      if (path === 'active status') status('WAITING_ON_INPUT', [foreign]);
+      else if (path === 'mixed active list') status('PROCESSING_API_RESPONSE', [R, foreign]);
+      else if (path === 'delta') {
+        status('PROCESSING_API_RESPONSE', [R]);
+        f.emit({ type: 'stream_delta', runtime, delta: {
+          message_type: 'assistant_message', run_id: foreign, content: 'Foreign fixture text',
+        }});
+      } else {
+        status('WAITING_ON_INPUT', []);
+        f.emit({ type: 'turn_finished', runtime, run_id: foreign,
+          turn_id: 'previous-turn', stop_reason: 'end_turn',
+        });
+        f.start();
+      }
+      f.finish();
+      const events = await received;
+      const results = events.filter(event => event.type === 'result');
+      assert.equal(results.length, 1);
+      assert.equal(results[0].success, true);
+      assert.deepEqual(results[0].runIds, [R]);
+      assert.equal(results[0].result, 'Fixture answer');
+      assert.ok(!JSON.stringify(events).includes('Foreign fixture text'));
+      assert.equal(s.isVerified, true);
+      assert.equal(f.submissions, 1);
+      assert.equal(f.backendReads, 0);
+      assert.ok(!f.frames.some(frame => ['sync', 'abort_message'].includes(frame.type)));
+    } finally { await s.detachLocal().catch(() => {}); await f.close(); }
+  });
+}
+
+test('SDK projection keeps raw active runs for Stop and preserves unknown IDs', () => {
+  const stages = [], c = new DesktopNativeControls(A, C, undefined, stage => stages.push(stage));
+  c.outgoing(JSON.stringify({ type: 'input', runtime, request_id: 'fixture',
+    payload: { kind: 'create_message', messages: [{ client_message_id: c.messageId }] },
+  }));
+  const frame = { type: 'update_loop_status', runtime, loop_status: {
+    status: 'PROCESSING_API_RESPONSE', active_run_ids: [R, 'run-foreign', 'run-unknown'],
+    client_message_ids_by_run_id: { [R]: [c.messageId], 'run-foreign': ['previous-input'] },
+  }};
+  const projected = JSON.parse(c.incoming(JSON.stringify(frame)));
+  assert.deepEqual(projected.loop_status.active_run_ids, [R, 'run-unknown']);
+  assert.deepEqual(stages, ['sdk_foreign_status_isolated']);
+  assert.throws(() => c.assertCanAbort(), /SDK_ABORT_SCOPE_UNVERIFIED/);
+  assert.throws(() => c.validateSdkResult({ conversationId: C, runIds: [R, 'run-foreign'] }), /SDK_RESULT_SCOPE_UNVERIFIED/);
+  frame.loop_status.active_run_ids = [R, 'run-foreign'];
+  assert.deepEqual(JSON.parse(c.incoming(JSON.stringify(frame))).loop_status.active_run_ids, [R]);
+  assert.equal(c.hasActiveOwnedRun, false);
+  assert.throws(() => c.assertCanAbort(), /SDK_ABORT_SCOPE_UNVERIFIED/);
+  frame.loop_status.active_run_ids = [R];
+  c.incoming(JSON.stringify(frame));
+  assert.doesNotThrow(() => c.assertCanAbort());
+});
+
+test('installed SDK still rejects a result when earlier unknown traffic is later proven foreign', { timeout: 5000 }, async () => {
+  const f = await fixture(false, false, 'end_turn', { hold: true }), s = f.make();
+  try {
+    const foreign = 'run-later-identified';
+    await s.send('Synthetic owned input');
+    await until(() => s.controls.ownedRuns.has(R));
+    const result = assert.rejects(collect(s), /SDK_RESULT_SCOPE_UNVERIFIED/);
+    f.emit({ type: 'stream_delta', runtime, delta: {
+      message_type: 'reasoning_message', run_id: foreign, reasoning: 'Not yet correlated',
+    }});
+    f.emit({ type: 'update_loop_status', runtime, loop_status: {
+      status: 'PROCESSING_API_RESPONSE', active_run_ids: [R],
+      client_message_ids_by_run_id: { [R]: [s.controls.messageId], [foreign]: ['previous-input'] },
+    }});
+    f.finish();
+    await result;
+    assert.equal(s.isVerified, false);
+    assert.equal(f.submissions, 1);
+    assert.equal(f.backendReads, 0);
+  } finally { await s.detachLocal().catch(() => {}); await f.close(); }
+});
+
 test('an expired owned backend run settles Stop without converting interruption into success',async()=>{const f=await fixture(false,false,'end_turn',{hold:true,backendTerminalStatus:'expired'}),s=f.make();try{await s.initialize();await s.send('fixture');await until(()=>s.controls.ownedRuns.has(R));const collected=collect(s);await s.abort();const result=(await collected).find(m=>m.type==='result');assert.equal(result.success,false);assert.equal(result.stopReason,'interrupted');assert.equal(s.isVerified,true);assert(f.backendReads>0);assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>{});await f.close();}});
 test('local callbacks drain before the original SDK terminal reaches UI or close', { timeout: 5000 }, async () => {
   const f = await fixture(), s = f.make(), work = deferred();

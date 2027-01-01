@@ -443,6 +443,14 @@ The App Server can project a child's `stream_delta` onto the parent runtime
 before publishing child state. Cowork drops explicitly tagged child deltas at
 the SDK socket boundary so their IDs cannot enter the parent result. The
 separate child lifecycle and exact client-message ownership checks still apply.
+For same-conversation traffic, the pinned SDK can also add run IDs from active
+status, deltas, and terminals before checking which input they belong to.
+Cowork observes the original native frames for Stop and settlement, then
+filters already-proven foreign runs from the SDK-facing frames. A wholly
+foreign active status is withheld rather than rewritten as an empty status.
+The `sdk_foreign_*_isolated` timing stages identify the filtered frame kinds
+without recording IDs or content. Unknown runs still require exact evidence;
+mixed ownership and final results that still reference foreign runs fail closed.
 An unverified normal result reports that its final reply could not be verified,
 not that Stop failed. Fixed timing labels distinguish missing input ownership,
 a wrong conversation, and an unowned run without recording their IDs or text.

@@ -3,10 +3,11 @@ import WebSocket from 'ws';
 import type { LettaCodeSocketConstructor } from '@letta-ai/letta-agent-sdk';
 import { withoutVeraCapabilityHints } from './vera-capabilities.js';
 import { withoutDesktopCapabilityHints } from './desktop-capabilities.js';
-import type { OwnershipConflictStage } from './startup-timing.js';
+import type { OwnershipConflictStage, WireProjectionStage } from './startup-timing.js';
 
 type Frame = Record<string, any>; // Validated, narrowly consumed native wire boundary.
 type WireMilestone = 'native_terminal_received' | 'native_idle_received' | 'native_child_delta_isolated' |
+  WireProjectionStage |
   'sdk_result_without_submission' | 'sdk_result_conversation_mismatch' | 'sdk_result_run_unowned' |
   'sdk_result_run_foreign' | 'sdk_result_scope_waiting' | 'sdk_result_scope_reconciled' |
   OwnershipConflictStage;
@@ -265,7 +266,35 @@ export class DesktopNativeControls {
     if (m.type === 'turn_finished' && this.submitted && this.terminals.has(m.run_id) && m.stop_reason !== 'requires_approval') this.observeSafely('native_terminal_received');
     if (m.type === 'update_loop_status' && this.submitted && m.loop_status?.status === 'WAITING_ON_INPUT') this.observeSafely('native_idle_received');
     for (const listener of this.listeners) listener();
-    return text;
+    return this.projectForSdk(m, text);
+  }
+  private projectForSdk(m: Frame, original: string): string | null {
+    if (!this.submitted || this.mixed || this.fault) return original;
+    const isForeign = (id: unknown) => typeof id === 'string' && this.foreignRuns.has(id) && !this.ownedRuns.has(id);
+    // The SDK assembles results from conversation-scoped frames, without the
+    // input ownership check. Keep raw active runs and receipts above for Stop
+    // and verification; only narrow the view sent to the SDK. Unknown IDs
+    // must still reach the normal late-correlation/fail-closed result gate.
+    if (m.type === 'update_loop_status' && Array.isArray(m.loop_status?.active_run_ids)) {
+      const before = m.loop_status.active_run_ids;
+      const after = before.filter((id: unknown) => !isForeign(id));
+      if (after.length !== before.length) {
+        this.observeSafely('sdk_foreign_status_isolated');
+        // Don't give the SDK a foreign phase (e.g. approval or interruption)
+        // disguised as a status for an empty set of runs.
+        if (!after.some((id: unknown) => typeof id === 'string')) return null;
+        return JSON.stringify({ ...m, loop_status: { ...m.loop_status, active_run_ids: after } });
+      }
+    }
+    if (m.type === 'stream_delta' && isForeign(m.delta?.run_id)) {
+      this.observeSafely('sdk_foreign_delta_isolated');
+      return null;
+    }
+    if (m.type === 'turn_finished' && isForeign(m.run_id)) {
+      this.observeSafely('sdk_foreign_terminal_isolated');
+      return null;
+    }
+    return original;
   }
   private observeNativeChildren(m: Frame) {
     if (m.type === 'stream_delta') {
