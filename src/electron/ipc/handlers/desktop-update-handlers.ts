@@ -55,6 +55,7 @@ export function registerDesktopUpdateHandlers(window: BrowserWindow) {
             platform: process.platform,
             arch: process.arch,
             variant,
+            ...(process.platform === 'win32' && { windowsZip: 'true' }),
             osVersion:
               typeof process.getSystemVersion === 'function'
                 ? process.getSystemVersion()
@@ -73,8 +74,8 @@ export function registerDesktopUpdateHandlers(window: BrowserWindow) {
         tempDir: app.getPath('temp'),
         markOrigin: (path) => markInstallerOrigin(path, process.platform),
         ...(process.platform === 'win32' && {
-          verifyWindowsTrust: (path: string, signal: AbortSignal) =>
-            verifyWindowsUpdate(path, asset.sha256, app.getPath('exe'), signal),
+          verifyWindowsTrust: (path: string, signal: AbortSignal, sha256: string) =>
+            verifyWindowsUpdate(path, sha256, app.getPath('exe'), signal),
         }),
         openLocal: async (path) => {
           if (!alive()) throw Error('Update window closed');

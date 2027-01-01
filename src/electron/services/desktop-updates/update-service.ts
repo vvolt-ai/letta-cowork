@@ -6,6 +6,7 @@ import type {
   DesktopReleaseSummary,
 } from './update-types.js';
 import type { InstallerAsset, StagedInstaller } from './update-installer.js';
+import { isZipInstaller, type ZipInstaller } from './update-zip.js';
 export const AUTO_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 export interface UpdateScope {
   key: string;
@@ -33,6 +34,7 @@ interface ApprovedRelease {
   sha256?: string;
   variant?: DesktopBuildVariant;
   requireWindowsInstallerTrust?: boolean;
+  installer?: ZipInstaller;
 }
 const sameRelease = (a: ApprovedRelease, b?: ApprovedRelease) =>
   !!b &&
@@ -42,6 +44,8 @@ const sameRelease = (a: ApprovedRelease, b?: ApprovedRelease) =>
   a.sha256 === b.sha256 &&
   a.variant === b.variant &&
   a.requireWindowsInstallerTrust === b.requireWindowsInstallerTrust &&
+  a.installer?.entryName === b.installer?.entryName &&
+  a.installer?.sha256 === b.installer?.sha256 &&
   a.format === b.format;
 export function stableParts(value: unknown): number[] | null {
   if (typeof value !== 'string' || !/^\d+\.\d+\.\d+$/.test(value)) return null;
@@ -283,8 +287,15 @@ export class DesktopUpdateService {
         ...this.initial('unsupported'),
         message: 'No update is published for this Cowork edition.',
       };
-    const format =
-      this.deps.platform === 'darwin' ? 'dmg' : this.deps.platform === 'win32' ? 'exe' : 'tar.xz';
+    const windowsZip = this.deps.platform === 'win32' && r?.format === 'zip';
+    const installer = r?.installer;
+    const format = windowsZip
+      ? 'zip'
+      : this.deps.platform === 'darwin'
+        ? 'dmg'
+        : this.deps.platform === 'win32'
+          ? 'exe'
+          : 'tar.xz';
     if (
       !r ||
       !stableParts(r.version) ||
@@ -292,6 +303,12 @@ export class DesktopUpdateService {
       r.platform !== this.deps.platform ||
       r.arch !== this.deps.arch ||
       r.format !== format ||
+      (windowsZip
+        ? (r.variant !== 'full' && r.variant !== 'remote-only') ||
+          typeof r.sha256 !== 'string' ||
+          r.sha256.length !== 64 ||
+          !isZipInstaller(installer)
+        : installer !== undefined) ||
       (r.windowsRestart !== undefined &&
         (r.windowsRestart !== true || format !== 'exe' || !r.sha256 || !r.variant)) ||
       typeof r.notes !== 'string' ||
@@ -338,6 +355,13 @@ export class DesktopUpdateService {
       // Preserve the stricter trust checks on existing pilot releases, but
       // the legacy feed field never enables a restart on this client.
       ...(r.windowsRestart === true ? { requireWindowsInstallerTrust: true } : {}),
+      ...(windowsZip &&
+        isZipInstaller(installer) && {
+          installer: {
+            entryName: installer.entryName,
+            sha256: installer.sha256,
+          },
+        }),
       ...(r.variant === 'full' || r.variant === 'remote-only' ? { variant: r.variant } : {}),
     };
     return { ...this.initial('available'), release, showPrompt: !hidden };

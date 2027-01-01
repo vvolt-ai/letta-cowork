@@ -1,9 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { crc32, deflateRawSync } from 'node:zlib';
 import {
   AUTO_UPDATE_CHECK_INTERVAL_MS,
   DesktopUpdateService,
@@ -381,6 +382,27 @@ test('transport preserves the selected Vera base path, sends auth only in header
   assert.equal(request.options.headers.Authorization, 'Bearer fixture-token');
   assert.ok(!request.url.href.includes('fixture-token'));
   assert.equal(request.url.searchParams.get('arch'), 'arm64');
+  assert.equal(request.url.searchParams.has('windowsZip'), false);
+});
+test('the Windows release request can advertise the ZIP capability without changing authentication', async () => {
+  await fetchDesktopRelease(
+    'https://vera.example.test',
+    'fixture-token',
+    {
+      version: '1.0.2',
+      platform: 'win32',
+      arch: 'x64',
+      osVersion: '10.0.0',
+      variant: 'full',
+      windowsZip: 'true',
+    },
+    async (url, options) => {
+      assert.equal(url.searchParams.get('windowsZip'), 'true');
+      assert.equal(url.searchParams.get('variant'), 'full');
+      assert.equal(options.headers.Authorization, 'Bearer fixture-token');
+      return new Response(JSON.stringify(zipRelease()));
+    },
+  );
 });
 test('transport rejects oversized metadata and insecure non-loopback API origins', async () => {
   const target = { version: '1.0.2', platform: 'darwin', arch: 'arm64', osVersion: '13' };
@@ -415,6 +437,195 @@ const windowsRelease = () => {
   });
   return update;
 };
+
+const zipEntry = 'Vera Cowork-Setup-1.0.3-x64.exe';
+const installerBytes = Buffer.from('fixture bytes only; not an executable');
+const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+// Minimal conventional deflated ZIP fixture, with no external binary or shell dependency.
+function zipFixture(names) {
+  const payload = deflateRawSync(installerBytes),
+    local = [],
+    central = [];
+  let offset = 0;
+  for (const name of names) {
+    const filename = Buffer.from(name),
+      item = Buffer.alloc(30),
+      index = Buffer.alloc(46);
+    item.writeUInt32LE(0x04034b50, 0);
+    item.writeUInt16LE(20, 4);
+    item.writeUInt16LE(8, 8);
+    item.writeUInt32LE(crc32(installerBytes), 14);
+    item.writeUInt32LE(payload.length, 18);
+    item.writeUInt32LE(installerBytes.length, 22);
+    item.writeUInt16LE(filename.length, 26);
+    index.writeUInt32LE(0x02014b50, 0);
+    item.copy(index, 6, 4, 28);
+    index.writeUInt16LE(20, 4);
+    index.writeUInt32LE(offset, 42);
+    central.push(index, filename);
+    local.push(item, filename, payload);
+    offset += item.length + filename.length + payload.length;
+  }
+  const end = Buffer.alloc(22),
+    directory = Buffer.concat(central);
+  end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(names.length, 8);
+  end.writeUInt16LE(names.length, 10);
+  end.writeUInt32LE(directory.length, 12);
+  end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...local, directory, end]);
+}
+
+function zipRelease(archive = zipFixture([zipEntry])) {
+  const update = windowsRelease();
+  delete update.release.windowsRestart;
+  Object.assign(update.release, {
+    format: 'zip',
+    sha256: sha(archive),
+    downloadUrl: 'https://downloads.example.test/cowork.zip',
+    installer: { entryName: zipEntry, sha256: sha(installerBytes) },
+  });
+  return update;
+}
+
+test(
+  'a Windows ZIP stages its signed installer and opens it only on an explicit click',
+  { timeout: 5000 },
+  async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'cowork-stage-zip-'));
+    const archive = zipFixture([zipEntry]),
+      feed = zipRelease(archive),
+      operations = [];
+    let stagedPath;
+    const { promise: settled, resolve } = Promise.withResolvers();
+    const h = harness({
+      platform: 'win32',
+      arch: 'x64',
+      variant: 'full',
+      emit: (state) => {
+        if (['ready', 'failed'].includes(state.backgroundDownload)) resolve(state);
+      },
+      stage: (asset, signal) =>
+        stageInstaller(asset, signal, {
+          tempDir: dir,
+          fetcher: async (url, options) => {
+            assert.equal(url, feed.release.downloadUrl);
+            assert.equal(options.credentials, 'omit');
+            assert.equal(options.redirect, 'error');
+            return new Response(archive);
+          },
+          markOrigin: async (path) => {
+            stagedPath = path;
+            operations.push('origin');
+          },
+          verifyWindowsTrust: async (path, _signal, digest) => {
+            assert.equal(path, stagedPath);
+            assert.equal(digest, sha(installerBytes));
+            assert.deepEqual(await readFile(path), installerBytes);
+            operations.push('trust');
+          },
+          openLocal: async (path) => {
+            assert.equal(path, stagedPath);
+            operations.push('open');
+          },
+        }),
+    });
+    try {
+      h.data = feed;
+      await h.service.check();
+      const stagedState = await settled;
+      assert.equal(stagedState.backgroundDownload, 'ready');
+      assert.equal(stagedState.release.installer, undefined);
+      assert.match(stagedPath, /-Setup\.exe$/);
+      assert.deepEqual(await readdir(dirname(stagedPath)), ['Vera-Cowork-1.0.3-Setup.exe']);
+      assert.deepEqual(operations, ['origin', 'trust']);
+      await h.service.download('1.0.3', 'installer');
+      assert.deepEqual(operations, ['origin', 'trust', 'origin', 'trust', 'open']);
+      assert.equal(h.calls, 2);
+      await writeFile(stagedPath, Buffer.alloc(installerBytes.length, 1));
+      await assert.rejects(
+        h.service.download('1.0.3', 'installer'),
+        /Staged installer checksum mismatch/,
+      );
+      assert.equal(operations.filter((op) => op === 'open').length, 1);
+    } finally {
+      h.service.dispose();
+      await rm(dir, { recursive: true, force: true });
+    }
+  },
+);
+
+test('ZIP staging rejects the wrong archive, wrong contents, or missing trust verifier', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'cowork-reject-zip-'));
+  const signal = new AbortController().signal;
+  const archive = zipFixture([zipEntry]);
+  const { release } = zipRelease(archive);
+  const asset = { ...release, url: release.downloadUrl };
+  const deps = {
+    tempDir: dir,
+    fetcher: async () => new Response(archive),
+    markOrigin: async () => assert.fail('invalid archive reached the operating system'),
+    openLocal: async () => assert.fail('invalid archive reached install'),
+  };
+  const verifyWindowsTrust = async () => assert.fail('invalid archive reached signer verification');
+  try {
+    await assert.rejects(stageInstaller(asset, signal, deps), /trust verification unavailable/);
+    await assert.rejects(
+      stageInstaller({ ...asset, sha256: 'b'.repeat(64) }, signal, { ...deps, verifyWindowsTrust }),
+      /checksum mismatch/,
+    );
+    await assert.rejects(
+      stageInstaller(
+        { ...asset, installer: { ...asset.installer, sha256: 'b'.repeat(64) } },
+        signal,
+        { ...deps, verifyWindowsTrust },
+      ),
+      /Extracted installer checksum mismatch/,
+    );
+    for (const entries of [[`folder/${zipEntry}`], ['Vera Cowork.exe'], [zipEntry, 'README.txt']]) {
+      const wrong = zipFixture(entries);
+      await assert.rejects(
+        stageInstaller({ ...asset, sha256: sha(wrong) }, signal, {
+          ...deps,
+          verifyWindowsTrust,
+          fetcher: async () => new Response(wrong),
+        }),
+        /approved setup file|exactly one file/,
+      );
+      assert.deepEqual(await readdir(dir), []);
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test('ZIP metadata is validated and withdrawn installer approval cannot launch the old file', async () => {
+  const operations = [];
+  const h = harness({
+    platform: 'win32',
+    arch: 'x64',
+    variant: 'full',
+    stage: async () => ({
+      verify: async () => operations.push('verify'),
+      open: async () => operations.push('open'),
+      discard: async () => operations.push('discard'),
+    }),
+  });
+  h.data = zipRelease();
+  await h.service.check();
+  await turn();
+  assert.equal(h.service.getState().backgroundDownload, 'ready');
+  const changed = zipRelease();
+  changed.release.installer.sha256 = 'b'.repeat(64);
+  h.data = changed;
+  await assert.rejects(h.service.download('1.0.3', 'installer'), /details changed/);
+  assert.deepEqual(operations, ['discard']);
+  const malformed = zipRelease();
+  malformed.release.installer.entryName = 'Vera Cowork.exe';
+  h.data = malformed;
+  assert.equal((await h.service.check(true, true)).status, 'error');
+});
 test('a Windows pilot release stages for manual opening but cannot request an automatic restart', async () => {
   const ops = [];
   const h = harness({

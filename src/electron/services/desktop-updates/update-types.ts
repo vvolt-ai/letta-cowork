@@ -11,7 +11,7 @@ export interface DesktopReleaseSummary {
   version: string;
   publishedAt: string;
   notes: string;
-  format: 'dmg' | 'exe' | 'tar.xz';
+  format: 'dmg' | 'exe' | 'tar.xz' | 'zip';
   sha256?: string;
   minimumOsVersion?: string;
 }

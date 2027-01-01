@@ -72,6 +72,8 @@ function useDesktopUpdates() {
 }
 function installerAction(state: DesktopUpdateState) {
   if (state.backgroundDownload === 'downloading') return 'Downloading update…';
+  if (state.backgroundDownload === 'ready' && state.release?.format === 'zip')
+    return 'Install update';
   if (state.backgroundDownload === 'ready')
     return state.platform === 'linux' ? 'Show downloaded archive' : 'Open installer';
   return state.backgroundDownload === 'failed' ? 'Download in browser' : 'Download update';

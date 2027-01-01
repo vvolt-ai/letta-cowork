@@ -9,6 +9,7 @@ export async function fetchDesktopRelease(
     arch: string;
     osVersion: string;
     variant?: DesktopBuildVariant;
+    windowsZip?: 'true';
   },
   fetcher: typeof fetch = fetch,
 ): Promise<unknown> {

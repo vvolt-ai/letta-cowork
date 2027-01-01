@@ -8,6 +8,13 @@ The restart-to-update pilot is removed. Save your work, then choose **Open insta
 
 Existing Windows releases with `windowsRestart: true` still require an edition and checksum. For these releases, Cowork also verifies the registered per-user installation and the matching Authenticode signer before staging and opening locally. If those checks fail, use the browser download. `bun run dist:win:signed` still builds a signed NSIS installer without publishing it.
 
+### Ship a setup EXE inside a ZIP
+
+- Publish a Windows asset with `format: "zip"`, an explicit edition, the ZIP's `sha256`, and `installer: { "entryName": "Vera Cowork-Setup-<version>-x64.exe", "sha256": "<SHA-256 of the signed EXE>" }`. Use the exact case-sensitive filename from the archive. The ZIP must contain only that top-level setup EXE, not a portable app directory or other files. Sign the EXE before creating the ZIP and computing either hash.
+- Use a durable, allowlisted HTTPS URL that serves the ZIP directly, without browser login or redirects. An expiring GitHub Actions artifact URL is not an in-app download endpoint. Publish a separate matching `exe` asset if older Cowork clients still need this release; only ZIP-capable Windows clients advertise `windowsZip=true`.
+- Cowork verifies the ZIP before reading it, streams the one approved entry to a private temporary file with an independent size limit, and verifies the extracted EXE's SHA-256, matching Authenticode signer and per-user installation. It applies Mark of the Web to the EXE and discards the ZIP after successful extraction. **Install update** refreshes release approval, rechecks the staged EXE and opens the normal NSIS wizard. No silent install or automatic quit. If staging fails, **Download in browser** opens the approved ZIP URL for a manual download.
+- Before rollout, test a signed ZIP upgrade on Windows from the supported installed build; local synthetic tests do not verify Authenticode, the registered install, or the NSIS wizard.
+
 ## Behavior
 
 - Packaged apps check30 seconds after startup, on the authenticated UI mount, then every hour. Background polling and automatic-check throttling share the same one-hour interval. Scheduled ticks bypass that cooldown so startup/auth/manual check timing cannot accidentally skip an hour; authentication, packaged-build and snooze gates still apply. Development builds check only on explicit manual requests. Concurrent checks are coalesced; manual retries have a30-second cooldown.

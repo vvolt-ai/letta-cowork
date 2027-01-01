@@ -7,6 +7,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { safeDownloadUrl, stableParts } from './update-service.js';
 import type { DesktopReleaseSummary } from './update-types.js';
+import { extractZipInstaller, isZipInstaller, type ZipInstaller } from './update-zip.js';
 
 export interface InstallerAsset {
   url: string;
@@ -14,6 +15,7 @@ export interface InstallerAsset {
   format: DesktopReleaseSummary['format'];
   sha256: string;
   requireWindowsInstallerTrust?: boolean;
+  installer?: ZipInstaller;
 }
 export interface StagedInstaller {
   verify: (signal: AbortSignal) => Promise<void>;
@@ -45,25 +47,29 @@ export async function stageInstaller(
     tempDir: string;
     markOrigin: (path: string) => Promise<void>;
     openLocal: (path: string) => Promise<void>;
-    verifyWindowsTrust?: (path: string, signal: AbortSignal) => Promise<void>;
+    verifyWindowsTrust?: (path: string, signal: AbortSignal, sha256: string) => Promise<void>;
     fetcher?: typeof fetch;
   },
 ): Promise<StagedInstaller> {
+  const isZip = asset.format === 'zip';
   if (
     !stableParts(asset.version) ||
     !/^[a-f0-9]{64}$/.test(asset.sha256) ||
-    !['dmg', 'exe', 'tar.xz'].includes(asset.format)
+    asset.sha256.length !== 64 ||
+    !['dmg', 'exe', 'tar.xz', 'zip'].includes(asset.format) ||
+    (isZip ? !isZipInstaller(asset.installer) : asset.installer !== undefined)
   )
     throw Error('Invalid installer metadata');
   const url = safeDownloadUrl(asset.url);
-  if (asset.requireWindowsInstallerTrust && !deps.verifyWindowsTrust)
+  const needsWindowsTrust = isZip || asset.requireWindowsInstallerTrust;
+  if (needsWindowsTrust && !deps.verifyWindowsTrust)
     throw Error('Windows installer trust verification unavailable');
-  const verifyTrust = asset.requireWindowsInstallerTrust ? deps.verifyWindowsTrust : undefined;
+  const verifyTrust = needsWindowsTrust ? deps.verifyWindowsTrust : undefined;
   const transfer = new AbortController();
   const abort = AbortSignal.any([signal, transfer.signal, AbortSignal.timeout(15 * 60 * 1000)]);
   abort.throwIfAborted();
   const dir = await mkdtemp(join(deps.tempDir, 'vera-cowork-update-'));
-  const path = join(dir, `Vera-Cowork-${asset.version}.${asset.format}`);
+  const downloadPath = join(dir, `Vera-Cowork-${asset.version}.${asset.format}`);
   const discard = () => rm(dir, { recursive: true, force: true }).catch(() => {});
   let idle: ReturnType<typeof setTimeout> | undefined;
   const resetIdle = () => {
@@ -100,12 +106,27 @@ export async function stageInstaller(
         yield chunk;
       }
     }
-    await pipeline(bounded(), createWriteStream(path, { flags: 'wx', mode: 0o600 }), {
+    await pipeline(bounded(), createWriteStream(downloadPath, { flags: 'wx', mode: 0o600 }), {
       signal: abort,
     });
-    if (!bytes || hash.digest('hex') !== asset.sha256) throw Error('Installer checksum mismatch');
+    clearTimeout(idle);
+    if (!bytes || hash.digest('hex') !== asset.sha256) throw Error('Download checksum mismatch');
+    let path = downloadPath;
+    let installerSha256 = asset.sha256;
+    if (isZip && asset.installer) {
+      path = join(dir, `Vera-Cowork-${asset.version}-Setup.exe`);
+      installerSha256 = asset.installer.sha256;
+      bytes = await extractZipInstaller(
+        downloadPath,
+        path,
+        asset.installer,
+        MAX_INSTALLER_BYTES,
+        abort,
+      );
+      await rm(downloadPath);
+    }
     await deps.markOrigin(path);
-    await verifyTrust?.(path, abort);
+    await verifyTrust?.(path, abort, installerSha256);
     abort.throwIfAborted();
     return {
       discard,
@@ -116,10 +137,10 @@ export async function stageInstaller(
         const digest = createHash('sha256');
         for await (const chunk of createReadStream(path, { signal: openSignal }))
           digest.update(chunk);
-        if (digest.digest('hex') !== asset.sha256)
+        if (digest.digest('hex') !== installerSha256)
           throw Error('Staged installer checksum mismatch');
         await deps.markOrigin(path);
-        await verifyTrust?.(path, openSignal);
+        await verifyTrust?.(path, openSignal, installerSha256);
         openSignal.throwIfAborted();
       },
       open: () => deps.openLocal(path),
