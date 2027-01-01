@@ -436,6 +436,21 @@ test(
     assert.throws(() => handoff.commit(), /no longer ready/);
   },
 );
+test(
+  'Windows helper rejects a mismatched parent image without starting an installer',
+  { skip: process.platform !== 'win32' },
+  async () => {
+    await assert.rejects(
+      prepareWindowsRestart(
+        join(tmpdir(), 'nonexistent-cowork-test.exe'),
+        'a'.repeat(64),
+        join(tmpdir(), 'not-the-running-process.exe'),
+        new AbortController().signal,
+      ),
+      /found a different parent executable/,
+    );
+  },
+);
 test('Windows signed NSIS restart waits for an explicit click and transfers staged file ownership', async () => {
   const ops = [];
   const h = harness({

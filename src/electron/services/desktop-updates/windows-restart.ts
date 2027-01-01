@@ -34,10 +34,22 @@ function Verify-Update {
 const waitAndInstall =
   verify +
   String.raw`
-$parent = Get-Process -Id ([int]$env:VERA_UPDATE_PID)
-if ($parent.Path -ne $env:VERA_UPDATE_EXE) { exit 1 }
-# Hold the exact process handle before signalling readiness, not a reusable PID.
-$null = $parent.Handle
+try {
+  $parent = [Diagnostics.Process]::GetProcessById([int]$env:VERA_UPDATE_PID)
+  # Pin the process before checking its image and signalling readiness. Use
+  # the .NET image path, not PowerShell's extended .Path property.
+  if ($parent.Handle -eq [IntPtr]::Zero -or $parent.HasExited) { throw 'Parent unavailable' }
+  $actual = [IO.Path]::GetFullPath($parent.MainModule.FileName)
+  $expected = [IO.Path]::GetFullPath($env:VERA_UPDATE_EXE)
+  $comparer = [StringComparer]::OrdinalIgnoreCase
+  if (!$comparer.Equals($actual, $expected)) {
+    [Console]::WriteLine('PARENT_IMAGE_MISMATCH')
+    exit 2
+  }
+} catch {
+  [Console]::WriteLine('PARENT_PROCESS_UNAVAILABLE')
+  exit 3
+}
 [Console]::WriteLine('READY')
 if ([Console]::ReadLine() -cne 'INSTALL') { exit 0 }
 try {
@@ -160,32 +172,46 @@ export async function prepareWindowsRestart(
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => finish(Error('Windows restart did not become ready')), 8_000);
       let receipt = '';
-      const onExit = () => finish(Error('Windows restart helper stopped'));
+      // The exit event may precede the last chunk of stdout on Windows.
+      const onClose = (code: number | null) => finish(Error(
+        `Windows restart helper stopped before readiness${code === null ? '' : ` (exit ${code})`}`,
+      ));
+      const onError = () => finish(Error('Windows restart helper could not start'));
+      const onAbort = () => finish(Error('Windows restart preparation was cancelled'));
       const onData = (data: Buffer) => {
         receipt += data.toString('utf8');
-        if (receipt.trim() === 'READY') finish();
-        else if (receipt.length > 128) finish(Error('Invalid Windows restart receipt'));
+        if (receipt.length > 128) finish(Error('Invalid Windows restart receipt'));
+        else if (receipt.includes('\n')) {
+          if (/^READY\r?\n$/.test(receipt)) finish();
+          else if (/^PARENT_IMAGE_MISMATCH\r?\n$/.test(receipt))
+            finish(Error('Windows restart helper found a different parent executable'));
+          else if (/^PARENT_PROCESS_UNAVAILABLE\r?\n$/.test(receipt))
+            finish(Error('Windows restart helper could not verify the parent process'));
+          else finish(Error('Invalid Windows restart receipt'));
+        }
       };
       const finish = (error?: Error) => {
         clearTimeout(timer);
-        child.off('exit', onExit);
-        child.off('error', onExit);
+        child.off('close', onClose);
+        child.off('error', onError);
         child.stdout.off('data', onData);
-        signal.removeEventListener('abort', onExit);
+        signal.removeEventListener('abort', onAbort);
         if (error) reject(error);
         else resolve();
       };
       child.stdout.on('data', onData);
-      child.once('exit', onExit);
-      child.once('error', onExit);
-      signal.addEventListener('abort', onExit, { once: true });
+      child.once('close', onClose);
+      child.once('error', onError);
+      signal.addEventListener('abort', onAbort, { once: true });
     });
     signal.throwIfAborted();
+    if (child.exitCode !== null || child.signalCode !== null || child.stdin.destroyed)
+      throw Error('Windows restart helper is no longer ready');
     signal.addEventListener('abort', cancel, { once: true });
     return {
       cancel,
       commit: () => {
-        if (settled || child.exitCode !== null || child.stdin.destroyed)
+        if (settled || child.exitCode !== null || child.signalCode !== null || child.stdin.destroyed)
           throw Error('Windows restart helper is no longer ready');
         signal.throwIfAborted();
         settled = true;
