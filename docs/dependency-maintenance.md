@@ -1,5 +1,21 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — Code 0.34.140 / SDK 0.8.132
+
+Both dependencies are pinned exactly; the SDK peer is `>=0.34.140 <0.35.0`.
+Letta Client 1.12.1, Electron, and Node requirements are unchanged. Registry
+metadata matches the upstream tags at Code `eb75b39b05da954e22f654ad314dd7966fd07d7f`
+and SDK `59abe71772822aeb137169d50cd8e3b3e30e7a52`.
+
+Stock payload SHA-256: `f41af3671028f31f8106ea525d88f8ef799eea4422d4dd9d356d1094e073273e`.
+Prepared payload SHA-256: `60398197c4eaf357ee74b0d8c8d885da853f2de62215c835b6fc62d11ebaca05`.
+The MemFS preservation, Codex, and native child hooks still match the published
+bundle. The SDK's run-ID accumulation is unchanged by this dependency bump.
+
+Validated with a frozen Bun install, production build and 123 targeted tests
+on Node 24.22.3. Electron's embedded Node 24.24.0 ran the prepared CLI and
+reported 0.34.140.
+
 ## Paired runtime upgrade — 2027-01-01
 
 Letta Code **0.34.139** and Agent SDK **0.8.131** replace 0.34.134 / 0.8.128.

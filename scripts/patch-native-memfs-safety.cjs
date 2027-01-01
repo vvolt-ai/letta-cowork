@@ -4,8 +4,8 @@ const path = require('node:path');
 const {createHash} = require('node:crypto');
 const {applyCodexPatch,restoreCodexPatch} = require('./native-codex-patch.cjs');
 const {applyNativeChildToolPatch,restoreNativeChildToolPatch} = require('./native-child-tool-patch.cjs');
-const VERSION = '0.34.139';
-const STOCK_SHA256 = '7564b6afd764371a069a4f3bd3ca21d948ed801cd0a49b4413d5bbd2e04e351e';
+const VERSION = '0.34.140';
+const STOCK_SHA256 = 'f41af3671028f31f8106ea525d88f8ef799eea4422d4dd9d356d1094e073273e';
 // Upstream now patches dist/letta.js, not the exported runtime payload.
 // Its Node and Bun install environments therefore retain the same payload hash.
 const BUN_STOCK_SHA256 = STOCK_SHA256;

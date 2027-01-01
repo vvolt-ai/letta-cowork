@@ -3,11 +3,11 @@ import { constants, promises as fs } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { abortableSetupRead } from '../../libs/runner/sdk/startup-timing.js';
 import type { AgentMemorySnapshot, SessionMemoryAccess, MemoryRevisionEvidence } from '../memfs/scoped-memory.js';
-// Exact 0.34.139 runtime payload. Upstream Node/Bun installs change only the
+// Exact 0.34.140 runtime payload. Upstream Node/Bun installs change only the
 // separate dist/letta.js wrapper. No prologue normalization or hash bypass.
 const PREPARED = new Set([
   // Exact pinned payload with MemFS preservation and scoped Codex/child hooks.
-  'ebe12ffc508f9432772fd67aa53327f8fd491e3d68d883407ab3a4d116499769',
+  '60398197c4eaf357ee74b0d8c8d885da853f2de62215c835b6fc62d11ebaca05',
 ]);
 const START = '/* COWORK_MEMFS_PRESERVE_V1_START */';
 const END = '/* COWORK_MEMFS_PRESERVE_V1_END */';
@@ -16,7 +16,7 @@ const VALUE = 'if (process.env.VERA_MANAGED_MEMFS_PRESERVE !== "1") await remove
 export async function assertNativeMemoryPrepared(cli: string): Promise<void> {
   const source = await fs.readFile(cli,'utf8'), version = JSON.parse(await fs.readFile(join(dirname(cli),'package.json'),'utf8')).version;
   const start=source.indexOf(START), end=source.indexOf(END);
-  if(version!=='0.34.139'||start<0||end<start||source.indexOf(START,start+START.length)>=0||source.indexOf(END,end+END.length)>=0||source.slice(start+START.length,end)!=='\n'+VALUE+'\n')throw Error('SDK_MEMFS_PRESERVATION_NOT_PREPARED');
+  if(version!=='0.34.140'||start<0||end<start||source.indexOf(START,start+START.length)>=0||source.indexOf(END,end+END.length)>=0||source.slice(start+START.length,end)!=='\n'+VALUE+'\n')throw Error('SDK_MEMFS_PRESERVATION_NOT_PREPARED');
   if(!PREPARED.has(createHash('sha256').update(source).digest('hex')))throw Error('SDK_MEMFS_BUNDLE_FINGERPRINT_MISMATCH');
 }
 export async function verifyNativeMemoryDirectory(expected: string, reported: string | null, enabled: boolean | undefined): Promise<string> {

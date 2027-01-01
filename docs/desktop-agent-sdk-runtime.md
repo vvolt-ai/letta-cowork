@@ -139,8 +139,8 @@ cleanup, restart, commit, push or deployment are part of the source tests.
 
 ## Current pair — 2027-01-01 (activation separate)
 
-Cowork pins Letta Code **0.34.139** and Agent SDK **0.8.131** (Code peer
-`>=0.34.139 <0.35.0`). The native handshake, pool key, and guarded MemFS,
+Cowork pins Letta Code **0.34.140** and Agent SDK **0.8.132** (Code peer
+`>=0.34.140 <0.35.0`). The native handshake, pool key, and guarded MemFS,
 Codex, and child-tool patch fingerprints use this exact Code release.
 See [dependency maintenance](dependency-maintenance.md).
 
