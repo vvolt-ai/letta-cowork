@@ -16,8 +16,8 @@ const SITES = [
   ],
   [
     'COWORK_CODEX_MCP',
-    'const servers = await discoverMcpServers(env4);',
-    'const servers = deps.createTransport || __coworkCodexWorker ? {cloud:null,browser:null} : await discoverMcpServers(env4);',
+    'const discovery2 = discoverServers(deps, env4, cwd);',
+    'const discovery2 = __coworkCodexWorker ? undefined : discoverServers(deps, env4, cwd);',
   ],
   [
     'COWORK_CODEX_PREFLIGHT',

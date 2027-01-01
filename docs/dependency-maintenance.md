@@ -1,5 +1,25 @@
 # Dependency maintenance
 
+## Paired runtime upgrade — 2027-01-01
+
+Letta Code **0.34.139** and Agent SDK **0.8.131** replace 0.34.134 / 0.8.128.
+The SDK peer is `>=0.34.139 <0.35.0`. Letta Client 1.12.1, Electron and Node
+requirements are unchanged. npm metadata matches upstream tags at Code
+`16319126971828c78c88f1857b79cb730001b32f` and SDK
+`bcff6fe103c39142b289d66e9d9b8d35d4f7c4e2`.
+
+Stock payload SHA-256: `7564b6afd764371a069a4f3bd3ca21d948ed801cd0a49b4413d5bbd2e04e351e`.
+Prepared payload SHA-256: `ebe12ffc508f9432772fd67aa53327f8fd491e3d68d883407ab3a4d116499769`.
+The Codex MCP discovery guard now targets upstream's `discoverServers` call.
+Cowork-managed Codex still skips upstream discovery; unmanaged execution keeps
+the upstream behavior. All other patch anchors matched, and a second preparation
+produced the exact same payload. No running app reload or release is implied.
+
+Frozen Bun installation, the production build, and the installed native-memory
+and native-tool integrations passed on Node 24.22.3. Electron 45.8.2's bundled
+Node 24.24.0 satisfies the published CLI engine range and ran the prepared
+CLI's version check. All 151 targeted runtime tests passed serially.
+
 ## Paired runtime upgrade — 2026-12-31
 
 Letta Code **0.34.134** and Agent SDK **0.8.128** replace 0.34.130 / 0.8.124.

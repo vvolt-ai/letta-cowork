@@ -191,35 +191,25 @@ test('worker options preserve async managed child lifecycle, cwd, signals and pa
   assert.equal(options.env.LETTA_API_KEY, 'PRIVATE');
 });
 test('Cowork Codex does not auto-import parent cloud or browser MCP grants', async () => {
-  let calls = 0;
+  const calls = [];
+  const site = SITES.find(([name]) => name === 'COWORK_CODEX_MCP');
   const run = new Function(
     'deps',
     'env4',
+    'cwd',
     '__coworkCodexWorker',
-    'discoverMcpServers',
-    `return (async()=>{${SITES[1][2]};return servers;})();`,
+    'discoverServers',
+    `${site[2]}; return discovery2;`,
   );
-  assert.deepEqual(
-    await run(
-      {},
-      {},
-      () => {},
-      () => {
-        calls++;
-        return 'fixture';
-      },
-    ),
-    {cloud:null,browser:null},
-  );
-  assert.equal(calls, 0);
-  assert.equal(
-    await run({}, {}, null, () => {
-      calls++;
-      return 'fixture';
-    }),
-    'fixture',
-  );
-  assert.equal(calls, 1);
+  const deps = {}, env = {}, cwd = '/fixture';
+  const discover = async (...args) => {
+    calls.push(args);
+    return 'fixture';
+  };
+  assert.equal(run(deps, env, cwd, () => {}, discover), undefined);
+  assert.deepEqual(calls, []);
+  assert.equal(await run(deps, env, cwd, null, discover), 'fixture');
+  assert.deepEqual(calls, [[deps, env, cwd]]);
 });
 
 test('Handoff readiness uses the configured executable and worker-only environment before transport startup', () => {
