@@ -1,9 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import {
   AUTO_UPDATE_CHECK_INTERVAL_MS,
   DesktopUpdateService,
@@ -425,7 +429,7 @@ test(
   { skip: process.platform !== 'win32' },
   async () => {
     const controller = new AbortController();
-    // No registry changes, real staged installer, or INSTALL instruction.
+    // No registry changes, real staged installer, or commit.
     const handoff = await prepareWindowsRestart(
       join(tmpdir(), 'nonexistent-cowork-test.exe'),
       'a'.repeat(64),
@@ -449,6 +453,68 @@ test(
       ),
       /found a different parent executable/,
     );
+  },
+);
+test(
+  'Windows restart worker survives its committed parent and acts only after that parent exits',
+  { skip: process.platform !== 'win32', timeout: 35_000 },
+  async () => {
+    const helper = new URL(
+      '../dist-electron/services/desktop-updates/windows-restart.js',
+      import.meta.url,
+    );
+    const dir = await mkdtemp(join(tmpdir(), 'cowork-restart-survival-'));
+    const marker = join(dir, 'worker-completed');
+    const parent = spawn(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+      import { prepareWindowsRestartWorker } from ${JSON.stringify(helper.href)};
+      const handoff = await prepareWindowsRestartWorker(
+        process.argv[1], 'a'.repeat(64), process.execPath, new AbortController().signal,
+        "if (!$parentExited) { exit 5 }; $null = [IO.Directory]::CreateDirectory($env:VERA_UPDATE_FILE)",
+      );
+      // Register the listener before reporting the commit to the test.
+      process.stdin.once('data', () => process.exit(0));
+      handoff.commit();
+      console.log('committed');
+    `,
+        marker,
+      ],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] },
+    );
+    const closed = new Promise((resolve) => parent.once('close', resolve));
+    const lines = createInterface({ input: parent.stdout });
+    parent.stdin.on('error', () => {});
+    try {
+      assert.equal(
+        await Promise.race([
+          once(lines, 'line', { signal: AbortSignal.timeout(15_000) }).then(([line]) => line),
+          closed.then((code) => `parent exited early (${code})`),
+        ]),
+        'committed',
+      );
+      await assert.rejects(stat(marker), { code: 'ENOENT' });
+      parent.stdin.end('exit\n');
+      assert.equal(await closed, 0);
+      const deadline = performance.now() + 10_000;
+      for (;;) {
+        try {
+          assert.equal((await stat(marker)).isDirectory(), true);
+          break;
+        } catch (error) {
+          if (error.code !== 'ENOENT' || performance.now() >= deadline) throw error;
+          await delay(50);
+        }
+      }
+    } finally {
+      lines.close();
+      parent.kill();
+      await closed;
+      await rm(dir, { recursive: true, force: true });
+    }
   },
 );
 test('Windows signed NSIS restart waits for an explicit click and transfers staged file ownership', async () => {
