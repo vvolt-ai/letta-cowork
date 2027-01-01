@@ -1,6 +1,7 @@
 import { execFile, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, win32 } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 
 // electron-builder's existing deterministic NSIS GUID for com.vera.cowork.
@@ -32,7 +33,19 @@ function Verify-Update {
 }
 `;
 
-const waitForParent = String.raw`
+// Publish empty files atomically without recreating a cancelled handoff directory.
+const writeReceipt = String.raw`
+$ErrorActionPreference = 'Stop'
+function Write-Receipt($name) {
+  $file = [IO.File]::Open([IO.Path]::Combine($env:VERA_UPDATE_HANDOFF, $name), [IO.FileMode]::CreateNew)
+  $file.Dispose()
+}
+`;
+
+const waitForParent =
+  writeReceipt +
+  String.raw`
+Write-Receipt 'worker-started'
 try {
   $parent = [Diagnostics.Process]::GetProcessById([int]$env:VERA_UPDATE_PID)
   # Pin the process before checking its image and signalling readiness. Use
@@ -42,17 +55,16 @@ try {
   $expected = [IO.Path]::GetFullPath($env:VERA_UPDATE_EXE)
   $comparer = [System.StringComparer]::OrdinalIgnoreCase
   if (!$comparer.Equals($actual, $expected)) {
-    [Console]::WriteLine('PARENT_IMAGE_MISMATCH')
+    Write-Receipt 'parent-image-mismatch'
     exit 2
   }
 } catch {
-  [Console]::WriteLine('PARENT_PROCESS_UNAVAILABLE')
+  Write-Receipt 'parent-unavailable'
   exit 3
 }
-[Console]::WriteLine('READY')
-[Console]::Out.Flush()
 $commit = [IO.Path]::Combine($env:VERA_UPDATE_HANDOFF, 'commit')
 try {
+  Write-Receipt 'ready'
   $clock = [Diagnostics.Stopwatch]::StartNew()
   while (![IO.Directory]::Exists($commit)) {
     if ($parent.HasExited -or ![IO.Directory]::Exists($env:VERA_UPDATE_HANDOFF) -or $clock.ElapsedMilliseconds -ge 60000) {
@@ -66,6 +78,9 @@ try {
 } finally {
   $parent.Dispose()
   try { [IO.Directory]::Delete($commit) } catch {}
+  foreach ($name in 'bootstrap-started','worker-launched','worker-started','ready') {
+    try { [IO.File]::Delete([IO.Path]::Combine($env:VERA_UPDATE_HANDOFF, $name)) } catch {}
+  }
   try { [IO.Directory]::Delete($env:VERA_UPDATE_HANDOFF) } catch {}
 }
 `;
@@ -99,31 +114,28 @@ try {
 // Node's detached flag sets DETACHED_PROCESS, under which Windows PowerShell
 // can exit 0 without running the script. A direct non-detached child is also
 // not sufficient: libuv assigns it to a kill-on-close job. That job permits
-// silent breakaway for grandchildren; start the worker with a hidden console
-// from the bootstrap instead. Only its first (fixed) line reaches Node.
-const launchWorker = String.raw`
-$ErrorActionPreference = 'Stop'
+// silent breakaway for grandchildren. Launch through a bootstrap with no
+// redirected pipes; readiness is independent of PowerShell console handles.
+const launchWorker =
+  writeReceipt +
+  String.raw`
+Write-Receipt 'bootstrap-started'
 try {
   $start = New-Object System.Diagnostics.ProcessStartInfo
   $start.FileName = [IO.Path]::Combine($PSHOME, 'powershell.exe')
   $start.Arguments = '-NoLogo -NoProfile -NonInteractive -EncodedCommand ' + $env:VERA_UPDATE_WORKER_COMMAND
   $start.UseShellExecute = $false
   $start.CreateNoWindow = $true
-  $start.RedirectStandardOutput = $true
   $start.EnvironmentVariables.Remove('VERA_UPDATE_WORKER_COMMAND')
   $worker = [Diagnostics.Process]::Start($start)
   if (!$worker) { throw 'Worker did not start' }
   try {
-    $receipt = $worker.StandardOutput.ReadLine()
-    if ($receipt -cin @('READY', 'PARENT_IMAGE_MISMATCH', 'PARENT_PROCESS_UNAVAILABLE')) {
-      [Console]::WriteLine($receipt)
-      [Console]::Out.Flush()
-    }
+    Write-Receipt 'worker-launched'
     $worker.WaitForExit()
     exit $worker.ExitCode
   } finally { $worker.Dispose() }
 } catch {
-  [Console]::WriteLine('WORKER_LAUNCH_FAILED')
+  Write-Receipt 'bootstrap-launch-failed'
   exit 4
 }
 `;
@@ -223,12 +235,12 @@ export async function prepareWindowsRestartWorker(
   const commitFile = join(handoffDir, 'commit');
   const removeUnarmedDirectory = () => {
     try {
-      rmdirSync(handoffDir);
+      rmSync(handoffDir, { recursive: true, force: true });
     } catch {
       /* The worker may already have removed it. */
     }
   };
-  const script = `$ErrorActionPreference = 'Stop'\n${waitForParent}\n${afterExit}`;
+  const script = `${waitForParent}\n${afterExit}`;
   let child;
   try {
     child = spawn(binary, args(launchWorker), {
@@ -238,77 +250,57 @@ export async function prepareWindowsRestartWorker(
         VERA_UPDATE_WORKER_COMMAND: Buffer.from(script, 'utf16le').toString('base64'),
       },
       windowsHide: true,
-      stdio: ['ignore', 'pipe', 'ignore'],
+      stdio: 'ignore',
     });
   } catch (error) {
     removeUnarmedDirectory();
     throw error;
   }
-  // Do not allow a background helper error to crash the main process.
-  child.on('error', () => {});
+  let spawnFailed = false;
+  child.on('error', () => {
+    spawnFailed = true;
+  });
   let settled = false;
   const cancel = () => {
     if (settled) return;
     settled = true;
     signal.removeEventListener('abort', cancel);
     removeUnarmedDirectory();
-    child.stdout.destroy();
     child.kill();
   };
+  const receipt = (name: string) => existsSync(join(handoffDir, name));
+  const stopped = () => spawnFailed || child.exitCode !== null || child.signalCode !== null;
   try {
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => finish(Error('Windows restart did not become ready')), 8_000);
-      let receipt = '';
-      // The exit event may precede the last chunk of stdout on Windows.
-      const onClose = (code: number | null) =>
-        finish(
-          Error(
-            `Windows restart helper stopped before readiness${code === null ? '' : ` (exit ${code})`}`,
-          ),
+    for (;;) {
+      signal.throwIfAborted();
+      if (receipt('parent-image-mismatch'))
+        throw Error('Windows restart helper found a different parent executable');
+      if (receipt('parent-unavailable'))
+        throw Error('Windows restart helper could not verify the parent process');
+      if (receipt('bootstrap-launch-failed'))
+        throw Error('Windows restart bootstrap could not launch the worker');
+      if (spawnFailed) throw Error('Windows restart bootstrap could not start');
+      if (receipt('ready') && receipt('worker-launched') && !stopped()) break;
+      if (stopped() || performance.now() - started >= 8_000) {
+        const stage = receipt('worker-started')
+          ? 'parent verification'
+          : receipt('worker-launched')
+            ? 'worker startup'
+            : receipt('bootstrap-started')
+              ? 'worker launch'
+              : 'bootstrap startup';
+        throw Error(
+          `Windows restart did not become ready (${stage}${child.exitCode === null ? '' : `, exit ${child.exitCode}`})`,
         );
-      const onError = () => finish(Error('Windows restart helper could not start'));
-      const onAbort = () => finish(Error('Windows restart preparation was cancelled'));
-      const onData = (data: Buffer) => {
-        receipt += data.toString('utf8');
-        if (receipt.length > 128) finish(Error('Invalid Windows restart receipt'));
-        else if (receipt.includes('\n')) {
-          if (/^READY\r?\n$/.test(receipt)) finish();
-          else if (/^PARENT_IMAGE_MISMATCH\r?\n$/.test(receipt))
-            finish(Error('Windows restart helper found a different parent executable'));
-          else if (/^PARENT_PROCESS_UNAVAILABLE\r?\n$/.test(receipt))
-            finish(Error('Windows restart helper could not verify the parent process'));
-          else if (/^WORKER_LAUNCH_FAILED\r?\n$/.test(receipt))
-            finish(Error('Windows restart bootstrap could not launch the worker'));
-          else finish(Error('Invalid Windows restart receipt'));
-        }
-      };
-      const finish = (error?: Error) => {
-        clearTimeout(timer);
-        child.off('close', onClose);
-        child.off('error', onError);
-        child.stdout.off('data', onData);
-        signal.removeEventListener('abort', onAbort);
-        if (error) reject(error);
-        else resolve();
-      };
-      child.stdout.on('data', onData);
-      child.once('close', onClose);
-      child.once('error', onError);
-      signal.addEventListener('abort', onAbort, { once: true });
-    });
+      }
+      await delay(50, undefined, { signal });
+    }
     signal.throwIfAborted();
-    if (child.exitCode !== null || child.signalCode !== null)
-      throw Error('Windows restart helper is no longer ready');
     signal.addEventListener('abort', cancel, { once: true });
     return {
       cancel,
       commit: () => {
-        if (
-          settled ||
-          child.exitCode !== null ||
-          child.signalCode !== null ||
-          performance.now() - started >= 30_000
-        )
+        if (settled || stopped() || !receipt('ready') || performance.now() - started >= 30_000)
           throw Error('Windows restart helper is no longer ready');
         signal.throwIfAborted();
         // Publish the commit synchronously before Electron can quit. Unlike a
@@ -316,7 +308,6 @@ export async function prepareWindowsRestartWorker(
         mkdirSync(commitFile);
         settled = true;
         signal.removeEventListener('abort', cancel);
-        child.stdout.destroy();
         child.unref();
       },
     };

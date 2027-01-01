@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -455,68 +455,85 @@ test(
     );
   },
 );
-test(
-  'Windows restart worker survives its committed parent and acts only after that parent exits',
-  { skip: process.platform !== 'win32', timeout: 35_000 },
-  async () => {
-    const helper = new URL(
-      '../dist-electron/services/desktop-updates/windows-restart.js',
-      import.meta.url,
-    );
-    const dir = await mkdtemp(join(tmpdir(), 'cowork-restart-survival-'));
-    const marker = join(dir, 'worker-completed');
-    const parent = spawn(
-      process.execPath,
-      [
-        '--input-type=module',
-        '-e',
-        `
+for (const commit of [true, false])
+  test(
+    commit
+      ? 'Windows restart worker survives its committed parent and acts only after that parent exits'
+      : 'Windows restart worker cleans up after its uncommitted parent exits without acting',
+    { skip: process.platform !== 'win32', timeout: 35_000 },
+    async () => {
+      const helper = new URL(
+        '../dist-electron/services/desktop-updates/windows-restart.js',
+        import.meta.url,
+      );
+      const dir = await mkdtemp(join(tmpdir(), 'cowork-restart-survival-'));
+      const marker = join(dir, 'worker-completed');
+      const receipts = join(dir, 'receipts');
+      await mkdir(receipts);
+      const parent = spawn(
+        process.execPath,
+        [
+          '--input-type=module',
+          '-e',
+          `
       import { prepareWindowsRestartWorker } from ${JSON.stringify(helper.href)};
       const handoff = await prepareWindowsRestartWorker(
         process.argv[1], 'a'.repeat(64), process.execPath, new AbortController().signal,
         "if (!$parentExited) { exit 5 }; $null = [IO.Directory]::CreateDirectory($env:VERA_UPDATE_FILE)",
       );
-      // Register the listener before reporting the commit to the test.
+      // Hold the parent alive until the test observes readiness.
       process.stdin.once('data', () => process.exit(0));
-      handoff.commit();
-      console.log('committed');
+      if (${commit}) handoff.commit();
+      console.log('prepared');
     `,
-        marker,
-      ],
-      { windowsHide: true, stdio: ['pipe', 'pipe', 'inherit'] },
-    );
-    const closed = new Promise((resolve) => parent.once('close', resolve));
-    const lines = createInterface({ input: parent.stdout });
-    parent.stdin.on('error', () => {});
-    try {
-      assert.equal(
-        await Promise.race([
-          once(lines, 'line', { signal: AbortSignal.timeout(15_000) }).then(([line]) => line),
-          closed.then((code) => `parent exited early (${code})`),
-        ]),
-        'committed',
+          marker,
+        ],
+        {
+          windowsHide: true,
+          stdio: ['pipe', 'pipe', 'inherit'],
+          env: { ...process.env, LOCALAPPDATA: receipts },
+        },
       );
-      await assert.rejects(stat(marker), { code: 'ENOENT' });
-      parent.stdin.end('exit\n');
-      assert.equal(await closed, 0);
-      const deadline = performance.now() + 10_000;
-      for (;;) {
-        try {
-          assert.equal((await stat(marker)).isDirectory(), true);
-          break;
-        } catch (error) {
-          if (error.code !== 'ENOENT' || performance.now() >= deadline) throw error;
+      const closed = new Promise((resolve) => parent.once('close', resolve));
+      const lines = createInterface({ input: parent.stdout });
+      parent.stdin.on('error', () => {});
+      try {
+        assert.equal(
+          await Promise.race([
+            once(lines, 'line', { signal: AbortSignal.timeout(15_000) }).then(([line]) => line),
+            closed.then((code) => `parent exited early (${code})`),
+          ]),
+          'prepared',
+        );
+        await assert.rejects(stat(marker), { code: 'ENOENT' });
+        parent.stdin.end('exit\n');
+        assert.equal(await closed, 0);
+        const deadline = performance.now() + 10_000;
+        while ((await readdir(receipts)).length) {
+          if (performance.now() >= deadline) assert.fail('Worker did not clean up its handoff');
           await delay(50);
         }
+        if (!commit) {
+          await assert.rejects(stat(marker), { code: 'ENOENT' });
+          return;
+        }
+        for (;;) {
+          try {
+            assert.equal((await stat(marker)).isDirectory(), true);
+            break;
+          } catch (error) {
+            if (error.code !== 'ENOENT' || performance.now() >= deadline) throw error;
+            await delay(50);
+          }
+        }
+      } finally {
+        lines.close();
+        parent.kill();
+        await closed;
+        await rm(dir, { recursive: true, force: true });
       }
-    } finally {
-      lines.close();
-      parent.kill();
-      await closed;
-      await rm(dir, { recursive: true, force: true });
-    }
-  },
-);
+    },
+  );
 test('Windows signed NSIS restart waits for an explicit click and transfers staged file ownership', async () => {
   const ops = [];
   const h = harness({
