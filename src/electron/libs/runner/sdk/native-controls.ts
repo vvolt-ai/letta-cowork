@@ -3,11 +3,13 @@ import WebSocket from 'ws';
 import type { LettaCodeSocketConstructor } from '@letta-ai/letta-agent-sdk';
 import { withoutVeraCapabilityHints } from './vera-capabilities.js';
 import { withoutDesktopCapabilityHints } from './desktop-capabilities.js';
+import type { OwnershipConflictStage } from './startup-timing.js';
 
 type Frame = Record<string, any>; // Validated, narrowly consumed native wire boundary.
 type WireMilestone = 'native_terminal_received' | 'native_idle_received' | 'native_child_delta_isolated' |
   'sdk_result_without_submission' | 'sdk_result_conversation_mismatch' | 'sdk_result_run_unowned' |
-  'sdk_result_run_foreign' | 'sdk_result_scope_waiting' | 'sdk_result_scope_reconciled';
+  'sdk_result_run_foreign' | 'sdk_result_scope_waiting' | 'sdk_result_scope_reconciled' |
+  OwnershipConflictStage;
 type SdkResultScope = { conversationId?: string | null; runIds?: string[] };
 const RESULT_SCOPE_TIMEOUT_MS = 1000;
 interface NativeChild {
@@ -96,6 +98,12 @@ export class DesktopNativeControls {
   ) {}
   private observeSafely(stage: WireMilestone) {
     try { this.observe?.(stage); } catch { /* Diagnostics cannot affect protocol ownership. */ }
+  }
+  private markMixed(reason: OwnershipConflictStage) {
+    if (this.mixed) return;
+    this.mixed = true;
+    // Fixed label only. Never log IDs or input content from the wire.
+    this.observeSafely(reason);
   }
   get scope() {
     return { agent_id: this.agentId, conversation_id: this.conversationId };
@@ -266,7 +274,7 @@ export class DesktopNativeControls {
       return null;
     }
     if (m.type === 'input_accepted' && m.request_id === this.requestId && m.accepted === false) {
-      if (this.ownedRuns.size) this.mixed = true;
+      if (this.ownedRuns.size) this.markMixed('sdk_ownership_rejection_conflict');
       else this.rejected = true;
       this.revision++;
     }
@@ -281,10 +289,13 @@ export class DesktopNativeControls {
         for (const [id, ids] of Object.entries(map)) {
           if (!Array.isArray(ids)) continue;
           if (ids.some((x) => typeof x === 'string' && x !== this.messageId)) this.foreignRuns.add(id);
-          if (this.ownedRuns.has(id) && ids.some((x) => x !== this.messageId)) this.mixed = true;
-          if (!ids.includes(this.messageId)) continue;
-          if (this.rejected || this.foreignRuns.has(id) || ids.some((x) => x !== this.messageId)) {
-            this.mixed = true;
+          const hasForeignInput = ids.some((x) => x !== this.messageId);
+          const containsCurrentInput = ids.includes(this.messageId);
+          if (this.ownedRuns.has(id) && hasForeignInput)
+            this.markMixed(containsCurrentInput ? 'sdk_ownership_shared_run' : 'sdk_ownership_mapping_changed');
+          if (!containsCurrentInput) continue;
+          if (this.rejected || this.foreignRuns.has(id) || hasForeignInput) {
+            this.markMixed(this.rejected ? 'sdk_ownership_rejection_conflict' : hasForeignInput ? 'sdk_ownership_shared_run' : 'sdk_ownership_mapping_changed');
             continue;
           }
           if (/^run-[a-zA-Z0-9-]+$/.test(id) && !this.ownedRuns.has(id)) {

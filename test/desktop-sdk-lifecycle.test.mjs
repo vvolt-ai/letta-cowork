@@ -779,6 +779,26 @@ test('result diagnostics distinguish wrong conversation from unknown run without
  assert.doesNotThrow(()=>c.validateSdkResult({conversationId:C,runIds:[R]}));
  frame({type:'update_loop_status',loop_status:{status:'PROCESSING_API_RESPONSE',active_run_ids:[R],client_message_ids_by_run_id:{[R]:[c.messageId,'foreign-input']}}});
  assert.throws(()=>c.validateSdkResult({conversationId:C,runIds:[R]}),/SDK_INPUT_OWNERSHIP_MIXED/);
+ assert.equal(stages.at(-1),'sdk_ownership_shared_run');
+});
+
+test('historical runs are not conflicts; changed ownership and a contradictory rejection are', () => {
+  for (const reason of ['sdk_ownership_mapping_changed', 'sdk_ownership_rejection_conflict']) {
+    const stages = [];
+    const c = new DesktopNativeControls(A, C, undefined, stage => stages.push(stage));
+    c.outgoing(JSON.stringify({ type: 'input', runtime, request_id: 'fixture', payload: { kind: 'create_message', messages: [{ client_message_id: c.messageId }] } }));
+    const publish = ids => c.incoming(JSON.stringify({ type: 'update_loop_status', runtime, loop_status: { active_run_ids: [R], client_message_ids_by_run_id: { 'run-older': ['synthetic-old-input'], [R]: ids } } }));
+    publish([c.messageId]);
+    c.validateSdkResult({ conversationId: C, runIds: [R] });
+    assert.deepEqual(stages, []);
+    if (reason === 'sdk_ownership_mapping_changed') publish(['synthetic-other-input']);
+    else c.incoming(JSON.stringify({ type: 'input_accepted', runtime, request_id: 'fixture', accepted: false }));
+    publish([c.messageId]);
+    assert.deepEqual(stages, [reason]);
+    assert.throws(() => c.validateSdkResult({ conversationId: C, runIds: [R] }), /SDK_INPUT_OWNERSHIP_MIXED/);
+    assert.throws(() => c.assertCanAbort(), /SDK_INPUT_OWNERSHIP_MIXED/);
+    assert.equal(c.hasTerminalProof(), false);
+  }
 });
 
 for (const conflict of [false, true])
