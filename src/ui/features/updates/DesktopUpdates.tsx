@@ -41,10 +41,12 @@ function useDesktopUpdates() {
     try {
       const value = await action();
       if ('revision' in value) accept(value);
-    } catch {
+    } catch (cause) {
       if (alive.current)
         setError(
-          'Could not complete that update action. Check for updates again or use the browser download.',
+          String(cause).includes('Finish active chats and local scheduled runs before installing.')
+            ? 'Finish active chats and local scheduled runs before installing.'
+            : 'Could not complete that update action. Check for updates again or use the browser download.',
         );
     } finally {
       if (alive.current) setBusy(false);
@@ -62,7 +64,11 @@ function useDesktopUpdates() {
       run(() =>
         window.electron.downloadDesktopUpdate(
           state.release!.version,
-          state.backgroundDownload === 'ready' ? 'installer' : 'browser',
+          state.backgroundDownload === 'ready'
+            ? state.platform === 'win32'
+              ? 'quit-and-install'
+              : 'installer'
+            : 'browser',
         ),
       ),
     browserDownload: () =>
@@ -72,8 +78,7 @@ function useDesktopUpdates() {
 }
 function installerAction(state: DesktopUpdateState) {
   if (state.backgroundDownload === 'downloading') return 'Downloading update…';
-  if (state.backgroundDownload === 'ready' && state.release?.format === 'zip')
-    return 'Install update';
+  if (state.backgroundDownload === 'ready' && state.platform === 'win32') return 'Quit and install';
   if (state.backgroundDownload === 'ready')
     return state.platform === 'linux' ? 'Show downloaded archive' : 'Open installer';
   return state.backgroundDownload === 'failed' ? 'Download in browser' : 'Download update';
@@ -82,7 +87,7 @@ function installerDetails(state: DesktopUpdateState) {
   if (state.backgroundDownload === 'downloading')
     return 'Cowork is downloading and verifying the installer in the background.';
   if (state.backgroundDownload === 'ready' && state.platform === 'win32')
-    return 'Installer downloaded and verified. Save your work before opening it; Cowork won’t restart automatically.';
+    return 'Save your work before installing. Cowork will quit after the setup wizard opens, not restart automatically.';
   if (state.backgroundDownload === 'ready')
     return 'Installer downloaded and verified. Open it when convenient; Cowork won’t restart automatically.';
   if (state.backgroundDownload === 'failed')

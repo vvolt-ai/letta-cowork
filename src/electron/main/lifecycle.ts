@@ -3,7 +3,8 @@ import { execSync } from "child_process";
 import { app, globalShortcut } from "electron";
 
 import { cleanupAllSessions } from "../ipc/index.js";
-import { shutdownDesktopSdkSessions } from '../libs/runner/sdk/index.js';
+import { getOwnedDesktopSdkSessions, shutdownDesktopSdkSessions } from '../libs/runner/sdk/index.js';
+import { updateWorkAdmission } from '../services/desktop-updates/work-admission.js';
 import { isDev, DEV_PORT } from "../utils/index.js";
 import { stopPolling } from "../utils/test-helper.js";
 import { shutdownRemoteAccessService } from '../services/remote-access/remoteAccessService.js';
@@ -11,6 +12,13 @@ import { shutdownRemoteAccessService } from '../services/remote-access/remoteAcc
 let cleanupComplete = false;
 let cleanupPromise:Promise<void>|undefined;
 let quitRequested = false;
+
+export function reserveQuitForUpdate(): () => void {
+    if (quitRequested) throw Error('Cowork is already quitting.');
+    return updateWorkAdmission.reserve(() =>
+        getOwnedDesktopSdkSessions().some(session => !session.canQuitForUpdate),
+    );
+}
 
 /**
  * Kill the Vite dev server if running

@@ -1,9 +1,10 @@
-import { app, ipcMain, shell, type BrowserWindow } from 'electron';
+import { app, dialog, ipcMain, shell, type BrowserWindow } from 'electron';
 import Store from 'electron-store';
 import { release } from 'node:os';
 import { getVeraCoworkApiClient } from '../../api/index.js';
 import { validateEventFrame } from '../../utils/index.js';
 import { REMOTE_APP_ONLY } from '../../app-mode.js';
+import { handleSignal, reserveQuitForUpdate } from '../../main/lifecycle.js';
 import { verifyWindowsUpdate } from '../../services/desktop-updates/windows-installer-trust.js';
 import {
   AUTO_UPDATE_CHECK_INTERVAL_MS,
@@ -32,6 +33,28 @@ export function registerDesktopUpdateHandlers(window: BrowserWindow) {
     platform: process.platform,
     arch: process.arch,
     isPackaged: app.isPackaged,
+    ...(process.platform === 'win32' &&
+      app.isPackaged && {
+        windowsInstall: {
+          confirm: async () => {
+            if (!alive()) return false;
+            const { response } = await dialog.showMessageBox(window, {
+              type: 'question',
+              title: 'Vera Cowork update',
+              message: 'Quit Cowork and open the installer?',
+              detail:
+                'Save your work first. Cowork will quit after Windows opens the setup wizard. Finish the update in the wizard.',
+              buttons: ['Cancel', 'Quit and install'],
+              defaultId: 0,
+              cancelId: 0,
+              noLink: true,
+            });
+            return response === 1 && alive();
+          },
+          reserve: reserveQuitForUpdate,
+          quit: handleSignal,
+        },
+      }),
     variant,
     now: Date.now,
     scope: () => {

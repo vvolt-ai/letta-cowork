@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { schedulerService } from '../dist-electron/services/scheduler/index.js';
+import { updateWorkAdmission } from '../dist-electron/services/desktop-updates/work-admission.js';
 
 const due = Date.parse('2030-08-24T12:00:00Z');
 const oneOff = { id: 'one-off', name: 'Fixture', agentId: 'agent-fixture', lettaConnectionId: 'connection-fixture',
@@ -52,6 +53,33 @@ test('missing run admission prevents execution and does not retry the history wr
     await assert.rejects(schedulerService.runLocalTaskNow(oneOff, () => true), /Fixture response lost/);
     assert.equal(writes, 1);
   } finally { schedulerService.destroy(); }
+});
+
+test('an installer reservation defers a firing timer and blocks manual admission before its history write', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: due - 1000 });
+  let creates = 0;
+  const { promise: active, resolve: started } = Promise.withResolvers();
+  const { promise: finished, resolve: finish } = Promise.withResolvers();
+  const api = { scheduler: {
+    listTasks: async () => [oneOff], getTask: async () => oneOff,
+    createRun: async () => { creates++; return { id: 'run-fixture' }; },
+    updateRun: async () => {},
+  }};
+  const resume = updateWorkAdmission.reserve(() => false);
+  try {
+    await schedulerService.init(api, async () => { started(); await finished; return { output: null, error: null, conversationId: null }; });
+    t.mock.timers.tick(1000);
+    await new Promise(setImmediate);
+    await assert.rejects(schedulerService.runLocalTaskNow(oneOff, () => true), /opening an update installer/);
+    assert.equal(creates, 0);
+    resume();
+    await active;
+    assert.equal(creates, 1);
+    assert.throws(() => updateWorkAdmission.reserve(() => false), /Finish active/);
+    finish();
+    await new Promise(setImmediate);
+    updateWorkAdmission.reserve(() => false)();
+  } finally { resume(); finish(); schedulerService.destroy(); }
 });
 
 test('a changed account after run admission cannot execute the prompt or write the old run', async () => {

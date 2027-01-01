@@ -30,12 +30,18 @@ app
         stagedOpened = 0,
         verified = 0,
         requests = 0;
+      const handoff = [];
       const service = new DesktopUpdateService({
         version: '1.0.2',
         platform: 'win32',
         arch: 'x64',
         isPackaged: true,
         variant: 'full',
+        windowsInstall: {
+          confirm: async () => { handoff.push('confirm'); return true; },
+          reserve: () => { handoff.push('reserve'); return () => handoff.push('release'); },
+          quit: () => handoff.push('quit'),
+        },
         now: Date.now,
         scope: () => ({
           key: 'isolated-fixture',
@@ -68,7 +74,11 @@ app
           opened++;
         },
         stage: async (asset) => ({
-          verify: async () => { assert.equal(asset.requireWindowsInstallerTrust, true); verified++; },
+          verify: async (_signal, requireTrust) => {
+            assert.equal(asset.requireWindowsInstallerTrust, true);
+            if (requireTrust) handoff.push('verify');
+            verified++;
+          },
           open: async () => { stagedOpened++; },
           discard: async () => {},
         }),
@@ -104,6 +114,12 @@ app
       assert.equal(stagedOpened, 1);
       assert.equal(verified, 1);
       assert.equal(requests, 3);
+      const quit = await window.webContents.executeJavaScript(
+        "window.electron.downloadDesktopUpdate('1.0.3','quit-and-install')",
+      );
+      assert.deepEqual(quit, { opened: true });
+      assert.deepEqual(handoff, ['confirm', 'verify', 'reserve', 'quit']);
+      assert.equal(stagedOpened, 2);
       console.log(
         JSON.stringify({
           updatePreload: true,
@@ -113,6 +129,7 @@ app
           manualCheck: true,
           downloadExplicit: true,
           installerExplicit: true,
+          quitInstallIpc: true,
           installerActuallyOpened: false,
           browserActuallyOpened: false,
         }),

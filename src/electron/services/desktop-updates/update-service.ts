@@ -24,6 +24,11 @@ export interface UpdateDependencies {
   openDownload: (url: string) => Promise<unknown>;
   variant?: DesktopBuildVariant;
   stage?: (asset: InstallerAsset, signal: AbortSignal) => Promise<StagedInstaller>;
+  windowsInstall?: {
+    confirm: () => Promise<boolean>;
+    reserve: () => () => void;
+    quit: () => void;
+  };
   emit: (state: DesktopUpdateState) => void;
 }
 interface ApprovedRelease {
@@ -98,6 +103,8 @@ export class DesktopUpdateService {
   private staged?: { release: ApprovedRelease; installer: StagedInstaller };
   private staging?: { release: ApprovedRelease; controller: AbortController };
   private opening?: AbortController;
+  private confirmingQuit = false;
+  private handingOff = false;
   private disposed = false;
   constructor(private readonly deps: UpdateDependencies) {
     this.state = this.initial('idle');
@@ -203,6 +210,7 @@ export class DesktopUpdateService {
     return this.snapshot();
   }
   async check(manual = false, force = false, browserOnly = false): Promise<DesktopUpdateState> {
+    if (this.handingOff) return this.snapshot();
     const scope = this.currentScope();
     if (!scope) return this.publish(this.initial('signed-out'));
     if (!manual && !this.deps.isPackaged) return this.getState();
@@ -380,17 +388,39 @@ export class DesktopUpdateService {
   }
   async download(version: unknown, action: unknown = 'browser'): Promise<{ opened: boolean }> {
     if (typeof version !== 'string' || !stableParts(version)) throw Error('Invalid update version');
-    if (action !== 'browser' && action !== 'installer') throw Error('Invalid update action');
+    if (action !== 'browser' && action !== 'installer' && action !== 'quit-and-install')
+      throw Error('Invalid update action');
     const mode: DesktopDownloadAction = action;
+    const handoff = mode === 'quit-and-install' ? this.deps.windowsInstall : undefined;
+    if (
+      mode === 'quit-and-install' &&
+      (!handoff || this.deps.platform !== 'win32' || !this.deps.isPackaged)
+    )
+      throw Error('Quit and install is unavailable.');
     const key = this.currentScope()?.key;
     if (!key) throw Error('Sign in to Vera first.');
     const selected = this.approved;
     if (!selected || selected.key !== key || selected.version !== version)
       throw Error('Check for updates before downloading.');
-    if (this.opening) throw Error('An update is already opening.');
+    if (this.opening || this.confirmingQuit || this.handingOff)
+      throw Error('An update is already opening.');
     const staged = mode !== 'browser' ? this.staged : undefined;
     if (mode !== 'browser' && (!staged || !sameRelease(staged.release, selected)))
       throw Error('No verified installer staged. Check for updates again.');
+    if (handoff) {
+      this.confirmingQuit = true;
+      try {
+        if (!(await handoff.confirm())) return { opened: false };
+      } finally {
+        this.confirmingQuit = false;
+      }
+      if (
+        this.currentScope()?.key !== key ||
+        staged !== this.staged ||
+        !sameRelease(selected, this.approved)
+      )
+        throw Error('Update details changed. Check for updates again.');
+    }
     await this.check(true, true, mode === 'browser');
     const approved = this.approved;
     if (
@@ -399,14 +429,16 @@ export class DesktopUpdateService {
       !sameRelease(selected, approved)
     )
       throw Error('Update details changed. Check for updates again.');
-    if (this.opening) throw Error('An update is already opening.');
+    if (this.opening || this.confirmingQuit || this.handingOff)
+      throw Error('An update is already opening.');
     if (staged) {
       if (staged !== this.staged)
         throw Error('The staged installer changed. Check for updates again.');
       const controller = new AbortController();
       this.opening = controller;
+      let preserveOnError = false;
       try {
-        await staged.installer.verify(controller.signal);
+        await staged.installer.verify(controller.signal, !!handoff);
         if (
           this.currentScope()?.key !== key ||
           staged !== this.staged ||
@@ -414,12 +446,34 @@ export class DesktopUpdateService {
           controller.signal.aborted
         )
           throw Error('Update details changed. Check for updates again.');
+        if (handoff) {
+          // If local work started during confirmation or verification, leave
+          // the verified file staged and do not ask Windows to open it.
+          preserveOnError = true;
+          const resumeWork = handoff.reserve();
+          this.handingOff = true;
+          // Quit, window-close or an auth change must not delete bytes that
+          // Windows may still be opening. A failed launch discards them below.
+          this.staged = undefined;
+          try {
+            await staged.installer.open();
+          } catch (error) {
+            this.handingOff = false;
+            resumeWork();
+            await staged.installer.discard();
+            if (this.currentScope()?.key === key && sameRelease(selected, this.approved))
+              this.publish({ ...this.state, backgroundDownload: 'failed' });
+            throw error;
+          }
+          handoff.quit();
+          return { opened: true };
+        }
         await staged.installer.open();
         if (this.currentScope()?.key === key && this.staged === staged)
           this.publish({ ...this.state, showPrompt: false, installerOpened: true });
         return { opened: true };
       } catch (error) {
-        if (this.staged === staged) {
+        if (!preserveOnError && this.staged === staged) {
           this.clearInstaller();
           if (sameRelease(selected, this.approved))
             this.publish({ ...this.state, backgroundDownload: 'failed' });

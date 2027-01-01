@@ -3,6 +3,7 @@
  */
 
 import { readFile } from "node:fs/promises";
+import { updateWorkAdmission } from '../../services/desktop-updates/work-admission.js';
 
 import { createAbortHandler } from "./abort-handler.js";
 import {wasUserCancellation,waitForSessionInitialization} from './session-error-display.js';
@@ -45,6 +46,7 @@ export { abortAllSessions, abortSessionById } from "./abort-handler.js";
  * Returns a handle once the session has a real Letta conversation ID.
  */
 export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
+  updateWorkAdmission.assertAccepting();
   const { prompt, content, session, resumeConversationId, preferredAgentId, model, onEvent, onSessionUpdate } = options;
   const targetAgentId = preferredAgentId?.trim() || undefined;
 
@@ -97,6 +99,7 @@ export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
   // Start the query in the background and retain its settlement promise.
   // Callers use this as the per-conversation ownership lease.
   let unsubscribePlan: (() => void) | undefined;
+  const releaseUpdateWork = updateWorkAdmission.begin();
   const runPromise = (async () => {
     try {
       // Create canUseTool handler
@@ -307,6 +310,7 @@ export async function runLetta(options: RunnerOptions): Promise<RunnerHandle> {
       }
     }
   })();
+  void runPromise.then(releaseUpdateWork, releaseUpdateWork);
 
   // Wait for the real conversation ID before returning
   const realConversationId = await waitForSessionInitialization(conversationIdPromise,runPromise);

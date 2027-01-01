@@ -22,6 +22,7 @@ import { snapshotChatBrowserGrant } from '../../../services/chat-browser.js';
 import { debug } from "./utils.js";
 import { emitSendProgress } from './send-progress.js';
 import { assertChatImageInputs } from '../../../libs/chat-image-input.js';
+import { updateWorkAdmission } from '../../../services/desktop-updates/work-admission.js';
 
 import type { ClientEvent } from "../../../types.js";
 import type { CanUseToolResponse } from "@letta-ai/letta-agent-sdk";
@@ -33,6 +34,18 @@ export { cleanupAllSessions, recoverPendingApprovalsForSession, cancelRecoveredR
  * Handle session-related client events
  */
 export async function handleSessionEvent(event: ClientEvent, fromWorkspace = false): Promise<void> {
+    if (event.type === 'session.start' || event.type === 'session.continue' || event.type === 'session.stopAndContinue') {
+        let release: () => void;
+        try { release = updateWorkAdmission.begin(); }
+        catch (error) { emitSendProgress(event.payload, 'failed'); throw error; }
+        try { await dispatchSessionEvent(event, fromWorkspace); }
+        finally { release(); }
+        return;
+    }
+    await dispatchSessionEvent(event, fromWorkspace);
+}
+
+async function dispatchSessionEvent(event: ClientEvent, fromWorkspace: boolean): Promise<void> {
     // Prompt payloads can include private inline images; never log them.
     debug(`handleClientEvent: ${event.type}`);
     if (event.type === 'session.start' || event.type === 'session.continue' || event.type === 'session.stopAndContinue') {

@@ -15,6 +15,7 @@ import {
 import { fetchDesktopRelease } from '../dist-electron/services/desktop-updates/update-transport.js';
 import { registerUpdateIpc } from '../dist-electron/services/desktop-updates/update-ipc.js';
 import { stageInstaller } from '../dist-electron/services/desktop-updates/update-installer.js';
+import { UpdateWorkAdmission } from '../dist-electron/services/desktop-updates/work-admission.js';
 test('update IPC accepts only the owned live main frame and cleans up handlers', () => {
   const callbacks = new Map(),
     frame = { url: 'file:///fixture' },
@@ -488,6 +489,152 @@ function zipRelease(archive = zipFixture([zipEntry])) {
   });
   return update;
 }
+
+function quitInstallFixture({ confirm, open, verify } = {}) {
+  const gate = new UpdateWorkAdmission(),
+    ops = [];
+  let otherWork = false;
+  const h = harness({
+    platform: 'win32',
+    arch: 'x64',
+    variant: 'full',
+    windowsInstall: {
+      confirm: async () => {
+        ops.push('confirm');
+        return confirm ? confirm() : true;
+      },
+      reserve: () => gate.reserve(() => otherWork),
+      quit: () => {
+        ops.push('quit');
+      },
+    },
+    stage: async () => ({
+      verify: async (signal, requiresTrust) => {
+        assert.equal(requiresTrust, true);
+        ops.push('verify');
+        await verify?.(signal);
+      },
+      open: async () => {
+        ops.push('open');
+        await open?.();
+      },
+      discard: async () => {
+        ops.push('discard');
+      },
+    }),
+  });
+  h.data = zipRelease();
+  return {
+    ...h,
+    gate,
+    ops,
+    setOtherWork: (active) => {
+      otherWork = active;
+    },
+    setScope: (key) => {
+      h.key = key;
+    },
+    async stage() {
+      await h.service.check();
+      await turn();
+      assert.equal(h.service.getState().backgroundDownload, 'ready');
+    },
+    install: () => h.service.download('1.0.3', 'quit-and-install'),
+  };
+}
+
+test('Quit and install never opens or quits on confirmation cancellation', async () => {
+  const h = quitInstallFixture({ confirm: () => false });
+  await h.stage();
+  assert.deepEqual(await h.install(), { opened: false });
+  assert.deepEqual(h.ops, ['confirm']);
+  assert.equal(h.service.getState().backgroundDownload, 'ready');
+  const end = h.gate.begin();
+  end();
+  h.service.dispose();
+  assert.deepEqual(h.ops, ['confirm', 'discard']);
+});
+
+test('Quit and install defers active work that begins during EXE verification', async () => {
+  let finishWork;
+  const h = quitInstallFixture({
+    verify: () => {
+      finishWork = h.gate.begin();
+    },
+  });
+  await h.stage();
+  await assert.rejects(h.install(), /Finish active chats and local scheduled runs/);
+  assert.deepEqual(h.ops, ['confirm', 'verify']);
+  assert.equal(h.service.getState().backgroundDownload, 'ready');
+  finishWork();
+  h.setOtherWork(true);
+  assert.throws(() => h.gate.reserve(() => true), /Finish active/);
+  h.service.dispose();
+});
+
+test('Quit and install checks unverified SDK ownership, then retains installer across successful shutdown', async () => {
+  const { promise: launching, resolve: started } = Promise.withResolvers();
+  const { promise: launch, resolve: finishLaunch } = Promise.withResolvers();
+  const h = quitInstallFixture({
+    open: () => {
+      started();
+      return launch;
+    },
+  });
+  await h.stage();
+  h.setOtherWork(true);
+  await assert.rejects(h.install(), /Finish active/);
+  h.setOtherWork(false);
+  const opening = h.install();
+  await launching;
+  assert.throws(() => h.gate.begin(), /opening an update installer/);
+  await assert.rejects(h.install(), /already opening/);
+  assert.ok(!h.ops.includes('quit'));
+  h.setScope('new-scope');
+  h.service.getState();
+  h.service.dispose();
+  assert.ok(!h.ops.includes('discard'));
+  finishLaunch();
+  assert.deepEqual(await opening, { opened: true });
+  assert.deepEqual(h.ops, ['confirm', 'verify', 'confirm', 'verify', 'open', 'quit']);
+  assert.throws(() => h.gate.begin(), /opening an update installer/);
+});
+
+test('Quit and install resumes admissions and discards the file when launch fails', async () => {
+  const h = quitInstallFixture({
+    open: () => {
+      throw Error('Could not open installer');
+    },
+  });
+  await h.stage();
+  await assert.rejects(h.install(), /Could not open installer/);
+  assert.deepEqual(h.ops, ['confirm', 'verify', 'open', 'discard']);
+  assert.equal(h.service.getState().backgroundDownload, 'failed');
+  const end = h.gate.begin();
+  end();
+  h.service.dispose();
+});
+
+test('Quit and install does not launch after scope changes during confirmation', async () => {
+  const h = quitInstallFixture({
+    confirm: () => {
+      h.setScope('new-scope');
+      return true;
+    },
+  });
+  await h.stage();
+  await assert.rejects(h.install(), /details changed/);
+  assert.deepEqual(h.ops, ['confirm', 'discard']);
+  h.service.dispose();
+});
+
+test('Quit and install is not available on other platforms or development builds', async () => {
+  const windowsInstall = { confirm: () => assert.fail('confirmation unavailable') };
+  for (const override of [{ platform: 'darwin' }, { platform: 'win32', isPackaged: false }]) {
+    const h = harness({ windowsInstall, ...override });
+    await assert.rejects(h.service.download('1.0.3', 'quit-and-install'), /unavailable/);
+  }
+});
 
 test(
   'a Windows ZIP stages its signed installer and opens it only on an explicit click',

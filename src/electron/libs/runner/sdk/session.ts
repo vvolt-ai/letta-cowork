@@ -1,6 +1,7 @@
 import {DesktopToolCatalog,DESKTOP_DISCOVER,DESKTOP_INVOKE,type DesktopOperation} from './tool-catalog.js';
 import { NATIVE_MEMORY_WAIT_MS, NativeMemoryWaitTimeout, nativeMemoryAccess, nativeMemoryNotice, waitNativeMemoryDirectory } from '../../../services/letta-runtime/native-memory.js';
 import { UNAVAILABLE_MEMORY_NOTICE } from '../../../services/memfs/memory-notice.js';
+import { updateWorkAdmission } from '../../../services/desktop-updates/work-admission.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import {
@@ -295,6 +296,7 @@ export class DesktopSdkSession {
     options: DesktopSdkSessionOptions,
     private readonly dependencies: DesktopSdkDependencies = {},
   ) {
+    updateWorkAdmission.assertAccepting();
     this.options = options;
     this.timing=options.timing??new StartupTiming();
     this._agentId = options.agentId?.trim() || null;
@@ -320,6 +322,9 @@ export class DesktopSdkSession {
   }
   get isVerified() {
     return Boolean(this.proof || this.stoppedVerified);
+  }
+  get canQuitForUpdate() {
+    return this.isVerified && !this.streaming && this.work.size === 0;
   }
   private checkOpen() {
     if (this.closed || this.ctrl.signal.aborted) throw Error('SDK_SESSION_CLOSED');

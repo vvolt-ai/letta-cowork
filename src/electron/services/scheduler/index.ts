@@ -7,6 +7,7 @@
  */
 
 import cron from "node-cron";
+import { updateWorkAdmission } from '../desktop-updates/work-admission.js';
 
 import type {
   ScheduledTask,
@@ -126,7 +127,12 @@ class SchedulerService {
     const expression = task.cronExpression;
     const client = this.apiClient;
     const fire = async () => {
+      // If a launch fails, reconsider the same slot against fresh Vera state.
+      // On a successful handoff this wait lasts until Cowork exits.
+      let paused;
+      while ((paused = updateWorkAdmission.resumePending)) await paused;
       if (!client || !current()) return;
+      const releaseUpdateWork = updateWorkAdmission.begin();
       try {
         // A schedule may have been paused, moved to Vera, or edited in web
         // since the local timer was registered. Do not execute that stale slot.
@@ -136,6 +142,7 @@ class SchedulerService {
         if (latest.scheduleType === 'one_off' && latest.lastRunAt && Date.parse(latest.lastRunAt) >= Date.parse(expression)) return;
         await this.executeTask(latest, current);
       } catch { console.error('[Scheduler] Local execution was not confirmed.'); }
+      finally { releaseUpdateWork(); }
     };
     if (task.scheduleType === 'one_off') {
       const due = Date.parse(expression);
@@ -185,11 +192,12 @@ class SchedulerService {
   private async executeTask(task: ScheduledTask, isCurrent: () => boolean = () => true): Promise<SchedulerRunResult | null> {
     const client = this.apiClient, run = this.onRunSession;
     if (!client || !run || !isCurrent() || this.activeTasks.has(task.id)) return null;
+    const releaseUpdateWork = updateWorkAdmission.begin();
     const revision = client.authContextRevision;
     const current = () => this.apiClient === client && client.authContextRevision === revision && isCurrent();
     this.activeTasks.add(task.id);
     try { return await this.executeOwnedTask(task, client, run, current); }
-    finally { this.activeTasks.delete(task.id); }
+    finally { this.activeTasks.delete(task.id); releaseUpdateWork(); }
   }
 
   private async executeOwnedTask(task: ScheduledTask, client: ApiClient, run: OnRunSession, current: () => boolean): Promise<SchedulerRunResult | null> {

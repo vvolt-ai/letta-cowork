@@ -18,7 +18,7 @@ export interface InstallerAsset {
   installer?: ZipInstaller;
 }
 export interface StagedInstaller {
-  verify: (signal: AbortSignal) => Promise<void>;
+  verify: (signal: AbortSignal, requireWindowsTrust?: boolean) => Promise<void>;
   open: () => Promise<void>;
   discard: () => Promise<void>;
 }
@@ -130,8 +130,11 @@ export async function stageInstaller(
     abort.throwIfAborted();
     return {
       discard,
-      verify: async (openSignal) => {
+      verify: async (openSignal, requireWindowsTrust) => {
         openSignal.throwIfAborted();
+        const trust = requireWindowsTrust ? deps.verifyWindowsTrust : verifyTrust;
+        if (requireWindowsTrust && !trust)
+          throw Error('Windows installer trust verification unavailable');
         const info = await lstat(path);
         if (!info.isFile() || info.size !== bytes) throw Error('Staged installer changed');
         const digest = createHash('sha256');
@@ -140,7 +143,7 @@ export async function stageInstaller(
         if (digest.digest('hex') !== installerSha256)
           throw Error('Staged installer checksum mismatch');
         await deps.markOrigin(path);
-        await verifyTrust?.(path, openSignal, installerSha256);
+        await trust?.(path, openSignal, installerSha256);
         openSignal.throwIfAborted();
       },
       open: () => deps.openLocal(path),
