@@ -56,12 +56,6 @@ export class DesktopNativeControls {
   private requestId?: string;
   private runtimeStartRequestId?: string;
   private startedConversation?: { model?: string };
-  private toolTrafficSeen = false;
-  private priorRuns?: ReadonlySet<string>;
-  private readonly liveApprovalTools = new Set<string>();
-  private readonly usedRelayApprovals = new Set<string>();
-  private relayInputConsumed = false;
-  private submittedAt = 0;
   private revision = 0;
   private aliases: string[] = [];
   private fault?: string;
@@ -113,36 +107,6 @@ export class DesktopNativeControls {
   }
   get conversationAtStart() {
     return this.startedConversation;
-  }
-  get isIdleAfterSuccess() {
-    return this.sdkTerminal && this.idle && !this.activeRuns.size && !this.rejected && !this.mixed && !this.fault;
-  }
-  get sawToolTraffic() { return this.toolTrafficSeen; }
-  bindReusedTransport(priorRuns: ReadonlySet<string>, previous: DesktopNativeControls) {
-    if (this.submitted || this.priorRuns) throw Error('SDK_WARM_TURN_ALREADY_BOUND');
-    this.priorRuns = priorRuns;
-    this.childTools = previous.childTools.filter(tool => this.childAliases.has(tool.name));
-  }
-  /** The pinned app-server forwards the parent user OTID, or exact approval
-   * tool IDs for a continuation. A delayed request from an older socket turn
-   * must not borrow the new lease. */
-  authorizeReusedRelayInput(data: Frame) {
-    if (!this.priorRuns) return;
-    const messages: Frame[] = Array.isArray(data.messages) ? data.messages : [];
-    if (!this.relayInputConsumed && messages.filter(message => message?.role === 'user').length === 1 &&
-        messages.some(message => message?.role === 'user' && message.otid === this.messageId)) {
-      this.relayInputConsumed = true;
-      return;
-    }
-    const approvalIds = messages.filter(message => message?.type === 'approval')
-      .flatMap(message => Array.isArray(message.approvals) ? message.approvals.map((approval: Frame) => approval?.tool_call_id) : []);
-    if (this.relayInputConsumed && approvalIds.length && messages.every(message => message?.type === 'approval') &&
-        new Set(approvalIds).size === approvalIds.length &&
-        approvalIds.every(id => typeof id === 'string' && this.liveApprovalTools.has(id) && !this.usedRelayApprovals.has(id))) {
-      for (const id of approvalIds) this.usedRelayApprovals.add(id);
-      return;
-    }
-    throw Error('SDK_WARM_RELAY_INPUT_UNCORRELATED');
   }
   private same(m: Frame) {
     return (
@@ -205,7 +169,6 @@ export class DesktopNativeControls {
         throw Error('SDK_INPUT_CORRELATION_MISMATCH');
       this.requestId = m.request_id;
       this.submitted = true;
-      this.submittedAt = Date.now();
     }
     if (m.type === 'abort_message') {
       if (!this.same(m) || m.run_id !== undefined) throw Error('SDK_ABORT_SCOPE_UNVERIFIED');
@@ -220,24 +183,6 @@ export class DesktopNativeControls {
   }
   incoming(text: string): string | null {
     const m: Frame = JSON.parse(text);
-    if (this.priorRuns) {
-      const runId = m.run_id ?? m.delta?.run_id;
-      if (typeof runId === 'string' && this.priorRuns.has(runId)) return null;
-      if (m.type === 'stream_delta' && this.same(m) && typeof runId === 'string' && this.ownedRuns.has(runId) &&
-          m.delta?.message_type === 'approval_request_message' && typeof m.delta.tool_call?.tool_call_id === 'string') {
-        if (this.liveApprovalTools.size < 128) this.liveApprovalTools.add(m.delta.tool_call.tool_call_id);
-      }
-      if (m.type === 'external_tool_call_request' && this.same(m) &&
-          (!this.submitted || !Number.isFinite(m.turn_started_at) || m.turn_started_at < this.submittedAt))
-        return JSON.stringify({ ...m, tool_name: 'invalid_scope', input: {} });
-      if (m.type === 'control_request' && m.request?.subtype === 'can_use_tool' &&
-          (!this.submitted || !this.liveApprovalTools.has(m.request.tool_call_id))) {
-        return JSON.stringify({ ...m, request: { ...m.request, tool_name: 'cowork_invalid_scope', input: {} } });
-      }
-    }
-    if (m.type === 'external_tool_call_request' || m.type === 'control_request' ||
-        (m.type === 'stream_delta' && ['approval_request_message', 'tool_call_message', 'client_tool_start'].includes(m.delta?.message_type)))
-      this.toolTrafficSeen = true;
     if (m.type === 'runtime_start_response' && this.runtimeStartRequestId && m.request_id === this.runtimeStartRequestId &&
         m.success === true && this.same(m) &&
         m.conversation?.id === this.conversationId && m.conversation.agent_id === this.agentId) {
@@ -636,23 +581,21 @@ export class DesktopNativeControls {
       check();
     });
   }
-  socketConstructor(current: () => DesktopNativeControls = () => this, onClose?: () => void): LettaCodeSocketConstructor {
-    const outgoing = (text: string) => current().outgoing(text);
-    const incoming = (text: string) => current().incoming(text);
+  socketConstructor(): LettaCodeSocketConstructor {
+    const controls = this;
     return class extends WebSocket {
       constructor(url: string, options?: { headers?: Record<string, string> }) {
         super(url, options);
         this.on('message', () => undefined);
-        if (onClose) this.once('close', onClose);
       }
       send(data: WebSocket.Data, ...args: any[]): void {
-        const value = typeof data === 'string' ? outgoing(data) : data;
+        const value = typeof data === 'string' ? controls.outgoing(data) : data;
         super.send(value, ...args);
       }
       emit(event: string | symbol, ...args: any[]): boolean {
         if (event === 'message') {
           try {
-            const frame = incoming(String(args[0]));
+            const frame = controls.incoming(String(args[0]));
             if (frame === null) return false;
             args[0] = Buffer.from(frame);
           } catch {

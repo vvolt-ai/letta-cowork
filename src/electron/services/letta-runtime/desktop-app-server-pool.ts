@@ -15,7 +15,7 @@ export interface DesktopPoolRequest extends DesktopNativeOptions {
   workerConnectionId?: string;
   createManagedChild?: (mode: 'fork' | 'isolated', args: Record<string, unknown>, signal: AbortSignal) => Promise<{ child: unknown; grant: string }>;
 }
-interface RuntimeOwner { request: DesktopPoolRequest; released: boolean; reused?: boolean; }
+interface RuntimeOwner { readonly request: DesktopPoolRequest; released: boolean; }
 interface Host {
   key: string;
   boundary: string;
@@ -128,7 +128,6 @@ export function authorizeDesktopPoolRelay(
     request.controls.assertExclusive();
     if (!request.controls.hasSubmitted) throw Error('SDK_POOL_INPUT_NOT_REGISTERED');
     if (request.controls.hasTerminalProof()) throw Error('SDK_POOL_MODEL_AFTER_TERMINAL_DENIED');
-    if (matches[0].reused) request.controls.authorizeReusedRelayInput(data);
   }
 }
 
@@ -328,17 +327,6 @@ export class DesktopAppServerPool {
       return {url: host.binding.url, authToken: host.binding.authToken, secretValues: host.binding.secretValues,
         poolReused: reused, memoryDirectory: host.binding.memoryDirectory,
         isAlive: () => !released && !shared.retired && !shared.draining && shared.binding.isAlive?.() !== false,
-        rebindTurn: (next) => {
-          next.assertCurrent(); next.signal.throwIfAborted();
-          if (released || this.closed || !this.admission || shared.retired || shared.draining ||
-              shared.binding.isAlive?.() === false || shared.owners.get(runtime) !== owner ||
-              this.runtimeOwners.get(runtime) !== owner || runtimeKey(next) !== runtime ||
-              desktopPoolBoundary(next) !== boundary || next.cwd !== owner.request.cwd ||
-              !owner.request.controls.isIdleAfterSuccess || next.controls.hasSubmitted)
-            throw Error('SDK_WARM_LEASE_UNAVAILABLE');
-          owner.request = { ...next, runtimeEnv: snapshotNativeRuntimeEnv(next.runtimeEnv) };
-          owner.reused = true;
-        },
         observeWorkerCall: (parentToolCallId, clientRunId) => {
           if (released) return;
           const active = owner.request;
@@ -346,7 +334,7 @@ export class DesktopAppServerPool {
           shared.progress.authorize({ agentId: active.agentId, conversationId: active.conversationId,
             lettaConnectionId: active.workerConnectionId ?? new Headers(active.provider.defaultHeaders).get('x-letta-connection-id') ?? undefined,
             parentToolCallId, clientRunId, assertCurrent: () => {
-              if (detached || released || active !== owner.request) throw Error('SDK_POOL_LEASE_DETACHED');
+              if (detached || released) throw Error('SDK_POOL_LEASE_DETACHED');
               active.assertCurrent();
             }, emit: active.onWorkerActivity });
         },

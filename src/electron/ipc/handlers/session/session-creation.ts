@@ -105,7 +105,6 @@ export async function handleStartSession(
         };
 
         const handle = await runLetta({
-            keepWarm: !background,
             interactiveLocalMcp: fromWorkspace && !background && !isEmailSession,
             prompt: safePrompt,
             voiceProgress: options.voiceProgress === true && !background,

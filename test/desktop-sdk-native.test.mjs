@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import Letta from '@letta-ai/letta-client';
-import { closeIdleDesktopSdkSessions, DesktopSdkSession, getOwnedDesktopSdkSessions } from '../dist-electron/libs/runner/sdk/session.js';
+import { DesktopSdkSession, getOwnedDesktopSdkSessions } from '../dist-electron/libs/runner/sdk/session.js';
 import { DesktopAppServerPool } from '../dist-electron/services/letta-runtime/desktop-app-server-pool.js';
 import {
   startDesktopAppServer,
@@ -44,7 +44,7 @@ const conversation = {
 function sse(res, body) {
   res.write('data: ' + JSON.stringify(body) + '\n\n');
 }
-async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, nativeCommand, registryProvider = 'letta', missingAdmission = false, warm = false) {
+async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, nativeCommand, registryProvider = 'letta', missingAdmission = false, pooled = false) {
   const requests = [],
     paths = [], admissions = [];
   let calls = 0, nativeOwner = A;
@@ -61,10 +61,10 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, na
     if (req.method === 'POST' && path.endsWith('/messages')) {
       requests.push(body);
       calls++;
-      const runId = warm && calls > 1 ? 'run-33333333-3333-4333-8333-444444444444' : R;
+      const runId = pooled && calls > 1 ? 'run-33333333-3333-4333-8333-444444444444' : R;
       if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-      if (useTool && calls === (warm ? 2 : 1)) {
+      if (useTool && calls === (pooled ? 2 : 1)) {
         const tool = (body.client_tools ?? []).find((tool) => nativeCommand ? tool.name?.split('.').at(-1)==='exec_command' : tool.name?.startsWith('cowork_'));
         sse(res, {
           id: 'message-tool',
@@ -79,7 +79,7 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, na
         sse(res, { message_type: 'stop_reason', run_id: runId, stop_reason: 'requires_approval' });
       } else {
         sse(res, {
-          id: warm ? `message-final-${calls}` : 'message-final',
+          id: pooled ? `message-final-${calls}` : 'message-final',
           message_type: 'assistant_message',
           run_id: runId,
           content: 'Native SDK fixture answer',
@@ -120,18 +120,19 @@ async function fixture(useTool = false, stopReason = 'end_turn', delayMs = 0, na
   };
 }
 async function run(useTool, options = {}) {
-  const api = await fixture(useTool, options.stopReason, options.delayMs, options.nativeCommand, options.rejectRegistry ? 'openai' : 'letta', options.missingAdmission, options.warm),
+  const api = await fixture(useTool, options.stopReason, options.delayMs, options.nativeCommand, options.rejectRegistry ? 'openai' : 'letta', options.missingAdmission, options.pooled),
     root = await fs.mkdtemp(join(tmpdir(), 'cowork-native-test-'));
   let executions = 0, hostLookups = 0,
     approvals = 0,
     scopeChecks = 0, registryAdmissions = 0, createdConversations = 0;
-  let currentHost;
+  let currentHost, nativeLaunches = 0;
   const launch = async (opts) => {
+    nativeLaunches++;
     currentHost = await startDesktopAppServer({ ...opts, profileRoot: root, executablePath: process.execPath,
       cliPath: process.env.COWORK_SDK_TEST_PACKAGED_CLI });
     return currentHost;
   };
-  const pool = options.warm ? new DesktopAppServerPool(launch) : undefined;
+  const pool = options.pooled ? new DesktopAppServerPool(launch) : undefined;
   const dispose = registerClientTool({
     name: 'DesktopSdkFixture',
     description: 'Isolated test fixture',
@@ -169,13 +170,12 @@ async function run(useTool, options = {}) {
       conversationId: options.newConversation ? undefined : C,
       cwd: root,
       scope,
-      keepWarm: options.warm,
       ...(options.guarded ? { requireNativeConversationAdmission: true, lettaConnectionId: '11111111-1111-4111-8111-111111111111' } : {}),
       ...(options.boundTarget ? { nativeRegistryTarget: { agentId: A, executionProvider: 'letta',
         connectionId: '11111111-1111-4111-8111-111111111111', requestedConnectionId: 'organization-default',
         configurationRevision: 1, nativeConversationAdmission: 'v1', runtime: { enabled: true, desktopTransport: 'letta-native' } } } : {}),
       memoryDisabled: true,
-      inheritedContext: options.warm ? undefined : { signal: new AbortController().signal, runtimeEnv: options.nativeCommand ? {SHIPMENT_TRACKER_TOKEN:'synthetic-native-exec-fixture'} : {} },
+      inheritedContext: options.pooled ? undefined : { signal: new AbortController().signal, runtimeEnv: options.nativeCommand ? {SHIPMENT_TRACKER_TOKEN:'synthetic-native-exec-fixture'} : {} },
       tools: options.nativeCommand ? undefined : useTool ? ['DesktopSdkFixture'] : [],
       maxTurns: options.maxTurns,
       permissionMode: options.nativeCommand ? 'unrestricted' : 'strict',
@@ -200,7 +200,7 @@ async function run(useTool, options = {}) {
           if (!response.ok) throw Error('REGISTRY_FIXTURE_FAILED'); return response.json();
         } }, { agentId, connectionId, expectedRuntimeBaseUrl: scope.config.baseURL, assertCurrent: scope.assertCurrent, signal });
       }, createPinnedClient: (connectionId) => { assert.equal(connectionId, '11111111-1111-4111-8111-111111111111'); return scope.client; } } : {}),
-      ...(pool ? { acquire: (opts) => pool.acquire(opts), loadRuntimeEnv: async () => ({}), warmIdleMs: options.warmExpiry ? 15 : undefined } : { launch }),
+      ...(pool ? { acquire: (opts) => pool.acquire(opts), loadRuntimeEnv: async () => ({}) } : { launch }),
       ...(process.env.COWORK_SDK_TEST_PACKAGED_SDK
         ? {
             open: async (binding, controls, socket) => {
@@ -251,11 +251,11 @@ async function run(useTool, options = {}) {
           event.type === 'assistant' && event.content.includes('Native SDK fixture answer'),
       ),
     );
-    assert.equal(executions, useTool && !options.warm && !options.nativeCommand && !options.deny && !options.plan ? 1 : 0);
-    if(!options.nativeCommand)assert.equal(approvals, useTool && !options.warm && !options.plan ? 1 : 0);
+    assert.equal(executions, useTool && !options.pooled && !options.nativeCommand && !options.deny && !options.plan ? 1 : 0);
+    if(!options.nativeCommand)assert.equal(approvals, useTool && !options.pooled && !options.plan ? 1 : 0);
     assert.ok(scopeChecks > 3);
     if (options.stopReason) assert.ok(api.requests.length >= 1 && api.requests.length <= 4);
-    else assert.equal(api.requests.length, useTool && !options.warm ? 2 : 1);
+    else assert.equal(api.requests.length, useTool && !options.pooled ? 2 : 1);
     if (options.registry) { assert.equal(registryAdmissions, options.boundTarget ? 0 : 2); assert.equal(session.agentId, A); assert.equal(session.conversationId, C); assert.equal(createdConversations, options.newConversation ? 1 : 0); }
     if (options.guarded) assert.deepEqual(api.admissions, [['GET', `/v1/conversations/${C}`, `${A}:1`]]);
     if(options.nativeCommand){
@@ -266,7 +266,7 @@ async function run(useTool, options = {}) {
       assert(!JSON.stringify(events).includes('synthetic-native-exec-fixture'));
       assert(!JSON.stringify(api.requests).includes('synthetic-native-exec-fixture'));
     }
-    if (useTool && !options.nativeCommand && !options.warm)
+    if (useTool && !options.nativeCommand && !options.pooled)
       assert.ok(
         events.some(
           (event) => event.type === 'tool_call' && event.toolName === 'DesktopSdkFixture',
@@ -282,26 +282,23 @@ async function run(useTool, options = {}) {
             message.content.some((block) => block.type === 'image' || block.type === 'image_url'),
         ),
       );
-    if (options.warm) {
+    if (options.pooled) {
       session.close();
-      assert.equal(getOwnedDesktopSdkSessions(C).length, 0, 'an idle connection is not a Stop target');
-      assert.equal(pool.leaseCount, 1);
-      if (options.warmDisconnect) await currentHost.close();
-      if (options.warmExpiry || options.warmDisconnect) {
-        const deadline = performance.now() + 2000;
-        while (pool.leaseCount && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
-        assert.equal(pool.leaseCount, 0, 'an expired idle connection releases its pool lease');
-      }
+      const deadline = performance.now() + 2000;
+      while (pool.leaseCount && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 10));
+      assert.equal(pool.leaseCount, 0, 'the previous socket closes before a new turn is admitted');
+      assert.equal(getOwnedDesktopSdkSessions(C).length, 0, 'the closed turn is not a Stop target');
+      if (options.processDisconnect) await currentHost.close();
       const nativeReadsBefore = api.paths.filter(path => path === `GET /v1/conversations/${C}`).length;
-      const cwd = options.warmChangedCwd ? await fs.mkdtemp(join(root, 'changed-cwd-')) : root;
+      const cwd = options.changedCwd ? await fs.mkdtemp(join(root, 'changed-cwd-')) : root;
       const repeat = newSession({ agentId: undefined, cwd });
       try {
         await repeat.initialize();
         const freshReads = api.paths.filter(path => path === `GET /v1/conversations/${C}`).length - nativeReadsBefore;
-        assert.equal(freshReads === 0, !(options.warmExpiry || options.warmDisconnect || options.warmChangedCwd),
-          'only a valid, scope-compatible warm session skips native startup');
-        await session.abort(); // A delayed old Stop must not close the adopted connection.
-        await repeat.send('Second warm input');
+        assert.ok(freshReads > 0, 'the new socket independently verifies the live conversation');
+        assert.equal(nativeLaunches, options.processDisconnect ? 2 : 1, 'healthy App Server processes stay pooled');
+        await session.abort(); // A delayed old Stop has no authority over the new connection.
+        await repeat.send('Pooled follow-up input');
         const received = [];
         const until = setTimeout(() => { void repeat.abort().catch(() => undefined); }, 5000);
         try { for await (const event of repeat.stream()) received.push(event); }
@@ -347,7 +344,6 @@ async function run(useTool, options = {}) {
   } finally {
     await session.abort().catch(() => undefined);
     if (pool) {
-      await closeIdleDesktopSdkSessions(C);
       await pool.shutdown();
     }
     dispose();
@@ -364,11 +360,10 @@ test('Vera registry target gates actual native SDK conversation creation and mod
 test('Vera registry preserves existing conversation and approval/tool continuation through the native SDK', {timeout:60000}, () => run(true,{registry:true}));
 test('Vera dispatcher target pins the native SDK without additional registry lookups', {timeout:60000}, () => run(true,{registry:true,boundTarget:true}));
 test('repeat direct Letta send drops the desktop preflight and uses the live native owner/model', {timeout:60000}, () => run(false,{repeatDirect:true}));
-test('verified direct chat reuses a live SDK connection with a fresh turn and an inert old Stop', {timeout:60000}, () => run(false,{warm:true}));
-test('a warm direct turn keeps fresh approval and tool continuation authority', {timeout:60000}, () => run(true,{warm:true}));
-test('idle SDK expiry releases only the parked lease and a later send starts fresh', {timeout:60000}, () => run(false,{warm:true,warmExpiry:true}));
-test('idle SDK disconnect opens a fresh transport without replaying input', {timeout:60000}, () => run(false,{warm:true,warmDisconnect:true}));
-test('a changed working directory does not borrow the old SDK session', {timeout:60000}, () => run(false,{warm:true,warmChangedCwd:true}));
+test('verified direct chat keeps its pooled process but opens a fresh scoped SDK connection', {timeout:60000}, () => run(false,{pooled:true}));
+test('a new scoped SDK turn completes its tool continuation exactly once despite a delayed old Stop', {timeout:60000}, () => run(true,{pooled:true}));
+test('idle App Server disconnect opens a fresh process and transport without replaying input', {timeout:60000}, () => run(false,{pooled:true,processDisconnect:true}));
+test('a changed working directory does not borrow the old SDK session', {timeout:60000}, () => run(false,{pooled:true,changedCwd:true}));
 test('cached route verifies live admission on the same conversation GET, with zero registry calls', {timeout:60000}, () => run(false,{registry:true,boundTarget:true,guarded:true}));
 test('a missing Vera proof header fails closed instead of submitting through an older proxy', {timeout:30000}, () => run(false,{registry:true,boundTarget:true,guarded:true,missingAdmission:true}));
 test('a bound native target still rejects mismatched conversation ownership before submitting', {timeout:30000}, () => run(false,{registry:true,boundTarget:true,wrongOwner:true}));

@@ -1,4 +1,4 @@
-import { closeIdleDesktopSdkSessions, DesktopSdkSession, type DesktopSdkSessionOptions } from './session.js';
+import { DesktopSdkSession, getOwnedDesktopSdkSessions, type DesktopSdkSessionOptions } from './session.js';
 import {desktopAppServers} from '../../../services/letta-runtime/desktop-app-server-pool.js';
 export { DesktopSdkSession, getOwnedDesktopSdkSessions } from './session.js';
 export type { DesktopSdkSessionOptions } from './session.js';
@@ -9,10 +9,9 @@ export function resumeSdkSession(conversationId: string, options: DesktopSdkSess
   return new DesktopSdkSession({ ...options, conversationId });
 }
 export async function shutdownDesktopSdkSessions(): Promise<void> {
-  const { getOwnedDesktopSdkSessions } = await import('./session.js');
   desktopAppServers.suspendAdmission();
   const results = await Promise.allSettled(
-    [closeIdleDesktopSdkSessions(), ...getOwnedDesktopSdkSessions().map((session) => session.detachLocal())],
+    getOwnedDesktopSdkSessions().map((session) => session.detachLocal()),
   );
   const failed = results.filter(
     (result): result is PromiseRejectedResult => result.status === 'rejected',

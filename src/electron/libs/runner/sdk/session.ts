@@ -51,7 +51,7 @@ import {admittedNativeTools,authorizeNativeTool,usesNativeAuto} from './native-t
 import {ODOO_ATTACHMENT_TOOL} from '../../../services/client-tools/runners/_shared/attachmentApproval.js';
 import {StartupTiming,abortableSetupRead} from './startup-timing.js';
 import {readWithDeadline,waitForRead} from '../../../services/letta-runtime/read-deadline.js';
-import {desktopAppServers, desktopPoolBoundary, type DesktopPoolRequest} from '../../../services/letta-runtime/desktop-app-server-pool.js';
+import {desktopAppServers, type DesktopPoolRequest} from '../../../services/letta-runtime/desktop-app-server-pool.js';
 import {veraRuntimeActorIdentity} from '../../../services/letta-runtime/index.js';
 import {logRuntimeSecretEvent} from '../../../api/client/runtime-secret-cache.js';
 import {isNativeLettaRegistryTarget, requireLettaRegistryTarget, type LettaRegistryTarget, type NativeLettaRegistryTarget} from '../../../services/agents/provider-registry.js';
@@ -89,8 +89,6 @@ export interface DesktopSdkSessionOptions {
   nativeRegistryTarget?: NativeLettaRegistryTarget;
   /** A cached route requires live Vera acknowledgement inside the owner read. */
   requireNativeConversationAdmission?: boolean;
-  /** Interactive direct-Letta desktop chat only. */
-  keepWarm?: boolean;
   interactiveLocalMcp?: boolean;
   inheritedContext?: ToolRunContext;
   tools?: readonly string[];
@@ -110,7 +108,6 @@ export interface DesktopSdkDependencies {
   runtimeEnvTimeoutMs?:number;
   conversationReadTimeoutMs?:number;
   nativeMemoryWaitMs?:number;
-  warmIdleMs?: number;
   /** Stop/drain receipt timeout only, never a model-turn deadline. */
   stopTimeoutMs?:number;
   runtimeActor?:()=>string;
@@ -133,29 +130,6 @@ const displayNames=new Map<string,{name:string;at:number}>();
 const directOwners = new Map<string, { agentId: string; expiresAt: number }>();
 const DIRECT_OWNER_TTL_MS = 5 * 60_000;
 const MAX_DIRECT_OWNERS = 128;
-const WARM_IDLE_MS = 10 * 60_000;
-const MAX_WARM_SESSIONS = 8;
-interface NativeTurnSlot { current: DesktopSdkSession; disconnected: boolean; priorRuns: Set<string>; }
-interface WarmSession {
-  session: DesktopSdkSession;
-  expiresAt: number;
-  timer: ReturnType<typeof setTimeout>;
-}
-const idleSessions = new Map<string, WarmSession>();
-const idleClosures = new Map<string, { conversationId: string; work: Promise<void> }>();
-export async function closeIdleDesktopSdkSessions(conversationId?: string, exceptOwnerKey?: string): Promise<void> {
-  const closing: Promise<void>[] = [];
-  for (const [key, idle] of idleSessions) {
-    if (key === exceptOwnerKey || (conversationId && idle.session.conversationId !== conversationId)) continue;
-    idleSessions.delete(key);
-    clearTimeout(idle.timer);
-    closing.push(idle.session.closeIdleTransport());
-  }
-  for (const [key, { conversationId: closedConversation, work }] of idleClosures) {
-    if (key !== exceptOwnerKey && (!conversationId || closedConversation === conversationId)) closing.push(work);
-  }
-  await Promise.all(closing);
-}
 function actor() {
   const api = getVeraCoworkApiClient();
   return veraRuntimeActorIdentity(api);
@@ -252,16 +226,8 @@ export class DesktopSdkSession {
   readonly options: DesktopSdkSessionOptions;
   private readonly ctrl = new AbortController();
   private readonly reminderState = createReminderState();
-  private aliasPrefix = 'cowork_' + randomUUID().replace(/-/g, '').slice(0, 10) + '_';
-  private nativeSlot?: NativeTurnSlot;
-  private warmKey?: string;
+  private readonly aliasPrefix = 'cowork_' + randomUUID().replace(/-/g, '').slice(0, 10) + '_';
   private localMcp?: LocalMcpTurn;
-  private warmModel?: string;
-  private warmMemoryVerified = false;
-  private warmCwd?: string;
-  private cleanSuccess = false;
-  private usedTools = false;
-  private parked = false;
   private invokeManagedVera?: (name: string, args: Record<string, unknown>, signal: AbortSignal) => Promise<{ output: string; isError: boolean }>;
   private readonly aliases = new Map<string, string>();
   private nativeAuto = false;
@@ -439,142 +405,6 @@ export class DesktopSdkSession {
     return true;
   }
 
-  private warmEligible(): boolean {
-    return this.warmEligibilityReason() === undefined;
-  }
-
-  private warmEligibilityReason() {
-    if (!this.options.keepWarm) return 'disabled';
-    if (this.localMcp) return 'local_mcp_enabled';
-    if (this.scope?.config.source !== 'local') return 'not_direct_letta';
-    if (!/^conv-[\w-]+$/.test(this._conversationId ?? '')) return 'not_named_conversation';
-    if (this.options.chatBrowserGrant) return 'browser_shared';
-    if (this.options.inheritedContext || this.options.maxTurns !== undefined) return 'noninteractive';
-    if (this.options.reasoningEffort !== undefined) return 'reasoning_override';
-    return undefined;
-  }
-
-  private parkBlocker() {
-    const eligibility = this.warmEligibilityReason();
-    if (eligibility) return eligibility;
-    if (this.stopRequested) return 'stop_requested';
-    if (!this.cleanSuccess || !this.pumpFinished || !this.proof) return 'turn_not_verified_success';
-    if (this.usedTools || this.controls?.sawToolTraffic) return 'tool_activity';
-    if (!this.controls?.isIdleAfterSuccess) return 'native_idle_not_verified';
-    if (this.warmCwd !== this.cwd || this.planMode.getMode() === 'plan') return 'turn_settings_changed';
-    if (this.options.memoryDisabled !== true && !this.warmMemoryVerified) return 'memory_not_verified';
-    if (this.streaming || this.work.size || this.children.size) return 'work_not_drained';
-    if (!this.nativeSlot || this.nativeSlot.disconnected || this.binding?.isAlive?.() === false || !this.binding?.rebindTurn) return 'transport_unavailable';
-    if (this.nativeSlot.priorRuns.size >= 64) return 'turn_history_limit';
-    return undefined;
-  }
-
-  private canPark(): boolean {
-    return this.parkBlocker() === undefined;
-  }
-
-  private reportWarm(event: 'parked' | 'not_parked' | 'fresh_connection', reason?: string) {
-    if (!this.options.keepWarm) return;
-    try { console.info('[native-session-warm]', JSON.stringify({ traceId: this.timing.traceId, event, reason })); }
-    catch { /* Diagnostics only. */ }
-  }
-
-  /** No Stop authority while parked. The old controller can never abort the next turn. */
-  closeIdleTransport(): Promise<void> {
-    if (!this.parked) return Promise.resolve();
-    const parked = this.ownerKey ? idleSessions.get(this.ownerKey) : undefined;
-    if (parked?.session === this) {
-      idleSessions.delete(this.ownerKey!);
-      clearTimeout(parked.timer);
-    }
-    this.parked = false;
-    // A late ownership change invalidates the old receipt. Revoke that lease
-    // without claiming cancellation or allowing another turn on its socket.
-    let work: Promise<void>;
-    try { this.controls!.assertSnapshot(this.proof!); work = this.dispose(); }
-    catch { work = this.detachLocal(); }
-    if (this.ownerKey && this._conversationId) {
-      const key = this.ownerKey;
-      const closing = { conversationId: this._conversationId, work };
-      idleClosures.set(key, closing);
-      void work.finally(() => { if (idleClosures.get(key) === closing) idleClosures.delete(key); }).catch(() => undefined);
-    }
-    return work;
-  }
-
-  private park(): boolean {
-    const blocker = this.parkBlocker();
-    if (blocker || !this.warmKey || !this.ownerKey) {
-      this.reportWarm('not_parked', blocker ?? 'configuration_unavailable');
-      return false;
-    }
-    try { this.scope!.assertCurrent(); this.controls!.assertSnapshot(this.proof!); }
-    catch { this.reportWarm('not_parked', 'scope_or_receipt_changed'); return false; }
-    const key = this.ownerKey;
-    const evict = (candidate: string) => {
-      const entry = idleSessions.get(candidate);
-      if (!entry) return;
-      idleSessions.delete(candidate);
-      clearTimeout(entry.timer);
-      void entry.session.closeIdleTransport().catch(() => undefined);
-    };
-    evict(key);
-    if (idleSessions.size >= MAX_WARM_SESSIONS) evict(idleSessions.keys().next().value!);
-    const idleMs = this.dependencies.warmIdleMs ?? WARM_IDLE_MS;
-    const timer = setTimeout(() => evict(key), idleMs);
-    timer.unref?.();
-    this.parked = true;
-    this.closed = true;
-    owners.delete(key);
-    sessions.delete(this);
-    idleSessions.set(key, { session: this, expiresAt: performance.now() + idleMs, timer });
-    this.reportWarm('parked');
-    return true;
-  }
-
-  private async takeWarm(entry: WarmSession | undefined, request: DesktopPoolRequest): Promise<boolean> {
-    if (!entry || !this.ownerKey || idleSessions.get(this.ownerKey) !== entry) return false;
-    const previous = entry.session;
-    idleSessions.delete(this.ownerKey);
-    clearTimeout(entry.timer);
-    let reason = 'lease_transfer_failed';
-    try {
-      const blocker = previous.parkBlocker();
-      if (!this.warmKey || previous.warmKey !== this.warmKey || this.aliasPrefix !== previous.aliasPrefix)
-        reason = 'configuration_changed';
-      else if (entry.expiresAt <= performance.now()) reason = 'idle_expired';
-      else if (blocker) reason = blocker;
-      if (reason !== 'lease_transfer_failed')
-        throw Error('SDK_WARM_SESSION_UNAVAILABLE');
-      previous.scope!.assertCurrent();
-      previous.controls!.assertSnapshot(previous.proof!);
-      this.checkOpen();
-      const previousSlot = previous.nativeSlot!;
-      for (const id of previous.proof!.runs) previousSlot.priorRuns.add(id);
-      previous.binding!.rebindTurn!(request);
-      this.controls!.bindReusedTransport(previousSlot.priorRuns, previous.controls!);
-      this.binding = previous.binding;
-      this.native = previous.native;
-      this.sdk = previous.sdk;
-      this.nativeSlot = previous.nativeSlot;
-      this.nativeSlot!.current = this;
-      this.model = previous.model;
-      this.warmMemoryVerified = previous.warmMemoryVerified;
-      this.warmCwd = previous.warmCwd;
-      previous.parked = false;
-      previous.binding = undefined;
-      previous.native = undefined;
-      previous.sdk = undefined;
-      previous.nativeSlot = undefined;
-      this.timing.mark('native_session_reused');
-      return true;
-    } catch {
-      this.reportWarm('fresh_connection', reason);
-      await previous.closeIdleTransport();
-      this.checkOpen();
-      return false;
-    }
-  }
 
   /** Drop local callbacks and transport authority, not the backend execution. */
   detachLocal(): Promise<void> {
@@ -720,17 +550,8 @@ export class DesktopSdkSession {
     this.checkOpen();
     const ownerKey = this.scope.key + ':' + this._conversationId;
     const direct = this.scope.config.source === 'local' && /^conv-[\w-]+$/.test(this._conversationId!);
-    if (idleSessions.size || idleClosures.size) {
-      const closing = idleClosures.get(ownerKey);
-      await closeIdleDesktopSdkSessions(this._conversationId!, this.warmEligible() ? ownerKey : undefined);
-      await closing?.work;
-      this.checkOpen();
-    }
-    const idle = this.warmEligible() ? idleSessions.get(ownerKey) : undefined;
     const candidate = direct && this.options.conversationId && reasoningEffort === undefined
-      ? idle?.session.agentId && idle.expiresAt > performance.now() && idle.session.canPark()
-        ? { agentId: idle.session.agentId, expiresAt: idle.expiresAt }
-        : directOwners.get(ownerKey)
+      ? directOwners.get(ownerKey)
       : undefined;
     const knownOwner = candidate && candidate.expiresAt > performance.now() &&
       (!this._agentId || this._agentId === candidate.agentId) ? candidate : undefined;
@@ -757,16 +578,6 @@ export class DesktopSdkSession {
     this.checkOpen();
     this.nativeAuto = usesNativeAuto(this.options);
     for (const name of admittedNativeTools(this.options.nativeTools,this.options.tools)) this.nativeNames.add(name);
-    const existingWarm = idleSessions.get(ownerKey);
-    const warmCandidate = this.warmEligible() ? existingWarm : undefined;
-    if (existingWarm && !warmCandidate && idleSessions.get(ownerKey) === existingWarm) {
-      idleSessions.delete(ownerKey);
-      clearTimeout(existingWarm.timer);
-      await existingWarm.session.closeIdleTransport();
-      this.checkOpen();
-    }
-    if (warmCandidate) this.aliasPrefix = warmCandidate.session.aliasPrefix;
-    const freshSlot: NativeTurnSlot = { current: this, disconnected: false, priorRuns: new Set() };
     if (this.nativeNames.size && this.options.maxTurns !== undefined) throw Error('SDK_NATIVE_HEADLESS_ADMISSION_NOT_VERIFIED');
     if (this.options.chatBrowserGrant) this.chatBrowser = captureChatBrowser({ agentId: this._agentId!, conversationId: this._conversationId!, connectionId: this.options.lettaConnectionId }, this.options.chatBrowserGrant);
     const desktopDefinitions = this.enabledDefinitions();
@@ -784,7 +595,7 @@ export class DesktopSdkSession {
         description: 'Cowork tool ' + tool.name + '. ' + tool.description +
           (tool.name === DESKTOP_DISCOVER ? desktopHints : ''),
         parameters: tool.parameters,
-        execute: (id, input, signal) => freshSlot.current.executeTool(id, alias, input, signal),
+        execute: (id, input, signal) => this.executeTool(id, alias, input, signal),
       };
     });
     this.controls = new DesktopNativeControls(
@@ -979,30 +790,6 @@ export class DesktopSdkSession {
       },
       signal: this.ctrl.signal,
     };
-    if (this.warmEligible()) {
-      const warmKey = JSON.stringify([desktopPoolBoundary(poolRequest), this._agentId, this._conversationId,
-        this.cwd, this.options.model ?? '', this.options.permissionMode, this.effectiveApprovalMode, this.nativeAuto,
-        [...this.nativeNames], this.options.progressiveTools !== false,
-        tools.map(({ name, label, description, parameters }) => [name, label, description, parameters])]);
-      const expected = warmCandidate?.session.warmModel;
-      this.warmKey = conversation && expected !== undefined && conversation.model !== expected ? undefined : warmKey;
-      if (await this.takeWarm(warmCandidate, poolRequest)) {
-        this.checkOpen();
-        this.warmModel = expected;
-        if (this.warmMemoryVerified && this.binding!.memoryDirectory) {
-          const directory = this.binding!.memoryDirectory;
-          const access = nativeMemoryAccess(this._agentId!, directory, () => this.checkOpen());
-          this.nativeMemoryNotice = nativeMemoryNotice(await access.snapshot());
-          this.memoryAccess = access;
-          this.runtimeEnv = Object.freeze({ ...this.runtimeEnv, MEMORY_DIR: directory });
-          this.checkOpen();
-        }
-        return this.initMessage();
-      }
-      this.warmKey = warmKey;
-      this.warmCwd = this.cwd;
-      if (!warmCandidate) this.reportWarm('fresh_connection', 'no_parked_session');
-    } else this.reportWarm('fresh_connection', this.warmEligibilityReason());
     this.binding = await this.timing.measure('native_launch',()=>(this.dependencies.launch ?? this.dependencies.acquire ?? (request => desktopAppServers.acquire(request)))(poolRequest));
     if (this.detaching) {
       if (this.binding.detach) this.binding.detach();
@@ -1011,16 +798,7 @@ export class DesktopSdkSession {
     this.checkOpen();
     if (this.binding.poolReused !== undefined) this.timing.mark(this.binding.poolReused ? 'pool_reused' : 'pool_cold_start');
     logRuntimeSecretEvent('native_runtime_env_bound',{traceId:this.timing.traceId});
-    this.nativeSlot = freshSlot;
-    const socket = this.controls.socketConstructor(() => freshSlot.current.controls!, () => {
-      freshSlot.disconnected = true;
-      const turn = freshSlot.current;
-      const entry = turn.ownerKey ? idleSessions.get(turn.ownerKey) : undefined;
-      if (entry?.session !== turn) return;
-      idleSessions.delete(turn.ownerKey!);
-      clearTimeout(entry.timer);
-      void turn.closeIdleTransport().catch(() => undefined);
-    });
+    const socket = this.controls.socketConstructor();
     this.sdk = await this.timing.measure('native_connect',()=>(this.dependencies.open ?? openSdk)(this.binding!, this.controls!, socket));
     if (this.detaching) await this.sdk.close();
     this.checkOpen();
@@ -1036,20 +814,18 @@ export class DesktopSdkSession {
       // Cowork extras still enforce policy inside executeTool even when the SDK
       // skips its approval callback. UI questions are never auto-answered.
       permissionMode: this.effectiveApprovalMode,
-      canUseTool: (alias, input, context) => freshSlot.current.approveNativeTool(alias, input, context?.toolCallId),
+      canUseTool: (alias, input, context) => this.approveNativeTool(alias, input, context?.toolCallId),
     });
     try {
       const ready = await this.timing.measure('native_ready',()=>this.native!.ready());
       this.checkOpen();
       if (ready.agentId !== this._agentId || ready.conversationId !== this._conversationId)
         throw Error('SDK_RUNTIME_IDENTITY_MISMATCH');
-      this.warmModel = this.controls.conversationAtStart?.model;
       if (knownOwner) {
         const snapshot = this.controls.conversationAtStart;
         if (!snapshot) throw Error('SDK_RUNTIME_IDENTITY_MISMATCH');
         this.model = model || snapshot.model || ready.model || '';
         await this.prepareModel(snapshot.model, model);
-        if (model) this.warmModel = model;
       }
     } catch (error) {
       if (knownOwner && directOwners.get(ownerKey) === knownOwner) directOwners.delete(ownerKey);
@@ -1059,9 +835,7 @@ export class DesktopSdkSession {
   }
 
   private async approveNativeTool(alias: string, input: Record<string, unknown>, toolCallId?: string): Promise<CanUseToolResponse> {
-        this.usedTools = true;
-        if (this.parked || (this.nativeSlot?.priorRuns.size &&
-            (this.closed || !this.sent || !this.controls?.hasSubmitted || this.proof || this.controls.hasTerminalProof())))
+        if (this.closed || !this.sent || !this.controls?.hasSubmitted || this.proof || this.controls.hasTerminalProof())
           return { behavior: 'deny', message: 'No active owned Cowork turn.' };
         if (this.nativeAuto && !this.aliases.has(alias)) {
           // Native names are owned/resolved by the selected harness preset, not
@@ -1196,18 +970,13 @@ export class DesktopSdkSession {
       if (directOwners.size >= MAX_DIRECT_OWNERS) directOwners.delete(directOwners.keys().next().value!);
       directOwners.set(ownerKey, { agentId: this._agentId!, expiresAt: performance.now() + DIRECT_OWNER_TTL_MS });
     }
-    this.warmMemoryVerified = nativeMemoryVerified;
-    return this.initMessage();
-  }
-
-  private initMessage(): SDKInitMessage {
     return {
       type: 'init',
       agentId: this._agentId!,
       conversationId: this._conversationId!,
       sessionId: this._conversationId!,
       model: this.model,
-      memfsEnabled: this.warmMemoryVerified,
+      memfsEnabled: nativeMemoryVerified,
     };
   }
   private enabledDefinitions(){return [...getClientToolsForWire({nativeAuto:this.nativeAuto,chatBrowser:!!this.chatBrowser}), ...(this.localMcp?.names.length ? localMcpDefinitions : [])].filter(tool=>!this.nativeNames.has(tool.name)&&(!this.options.tools||this.options.tools.includes(tool.name)));}
@@ -1251,7 +1020,6 @@ export class DesktopSdkSession {
     }
   }
   private executeTool(id: string, alias: string, input: unknown, signal?: AbortSignal) {
-    this.usedTools = true;
     const identity = alias + ':' + json(input);
     const existing = this.receipts.get(id);
     if (existing) {
@@ -1581,7 +1349,6 @@ export class DesktopSdkSession {
       if ('runId' in message && typeof message.runId === 'string' && !this.controls!.ownedRuns.has(message.runId)) continue;
       this.timing.markOnce('first_stream_event');
       const value = {...message,clientRunId:this.controls!.messageId,turnSeq:1} as SDKMessage & {clientRunId:string;turnSeq:number};
-      if (value.type === 'tool_call') this.usedTools = true;
       if (value.type === 'queue_update') this.controls!.observeQueue(value.queue);
       if (value.type === 'assistant' && value.content?.trim()) this.timing.markOnce('first_assistant_text');
       if (value.type === 'tool_call') { this.timing.markOnce('first_tool_call'); const alias=value.toolName;value.toolName=this.aliases.get(alias) ?? alias;try{if(value.toolName===DESKTOP_INVOKE){const operation=this.resolveTool(alias,(value as unknown as {toolInput?:unknown;input?:unknown}).toolInput??(value as unknown as {input?:unknown}).input);value.toolName=operation.name;if('toolInput' in value)(value as unknown as {toolInput:unknown}).toolInput=operation.args;else if('input' in value)(value as unknown as {input:unknown}).input=operation.args;}}catch{/* Invalid targets stay visible as rejected gateway calls. */} }
@@ -1604,7 +1371,6 @@ export class DesktopSdkSession {
           this.controls!.confirmSdkTerminal(value,this.stopRequested);
         }
         await this.settle();
-        this.cleanSuccess = value.success === true && value.stopReason === 'end_turn' && Boolean(value.runIds?.length);
         // SDK result.success/errorCode/errorDetail are authoritative. Raw
         // native hints are correlation/cleanup evidence, not a second outcome.
         this.timing.markOnce('turn_finished');
@@ -1636,8 +1402,6 @@ export class DesktopSdkSession {
     } finally { this.streaming=false; }
   }
   abort(): Promise<void> {
-    if (this.parked) return this.closeIdleTransport();
-    if (this.closed && this.isVerified && !this.binding) return Promise.resolve();
     if (this.detaching) return Promise.reject(Error('SDK_STOP_UNVERIFIED'));
     if (this.stop) return this.stop;
     // Normal terminal cleanup may already be closing this client's socket.
@@ -1714,12 +1478,11 @@ export class DesktopSdkSession {
     return attempt;
   }
   close() {
-    if (this.parked || this.closed) return;
+    if (this.closed) return;
     this.closeRequested = true;
     // Cleanup is not cancellation. An unknown active owner must remain
     // available to explicit Stop; never quietly abort from close().
-    if (!this.isVerified) { this.reportWarm('not_parked', 'turn_not_verified'); return; }
-    if (this.park()) return;
+    if (!this.isVerified) return;
     void this.dispose().catch(() => undefined);
   }
   private shutdown?: Promise<void>;

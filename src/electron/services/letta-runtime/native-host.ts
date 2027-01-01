@@ -59,8 +59,6 @@ export interface DesktopNativeBinding {
   isAlive?(): boolean;
   poolReused?: boolean;
   release?(verified: boolean, clientClosed?: boolean): Promise<void>;
-  /** Transfer a verified idle pool lease to a fresh turn on the same runtime. */
-  rebindTurn?(request: import('./desktop-app-server-pool.js').DesktopPoolRequest): void;
   /** Revoke this lease and isolate the next local session, without Stop proof. */
   detach?(): void;
   observeWorkerCall?(toolCallId: string, clientRunId: string): void;
@@ -71,7 +69,6 @@ const relayRejectionCodes = new Set([
   'SDK_INPUT_OWNERSHIP_MIXED',
   'SDK_NEW_MODEL_INPUT_AFTER_STOP_DENIED',
   'SDK_POOL_INPUT_NOT_REGISTERED',
-  'SDK_WARM_RELAY_INPUT_UNCORRELATED',
   'SDK_POOL_MODEL_AFTER_TERMINAL_DENIED',
   'SDK_POOL_MODEL_LEASE_RELEASED',
   'SDK_POOL_MODEL_SCOPE_UNVERIFIED',
@@ -472,8 +469,8 @@ export async function startDesktopAppServer(
       res.end();
     } catch (error) {
       const code = relayFailureCode(error);
-      // Do not retry input for a lease that is known to have ended. Keep
-      // other rejections unchanged: a new child's scope can still arrive.
+      // Do not retry input for a lease that is known to have ended.
+      // Keep other rejections unchanged: a new child's scope can still arrive.
       const modelDenied = phase === 'admission' && requestKind === 'model_input' &&
         (code === 'SDK_POOL_MODEL_LEASE_RELEASED' || code === 'SDK_POOL_MODEL_AFTER_TERMINAL_DENIED');
       // Only fixed labels/codes reach logs; URLs, headers, bodies, error text

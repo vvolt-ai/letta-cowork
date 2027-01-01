@@ -39,29 +39,27 @@ test('capacity cannot force reuse or termination of an active different-secret w
 test('many concurrent leases share one startup and later turns reuse the idle process',async()=>{
  const f=hostFixture(),pool=new DesktopAppServerPool(f.launch);const leases=await Promise.all(Array.from({length:12},(_,i)=>pool.acquire(request(i+1))));assert.equal(f.calls.length,1);assert.equal(new Set(leases.map(l=>l.url)).size,1);await Promise.all(leases.map(l=>l.release(true)));assert.equal(f.hosts[0].closed,0);const next=await pool.acquire(request(1));assert.equal(f.calls.length,1);await next.release(true);await pool.shutdown();assert.equal(f.hosts[0].closed,1);
 });
-test('a verified idle lease transfers only to an exact fresh turn and rejects old input, runs and Stop', async () => {
- const f=hostFixture(), pool=new DesktopAppServerPool(f.launch), old=request(), lease=await pool.acquire(old);
+test('a fresh lease accepts a continuation with runtime context and retains its scope fences', async () => {
+ const fixture=hostFixture(),pool=new DesktopAppServerPool(fixture.launch),old=request(),first=await pool.acquire(old);
  const oldRun=submitted(old,'run-first');
- const frame=(controls,type,rest={})=>controls.incoming(JSON.stringify({type,runtime:controls.scope,...rest}));
- frame(old.controls,'update_loop_status',{loop_status:{status:'WAITING_ON_INPUT',active_run_ids:[]}});
- old.controls.confirmSdkTerminal({success:true,stopReason:'end_turn',runIds:[oldRun]},false);
- const next=request(), relay=f.calls[0].authorizeRelayRequest;
- const input=id=>relay('POST',`/v1/conversations/${old.conversationId}/messages`,Buffer.from(JSON.stringify({messages:[{role:'user',otid:id}]})));
- assert.throws(()=>input(old.controls.messageId),/AFTER_TERMINAL/);
- assert.throws(()=>lease.rebindTurn(request(1,{scopeKey:'other-account'})),/WARM_LEASE_UNAVAILABLE/);
- assert.throws(()=>lease.rebindTurn(request(1,{cwd:'/other'})),/WARM_LEASE_UNAVAILABLE/);
- lease.rebindTurn(next);
- next.controls.bindReusedTransport(new Set([oldRun]),old.controls);
- const newRun=submitted(next,'run-second');
- assert.equal(frame(next.controls,'turn_finished',{run_id:oldRun,turn_id:'old-turn',stop_reason:'end_turn'}),null);
- assert.equal(next.controls.hasTerminalProof(),false);
- assert.throws(()=>input(old.controls.messageId),/WARM_RELAY_INPUT_UNCORRELATED/);
- input(next.controls.messageId);
- assert.throws(()=>input(next.controls.messageId),/WARM_RELAY_INPUT_UNCORRELATED/);
- assert.throws(()=>relay('POST',`/v1/runs/${oldRun}/cancel`,Buffer.from('{}')),/UNOWNED_CANCELLATION/);
- relay('POST',`/v1/runs/${newRun}/cancel`,Buffer.from('{}'));
- await lease.release(true);
- await pool.shutdown();
+ await first.release(true);
+ const fresh=request(),lease=await pool.acquire(fresh);
+ const relay=fixture.calls[0].authorizeRelayRequest;
+ const reminder={type:'message',role:'user',content:'<system-reminder>Fixture skill catalog changed.</system-reminder>'};
+ const continuation=[{type:'approval',approvals:[{tool_call_id:'fixture-tool'}]},reminder];
+ const post=(messages,id=fresh.conversationId)=>relay('POST',`/v1/conversations/${id}/messages`,Buffer.from(JSON.stringify({messages})));
+ try {
+  assert.equal(lease.poolReused,true);
+  assert.throws(()=>post(continuation),/SDK_POOL_INPUT_NOT_REGISTERED/);
+  const run=submitted(fresh,'run-second');
+  post([{role:'user',otid:fresh.controls.messageId},reminder]);
+  post(continuation);
+  assert.throws(()=>post(continuation,cid(2)),/SDK_POOL_MODEL_SCOPE_UNVERIFIED/);
+  assert.throws(()=>relay('POST',`/v1/runs/${oldRun}/cancel`,Buffer.from('{}')),/UNOWNED_CANCELLATION/);
+  relay('POST',`/v1/runs/${run}/cancel`,Buffer.from('{}'));
+  fresh.ctrl.abort();
+  assert.throws(()=>post(continuation),/abort/i);
+ } finally { await lease.release(true); await pool.shutdown(); }
 });
 test('one cancelled startup waiter cannot kill the neighbour or its shared startup',async()=>{
  const start=deferred(),f=hostFixture(),pool=new DesktopAppServerPool(async o=>{await start.promise;return f.launch(o);});const a=request(1),b=request(2),first=pool.acquire(a),second=pool.acquire(b);await tick();a.ctrl.abort();await assert.rejects(first,/ACQUIRE_CANCELLED/);start.resolve();const lease=await second;assert.equal(f.calls.length,1);assert.equal(f.calls[0].signal.aborted,false);await lease.release(true);await pool.shutdown();

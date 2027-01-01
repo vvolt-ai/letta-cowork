@@ -159,7 +159,6 @@ export async function handleContinueSession(
             debug("session.continue: calling runLetta", { conversationId });
 
             const handle = await runLetta({
-                keepWarm: true,
                 interactiveLocalMcp: fromWorkspace && !storedSession?.isEmailSession,
                 timing,
                 prompt: prompt ?? "",
