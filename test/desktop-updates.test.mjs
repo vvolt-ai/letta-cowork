@@ -1,13 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { spawn } from 'node:child_process';
-import { once } from 'node:events';
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline';
-import { setTimeout as delay } from 'node:timers/promises';
 import {
   AUTO_UPDATE_CHECK_INTERVAL_MS,
   DesktopUpdateService,
@@ -18,11 +14,6 @@ import {
 import { fetchDesktopRelease } from '../dist-electron/services/desktop-updates/update-transport.js';
 import { registerUpdateIpc } from '../dist-electron/services/desktop-updates/update-ipc.js';
 import { stageInstaller } from '../dist-electron/services/desktop-updates/update-installer.js';
-import {
-  WINDOWS_INSTALL_KEY,
-  WINDOWS_UPDATE_ARGS,
-  prepareWindowsRestart,
-} from '../dist-electron/services/desktop-updates/windows-restart.js';
 test('update IPC accepts only the owned live main frame and cleans up handlers', () => {
   const callbacks = new Map(),
     frame = { url: 'file:///fixture' },
@@ -424,182 +415,56 @@ const windowsRelease = () => {
   });
   return update;
 };
-test(
-  'Windows helper binds to the current process and cancels without executing anything',
-  { skip: process.platform !== 'win32' },
-  async () => {
-    const controller = new AbortController();
-    // No registry changes, real staged installer, or commit.
-    const handoff = await prepareWindowsRestart(
-      join(tmpdir(), 'nonexistent-cowork-test.exe'),
-      'a'.repeat(64),
-      process.execPath,
-      controller.signal,
-    );
-    handoff.cancel();
-    assert.throws(() => handoff.commit(), /no longer ready/);
-  },
-);
-test(
-  'Windows helper rejects a mismatched parent image without starting an installer',
-  { skip: process.platform !== 'win32' },
-  async () => {
-    await assert.rejects(
-      prepareWindowsRestart(
-        join(tmpdir(), 'nonexistent-cowork-test.exe'),
-        'a'.repeat(64),
-        join(tmpdir(), 'not-the-running-process.exe'),
-        new AbortController().signal,
-      ),
-      /found a different parent executable/,
-    );
-  },
-);
-for (const commit of [true, false])
-  test(
-    commit
-      ? 'Windows restart worker survives its committed parent and acts only after that parent exits'
-      : 'Windows restart worker cleans up after its uncommitted parent exits without acting',
-    { skip: process.platform !== 'win32', timeout: 35_000 },
-    async () => {
-      const helper = new URL(
-        '../dist-electron/services/desktop-updates/windows-restart.js',
-        import.meta.url,
-      );
-      const dir = await mkdtemp(join(tmpdir(), 'cowork-restart-survival-'));
-      const marker = join(dir, 'worker-completed');
-      const receipts = join(dir, 'receipts');
-      await mkdir(receipts);
-      const parent = spawn(
-        process.execPath,
-        [
-          '--input-type=module',
-          '-e',
-          `
-      import { prepareWindowsRestartWorker } from ${JSON.stringify(helper.href)};
-      const handoff = await prepareWindowsRestartWorker(
-        process.argv[1], 'a'.repeat(64), process.execPath, new AbortController().signal,
-        "if (!$parentExited) { exit 5 }; $null = [IO.Directory]::CreateDirectory($env:VERA_UPDATE_FILE)",
-      );
-      // Hold the parent alive until the test observes readiness.
-      process.stdin.once('data', () => process.exit(0));
-      if (${commit}) handoff.commit();
-      console.log('prepared');
-    `,
-          marker,
-        ],
-        {
-          windowsHide: true,
-          stdio: ['pipe', 'pipe', 'inherit'],
-          env: { ...process.env, LOCALAPPDATA: receipts },
-        },
-      );
-      const closed = new Promise((resolve) => parent.once('close', resolve));
-      const lines = createInterface({ input: parent.stdout });
-      parent.stdin.on('error', () => {});
-      try {
-        assert.equal(
-          await Promise.race([
-            once(lines, 'line', { signal: AbortSignal.timeout(15_000) }).then(([line]) => line),
-            closed.then((code) => `parent exited early (${code})`),
-          ]),
-          'prepared',
-        );
-        await assert.rejects(stat(marker), { code: 'ENOENT' });
-        parent.stdin.end('exit\n');
-        assert.equal(await closed, 0);
-        const deadline = performance.now() + 10_000;
-        while ((await readdir(receipts)).length) {
-          if (performance.now() >= deadline) assert.fail('Worker did not clean up its handoff');
-          await delay(50);
-        }
-        if (!commit) {
-          await assert.rejects(stat(marker), { code: 'ENOENT' });
-          return;
-        }
-        for (;;) {
-          try {
-            assert.equal((await stat(marker)).isDirectory(), true);
-            break;
-          } catch (error) {
-            if (error.code !== 'ENOENT' || performance.now() >= deadline) throw error;
-            await delay(50);
-          }
-        }
-      } finally {
-        lines.close();
-        parent.kill();
-        await closed;
-        await rm(dir, { recursive: true, force: true });
-      }
-    },
-  );
-test('Windows signed NSIS restart waits for an explicit click and transfers staged file ownership', async () => {
+test('a Windows pilot release stages for manual opening but cannot request an automatic restart', async () => {
   const ops = [];
   const h = harness({
     platform: 'win32',
     arch: 'x64',
     variant: 'full',
-    restart: (handoff) => {
-      handoff.commit();
-      ops.push('quit');
+    stage: async (asset) => {
+      assert.equal(asset.requireWindowsInstallerTrust, true);
+      ops.push('stage');
+      return {
+        verify: async () => ops.push('verify'),
+        open: async () => ops.push('open'),
+        discard: async () => ops.push('discard'),
+      };
     },
-    stage: async () => ({
-      verify: async () => ops.push('verify'),
-      open: async () => assert.fail('no manual execution of restart artifact'),
-      discard: async () => ops.push('discard'),
-      prepareRestart: async () => ({
-        commit: () => ops.push('commit'),
-        cancel: () => ops.push('cancel'),
-      }),
-    }),
   });
   h.data = windowsRelease();
   await h.service.check();
   await turn();
-  assert.equal(h.service.getState().restartReady, true);
+  assert.equal(h.service.getState().backgroundDownload, 'ready');
+  assert.equal('restartReady' in h.service.getState(), false);
   h.service.dismiss('1.0.3');
-  assert.deepEqual(ops, []);
-  await assert.rejects(h.service.download('1.0.3', 'installer'), /Use Restart/);
-  await h.service.download('1.0.3', 'restart');
+  await assert.rejects(h.service.download('1.0.3', 'restart'), /Invalid update action/);
+  assert.deepEqual(ops, ['stage']);
+  assert.deepEqual(h.opened, []);
+  assert.deepEqual(await h.service.download('1.0.3', 'installer'), { opened: true });
+  assert.deepEqual(ops, ['stage', 'verify', 'open']);
+  assert.equal(h.service.getState().installerOpened, true);
   h.service.dispose();
-  assert.deepEqual(ops, ['verify', 'commit', 'quit']);
-  assert.equal(h.opened.length, 0);
+  assert.deepEqual(ops, ['stage', 'verify', 'open', 'discard']);
 });
-test('busy Cowork does not commit a restart; changing a published opt-in invalidates staging', async () => {
-  const ops = [];
+test('a Windows pilot release remains downloadable in the browser when installer trust fails', async () => {
   const h = harness({
     platform: 'win32',
     arch: 'x64',
     variant: 'full',
-    restart: () => {
-      throw Error('Finish active Cowork work before restarting.');
+    stage: async () => {
+      throw Error('Installer signer does not match Cowork');
     },
-    stage: async () => ({
-      verify: async () => {},
-      open: async () => assert.fail(),
-      discard: async () => ops.push('discard'),
-      prepareRestart: async () => ({
-        commit: () => assert.fail(),
-        cancel: () => ops.push('cancel'),
-      }),
-    }),
   });
-  h.data = windowsRelease();
+  const release = windowsRelease();
+  h.data = release;
   await h.service.check();
   await turn();
-  await assert.rejects(h.service.download('1.0.3', 'restart'), /Finish active/);
-  assert.equal(h.service.getState().restartReady, true);
-  assert.deepEqual(ops, ['cancel']);
-  const withdrawn = windowsRelease();
-  delete withdrawn.release.windowsRestart;
-  h.data = withdrawn;
-  await assert.rejects(h.service.download('1.0.3', 'restart'), /details changed/);
-  assert.deepEqual(ops, ['cancel', 'discard']);
+  assert.equal(h.service.getState().backgroundDownload, 'failed');
+  await assert.rejects(h.service.download('1.0.3', 'installer'), /No verified installer staged/);
+  assert.deepEqual(await h.service.download('1.0.3', 'browser'), { opened: true });
+  assert.deepEqual(h.opened, [release.release.downloadUrl]);
 });
-test('Windows restart only accepts an explicit checksum and edition, and preserves the NSIS upgrade contract', async () => {
-  assert.deepEqual(WINDOWS_UPDATE_ARGS, ['--updated', '/S', '--force-run']);
-  assert.equal(WINDOWS_INSTALL_KEY, 'Software\\779b75a3-e650-5cb6-9217-76a917cf6bbb');
+test('Windows pilot metadata still requires a checksum and edition', async () => {
   for (const field of ['sha256', 'variant']) {
     const h = harness({ platform: 'win32', arch: 'x64', variant: 'full' });
     const unapproved = windowsRelease();
@@ -756,6 +621,27 @@ test('installer transport omits credentials and redirects, cleans partial files,
       }),
       /provenance unavailable/,
     );
+    assert.deepEqual(await readdir(dir), []);
+    const pilot = { ...asset, format: 'exe', requireWindowsInstallerTrust: true };
+    await assert.rejects(stageInstaller(pilot, signal, deps), /trust verification unavailable/);
+    assert.deepEqual(await readdir(dir), []);
+    const trustChecks = [];
+    const trustedInstaller = await stageInstaller(pilot, signal, {
+      ...deps,
+      markOrigin: async (p) => {
+        path = p;
+      },
+      verifyWindowsTrust: async (p, check) => {
+        assert.equal(p, path);
+        check.throwIfAborted();
+        trustChecks.push(p);
+        if (trustChecks.length === 2) throw Error('Signer check failed before opening');
+      },
+    });
+    assert.equal(trustChecks.length, 1);
+    await assert.rejects(trustedInstaller.verify(signal), /Signer check failed/);
+    assert.equal(trustChecks.length, 2);
+    await trustedInstaller.discard();
     assert.deepEqual(await readdir(dir), []);
     const file = await stageInstaller(asset, signal, deps);
     await file.verify(signal);

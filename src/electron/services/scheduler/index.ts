@@ -56,7 +56,6 @@ class SchedulerService {
   private syncRevision = 0;
   private activeTasks = new Set<string>();
 
-  get hasActiveRuns(): boolean { return this.activeTasks.size > 0; }
 
   /**
    * Initialize the scheduler.

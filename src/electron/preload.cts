@@ -12,7 +12,7 @@ electron.contextBridge.exposeInMainWorld("electron", {
   getDesktopUpdateState: () => ipcInvoke('desktop-updates:get'),
   checkDesktopUpdates: (manual = true) => ipcInvoke('desktop-updates:check',manual),
   dismissDesktopUpdate: (version:string) => ipcInvoke('desktop-updates:dismiss',version),
-  downloadDesktopUpdate: (version:string, action?: 'browser' | 'installer' | 'restart') => ipcInvoke('desktop-updates:download',version,action),
+  downloadDesktopUpdate: (version:string, action?: 'browser' | 'installer') => ipcInvoke('desktop-updates:download',version,action),
   onDesktopUpdateState: (callback:(state:DesktopUpdateState)=>void) => ipcOn('desktop-updates:state',callback),
 
   // Letta Agent IPC APIs

@@ -1,4 +1,4 @@
-// tsc does not remove old outputs. Prune only named retired engine artifacts;
+// tsc does not remove old outputs. Prune only named retired runtime artifacts;
 // never a user profile, source tree, or a path through a linked build directory.
 import { lstat, rm } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -44,6 +44,7 @@ const retiredModules = [
   'services/client-tools/runners/fs',
   'services/client-tools/runners/odooMcp',
   'services/client-tools/runners/odooAttachment',
+  'services/desktop-updates/windows-restart',
   'services/skill-sync/index',
 ];
 const artifacts = [

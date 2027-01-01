@@ -321,9 +321,6 @@ export class DesktopSdkSession {
   get isVerified() {
     return Boolean(this.proof || this.stoppedVerified);
   }
-  get canRestartDesktop() {
-    return this.isVerified && !this.streaming && !this.work.size;
-  }
   private checkOpen() {
     if (this.closed || this.ctrl.signal.aborted) throw Error('SDK_SESSION_CLOSED');
     this.scope?.assertCurrent();

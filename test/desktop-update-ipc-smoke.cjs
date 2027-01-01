@@ -32,8 +32,8 @@ app
         requests = 0;
       const service = new DesktopUpdateService({
         version: '1.0.2',
-        platform: 'darwin',
-        arch: 'arm64',
+        platform: 'win32',
+        arch: 'x64',
         isPackaged: true,
         variant: 'full',
         now: Date.now,
@@ -47,14 +47,15 @@ app
               status: 'available',
               release: {
                 version: '1.0.3',
-                platform: 'darwin',
-                arch: 'arm64',
-                format: 'dmg',
+                platform: 'win32',
+                arch: 'x64',
+                format: 'exe',
                 variant: 'full',
+                windowsRestart: true,
                 notes: 'Fixture only',
                 publishedAt: '2020-01-01T00:00:00Z',
                 sha256: 'a'.repeat(64),
-                downloadUrl: 'https://downloads.example.test/fixture.dmg',
+                downloadUrl: 'https://downloads.example.test/fixture.exe',
               },
             };
           },
@@ -66,8 +67,8 @@ app
         openDownload: async () => {
           opened++;
         },
-        stage: async () => ({
-          verify: async () => { verified++; },
+        stage: async (asset) => ({
+          verify: async () => { assert.equal(asset.requireWindowsInstallerTrust, true); verified++; },
           open: async () => { stagedOpened++; },
           discard: async () => {},
         }),
@@ -90,6 +91,11 @@ app
       assert.equal(result.checked.showPrompt, true);
       assert.equal(result.download.opened, true);
       assert.equal(result.beforeOpen.backgroundDownload, 'ready');
+      assert.equal('restartReady' in result.beforeOpen, false);
+      await assert.rejects(
+        window.webContents.executeJavaScript("window.electron.downloadDesktopUpdate('1.0.3','restart')"),
+        /Invalid update action/,
+      );
       assert.equal(result.install.opened, true);
       assert.equal(result.node, 'undefined');
       assert.ok(result.events.includes('available'));

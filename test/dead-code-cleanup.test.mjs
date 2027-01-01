@@ -23,6 +23,7 @@ const retired = [
   'emails/fetchEmails',
   'ipc/handlers/email-handlers',
   'services/client-tools/runners/fs',
+  'services/desktop-updates/windows-restart',
   'services/skill-sync/index',
 ];
 test('retired unreachable Electron modules do not survive in source or generated artifacts', () => {
@@ -71,7 +72,7 @@ function isolatedFixture(run) {
     rmSync(root, { recursive: true, force: true });
   }
 }
-test('artifact pruning removes every stale desktop channel bridge and handler output', () =>
+test('artifact pruning removes stale channel bridge, handler, and Windows restart output', () =>
   isolatedFixture((root) => {
     const modules = [
       'bridges/slackBridge',
@@ -83,6 +84,7 @@ test('artifact pruning removes every stale desktop channel bridge and handler ou
       'bridges/lettaResponder',
       'bridges/attachmentUploads',
       'ipc/handlers/channel-handlers',
+      'services/desktop-updates/windows-restart',
     ];
     for (const name of modules) {
       const output = join(root, 'dist-electron', name + '.js');

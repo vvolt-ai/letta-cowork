@@ -4,11 +4,7 @@ import { release } from 'node:os';
 import { getVeraCoworkApiClient } from '../../api/index.js';
 import { validateEventFrame } from '../../utils/index.js';
 import { REMOTE_APP_ONLY } from '../../app-mode.js';
-import { restartForWindowsUpdate } from '../../main/lifecycle.js';
-import {
-  prepareWindowsRestart,
-  verifyWindowsUpdate,
-} from '../../services/desktop-updates/windows-restart.js';
+import { verifyWindowsUpdate } from '../../services/desktop-updates/windows-installer-trust.js';
 import {
   AUTO_UPDATE_CHECK_INTERVAL_MS,
   DesktopUpdateService,
@@ -37,7 +33,6 @@ export function registerDesktopUpdateHandlers(window: BrowserWindow) {
     arch: process.arch,
     isPackaged: app.isPackaged,
     variant,
-    ...(process.platform === 'win32' && { restart: restartForWindowsUpdate }),
     now: Date.now,
     scope: () => {
       const api = getVeraCoworkApiClient(),
@@ -77,15 +72,10 @@ export function registerDesktopUpdateHandlers(window: BrowserWindow) {
       stageInstaller(asset, signal, {
         tempDir: app.getPath('temp'),
         markOrigin: (path) => markInstallerOrigin(path, process.platform),
-        ...(process.platform === 'win32' &&
-          asset.windowsRestart && {
-            windowsRestart: {
-              verify: (path: string, signal: AbortSignal) =>
-                verifyWindowsUpdate(path, asset.sha256, app.getPath('exe'), signal),
-              prepare: (path: string, signal: AbortSignal) =>
-                prepareWindowsRestart(path, asset.sha256, app.getPath('exe'), signal),
-            },
-          }),
+        ...(process.platform === 'win32' && {
+          verifyWindowsTrust: (path: string, signal: AbortSignal) =>
+            verifyWindowsUpdate(path, asset.sha256, app.getPath('exe'), signal),
+        }),
         openLocal: async (path) => {
           if (!alive()) throw Error('Update window closed');
           if (process.platform === 'linux') shell.showItemInFolder(path);

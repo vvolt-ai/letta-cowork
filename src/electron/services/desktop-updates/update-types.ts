@@ -16,7 +16,7 @@ export interface DesktopReleaseSummary {
   minimumOsVersion?: string;
 }
 export type DesktopBuildVariant = 'full' | 'remote-only';
-export type DesktopDownloadAction = 'browser' | 'installer' | 'restart';
+export type DesktopDownloadAction = 'browser' | 'installer';
 export interface DesktopUpdateState {
   revision: number;
   currentVersion: string;
@@ -29,6 +29,5 @@ export interface DesktopUpdateState {
   message?: string;
   downloadOpened?: boolean;
   installerOpened?: boolean;
-  restartReady?: boolean;
   backgroundDownload?: 'downloading' | 'ready' | 'failed';
 }

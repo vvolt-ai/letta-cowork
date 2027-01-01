@@ -41,12 +41,10 @@ function useDesktopUpdates() {
     try {
       const value = await action();
       if ('revision' in value) accept(value);
-    } catch (cause) {
+    } catch {
       if (alive.current)
         setError(
-          String(cause).includes('Finish active Cowork work before restarting.')
-            ? 'Finish active Cowork work before restarting.'
-            : 'Could not complete that update action. Check for updates again or use the browser download.',
+          'Could not complete that update action. Check for updates again or use the browser download.',
         );
     } finally {
       if (alive.current) setBusy(false);
@@ -64,11 +62,7 @@ function useDesktopUpdates() {
       run(() =>
         window.electron.downloadDesktopUpdate(
           state.release!.version,
-          state.restartReady
-            ? 'restart'
-            : state.backgroundDownload === 'ready'
-              ? 'installer'
-              : 'browser',
+          state.backgroundDownload === 'ready' ? 'installer' : 'browser',
         ),
       ),
     browserDownload: () =>
@@ -78,7 +72,6 @@ function useDesktopUpdates() {
 }
 function installerAction(state: DesktopUpdateState) {
   if (state.backgroundDownload === 'downloading') return 'Downloading update…';
-  if (state.restartReady) return 'Restart to update';
   if (state.backgroundDownload === 'ready')
     return state.platform === 'linux' ? 'Show downloaded archive' : 'Open installer';
   return state.backgroundDownload === 'failed' ? 'Download in browser' : 'Download update';
@@ -86,8 +79,8 @@ function installerAction(state: DesktopUpdateState) {
 function installerDetails(state: DesktopUpdateState) {
   if (state.backgroundDownload === 'downloading')
     return 'Cowork is downloading and verifying the installer in the background.';
-  if (state.restartReady)
-    return 'Update verified and ready. Save your work, then restart Cowork to install it without an installer wizard.';
+  if (state.backgroundDownload === 'ready' && state.platform === 'win32')
+    return 'Installer downloaded and verified. Save your work before opening it; Cowork won’t restart automatically.';
   if (state.backgroundDownload === 'ready')
     return 'Installer downloaded and verified. Open it when convenient; Cowork won’t restart automatically.';
   if (state.backgroundDownload === 'failed')
@@ -103,9 +96,7 @@ export function AppUpdateNotice() {
       aria-live='polite'
       className='fixed top-20 right-5 z-30 w-[360px] max-w-[calc(100vw-2rem)] rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-ink-900 shadow-elevated'
     >
-      <p className='text-sm font-semibold'>
-        {state.restartReady ? 'Update ready' : 'New version available'}
-      </p>
+      <p className='text-sm font-semibold'>New version available</p>
       <p className='mt-1 text-xs text-muted'>
         Vera Cowork {state.release.version} is available. You are using {state.currentVersion}.
       </p>
@@ -231,7 +222,7 @@ export function AppUpdatesPanel() {
             >
               {installerAction(state)}
             </button>
-            {state.restartReady && (
+            {state.backgroundDownload === 'ready' && state.platform === 'win32' && (
               <button
                 type='button'
                 disabled={busy}
@@ -254,7 +245,7 @@ export function AppUpdatesPanel() {
       </div>
       <p className='text-xs text-muted'>
         Packaged apps check after sign-in and every hour. Later snoozes this version for 24 hours.
-        Development builds check only when requested. Cowork never restarts without your request.
+        Development builds check only when requested. Cowork won’t restart automatically.
       </p>
     </section>
   );

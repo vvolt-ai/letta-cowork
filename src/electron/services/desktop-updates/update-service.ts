@@ -6,7 +6,6 @@ import type {
   DesktopReleaseSummary,
 } from './update-types.js';
 import type { InstallerAsset, StagedInstaller } from './update-installer.js';
-import type { WindowsRestartHandoff } from './windows-restart.js';
 export const AUTO_UPDATE_CHECK_INTERVAL_MS = 60 * 60 * 1000;
 export interface UpdateScope {
   key: string;
@@ -24,7 +23,6 @@ export interface UpdateDependencies {
   openDownload: (url: string) => Promise<unknown>;
   variant?: DesktopBuildVariant;
   stage?: (asset: InstallerAsset, signal: AbortSignal) => Promise<StagedInstaller>;
-  restart?: (handoff: WindowsRestartHandoff) => void;
   emit: (state: DesktopUpdateState) => void;
 }
 interface ApprovedRelease {
@@ -34,7 +32,7 @@ interface ApprovedRelease {
   format: DesktopReleaseSummary['format'];
   sha256?: string;
   variant?: DesktopBuildVariant;
-  windowsRestart?: boolean;
+  requireWindowsInstallerTrust?: boolean;
 }
 const sameRelease = (a: ApprovedRelease, b?: ApprovedRelease) =>
   !!b &&
@@ -43,7 +41,7 @@ const sameRelease = (a: ApprovedRelease, b?: ApprovedRelease) =>
   a.version === b.version &&
   a.sha256 === b.sha256 &&
   a.variant === b.variant &&
-  a.windowsRestart === b.windowsRestart &&
+  a.requireWindowsInstallerTrust === b.requireWindowsInstallerTrust &&
   a.format === b.format;
 export function stableParts(value: unknown): number[] | null {
   if (typeof value !== 'string' || !/^\d+\.\d+\.\d+$/.test(value)) return null;
@@ -97,7 +95,6 @@ export class DesktopUpdateService {
   private staging?: { release: ApprovedRelease; controller: AbortController };
   private opening?: AbortController;
   private disposed = false;
-  private restartCommitted = false;
   constructor(private readonly deps: UpdateDependencies) {
     this.state = this.initial('idle');
   }
@@ -152,11 +149,7 @@ export class DesktopUpdateService {
   private updateInstaller(state: DesktopUpdateState, browserOnly: boolean): DesktopUpdateState {
     const release = this.approved;
     if (this.staged && sameRelease(this.staged.release, release))
-      return {
-        ...state,
-        backgroundDownload: 'ready',
-        restartReady: !!this.staged.installer.prepareRestart,
-      };
+      return { ...state, backgroundDownload: 'ready' };
     if (this.staging && sameRelease(this.staging.release, release))
       return { ...state, backgroundDownload: 'downloading' };
     this.clearInstaller();
@@ -189,11 +182,7 @@ export class DesktopUpdateService {
         this.staging = undefined;
         this.staged = { release, installer };
         if (sameRelease(release, this.approved))
-          this.publish({
-            ...this.state,
-            backgroundDownload: 'ready',
-            restartReady: !!installer.prepareRestart,
-          });
+          this.publish({ ...this.state, backgroundDownload: 'ready' });
       } catch {
         if (!current()) return;
         this.staging = undefined;
@@ -212,7 +201,6 @@ export class DesktopUpdateService {
   async check(manual = false, force = false, browserOnly = false): Promise<DesktopUpdateState> {
     const scope = this.currentScope();
     if (!scope) return this.publish(this.initial('signed-out'));
-    if (this.restartCommitted) return this.snapshot();
     if (!manual && !this.deps.isPackaged) return this.getState();
     if (this.flight?.key === scope.key) return this.flight.promise;
     const wait = manual ? 30000 : AUTO_UPDATE_CHECK_INTERVAL_MS;
@@ -347,7 +335,9 @@ export class DesktopUpdateService {
       version: release.version,
       format,
       sha256: release.sha256,
-      ...(r.windowsRestart === true ? { windowsRestart: true } : {}),
+      // Preserve the stricter trust checks on existing pilot releases, but
+      // the legacy feed field never enables a restart on this client.
+      ...(r.windowsRestart === true ? { requireWindowsInstallerTrust: true } : {}),
       ...(r.variant === 'full' || r.variant === 'remote-only' ? { variant: r.variant } : {}),
     };
     return { ...this.initial('available'), release, showPrompt: !hidden };
@@ -366,9 +356,7 @@ export class DesktopUpdateService {
   }
   async download(version: unknown, action: unknown = 'browser'): Promise<{ opened: boolean }> {
     if (typeof version !== 'string' || !stableParts(version)) throw Error('Invalid update version');
-    if (action !== 'browser' && action !== 'installer' && action !== 'restart')
-      throw Error('Invalid update action');
-    if (this.restartCommitted) throw Error('Cowork is restarting.');
+    if (action !== 'browser' && action !== 'installer') throw Error('Invalid update action');
     const mode: DesktopDownloadAction = action;
     const key = this.currentScope()?.key;
     if (!key) throw Error('Sign in to Vera first.');
@@ -379,13 +367,6 @@ export class DesktopUpdateService {
     const staged = mode !== 'browser' ? this.staged : undefined;
     if (mode !== 'browser' && (!staged || !sameRelease(staged.release, selected)))
       throw Error('No verified installer staged. Check for updates again.');
-    if (
-      mode === 'restart' &&
-      (!selected.windowsRestart || !staged?.installer.prepareRestart || !this.deps.restart)
-    )
-      throw Error('Restart to update is unavailable for this installation.');
-    if (mode === 'installer' && selected.windowsRestart)
-      throw Error('Use Restart to update or the browser download.');
     await this.check(true, true, mode === 'browser');
     const approved = this.approved;
     if (
@@ -394,15 +375,14 @@ export class DesktopUpdateService {
       !sameRelease(selected, approved)
     )
       throw Error('Update details changed. Check for updates again.');
-    if (this.opening || this.restartCommitted) throw Error('An update is already opening.');
+    if (this.opening) throw Error('An update is already opening.');
     if (staged) {
       if (staged !== this.staged)
         throw Error('The staged installer changed. Check for updates again.');
       const controller = new AbortController();
       this.opening = controller;
-      let handoff: WindowsRestartHandoff | undefined;
-      let fileVerified = false;
-      const assertCurrent = () => {
+      try {
+        await staged.installer.verify(controller.signal);
         if (
           this.currentScope()?.key !== key ||
           staged !== this.staged ||
@@ -410,30 +390,15 @@ export class DesktopUpdateService {
           controller.signal.aborted
         )
           throw Error('Update details changed. Check for updates again.');
-      };
-      try {
-        await staged.installer.verify(controller.signal);
-        assertCurrent();
-        fileVerified = true;
-        if (mode === 'restart') {
-          handoff = await staged.installer.prepareRestart!(controller.signal);
-          assertCurrent();
-          this.deps.restart!(handoff);
-          this.restartCommitted = true;
-          // The post-exit helper now owns this file. Normal quit cleanup must not remove it.
-          this.staged = undefined;
-          return { opened: true };
-        }
         await staged.installer.open();
         if (this.currentScope()?.key === key && this.staged === staged)
           this.publish({ ...this.state, showPrompt: false, installerOpened: true });
         return { opened: true };
       } catch (error) {
-        handoff?.cancel();
-        if (this.staged === staged && (!fileVerified || mode !== 'restart')) {
+        if (this.staged === staged) {
           this.clearInstaller();
           if (sameRelease(selected, this.approved))
-            this.publish({ ...this.state, backgroundDownload: 'failed', restartReady: false });
+            this.publish({ ...this.state, backgroundDownload: 'failed' });
         }
         throw error;
       } finally {

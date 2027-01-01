@@ -7,20 +7,18 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { safeDownloadUrl, stableParts } from './update-service.js';
 import type { DesktopReleaseSummary } from './update-types.js';
-import type { WindowsRestartHandoff } from './windows-restart.js';
 
 export interface InstallerAsset {
   url: string;
   version: string;
   format: DesktopReleaseSummary['format'];
   sha256: string;
-  windowsRestart?: boolean;
+  requireWindowsInstallerTrust?: boolean;
 }
 export interface StagedInstaller {
   verify: (signal: AbortSignal) => Promise<void>;
   open: () => Promise<void>;
   discard: () => Promise<void>;
-  prepareRestart?: (signal: AbortSignal) => Promise<WindowsRestartHandoff>;
 }
 
 const MAX_INSTALLER_BYTES = 2 * 1024 ** 3;
@@ -47,10 +45,7 @@ export async function stageInstaller(
     tempDir: string;
     markOrigin: (path: string) => Promise<void>;
     openLocal: (path: string) => Promise<void>;
-    windowsRestart?: {
-      verify: (path: string, signal: AbortSignal) => Promise<void>;
-      prepare: (path: string, signal: AbortSignal) => Promise<WindowsRestartHandoff>;
-    };
+    verifyWindowsTrust?: (path: string, signal: AbortSignal) => Promise<void>;
     fetcher?: typeof fetch;
   },
 ): Promise<StagedInstaller> {
@@ -61,6 +56,9 @@ export async function stageInstaller(
   )
     throw Error('Invalid installer metadata');
   const url = safeDownloadUrl(asset.url);
+  if (asset.requireWindowsInstallerTrust && !deps.verifyWindowsTrust)
+    throw Error('Windows installer trust verification unavailable');
+  const verifyTrust = asset.requireWindowsInstallerTrust ? deps.verifyWindowsTrust : undefined;
   const transfer = new AbortController();
   const abort = AbortSignal.any([signal, transfer.signal, AbortSignal.timeout(15 * 60 * 1000)]);
   abort.throwIfAborted();
@@ -107,13 +105,10 @@ export async function stageInstaller(
     });
     if (!bytes || hash.digest('hex') !== asset.sha256) throw Error('Installer checksum mismatch');
     await deps.markOrigin(path);
-    await deps.windowsRestart?.verify(path, abort);
+    await verifyTrust?.(path, abort);
     abort.throwIfAborted();
     return {
       discard,
-      ...(deps.windowsRestart && {
-        prepareRestart: (signal: AbortSignal) => deps.windowsRestart!.prepare(path, signal),
-      }),
       verify: async (openSignal) => {
         openSignal.throwIfAborted();
         const info = await lstat(path);
@@ -124,7 +119,7 @@ export async function stageInstaller(
         if (digest.digest('hex') !== asset.sha256)
           throw Error('Staged installer checksum mismatch');
         await deps.markOrigin(path);
-        await deps.windowsRestart?.verify(path, openSignal);
+        await verifyTrust?.(path, openSignal);
         openSignal.throwIfAborted();
       },
       open: () => deps.openLocal(path),

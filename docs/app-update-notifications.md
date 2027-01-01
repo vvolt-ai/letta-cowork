@@ -2,13 +2,11 @@
 
 Cowork checks the Vera-managed release feed. On a compatible packaged build, it downloads and verifies approved installers in the background, then shows **Open installer** (macOS/Windows) or **Show downloaded archive** (Linux). Cowork never opens the installer automatically or restarts itself. Browser downloads remain available for compatible releases without background-download metadata or if staging fails.
 
-## Windows restart-to-update pilot
+## Windows manual updates
 
-- Build a signed NSIS bootstrap and signed update with `bun run dist:win:signed` in a configured signing environment. This command requires signing and never publishes. Use the same signing certificate for the installed executable and target installer. Unsigned, differently signed, and renewed-certificate builds need a separately distributed bootstrap. Install the bootstrap per-user; portable, machine-wide, and ambiguous registrations are not supported by the pilot.
-- Publish the exact edition-matching installer and its SHA-256 in Vera, explicitly opting that asset into **Restart to update**. Cowork stages only after OS trust checks and same-certificate verification. If the staged artifact or installation is ineligible, use the existing browser fallback.
-- Clicking **Restart to update** revalidates the feed, staged bytes, signer, and active local chat/scheduled work before arming a one-shot Windows helper. **Later**, closing the window, and an ordinary quit never arm it. The helper waits for the original process to exit, rechecks the registered per-user install, signature and checksum, and invokes NSIS with `--updated /S --force-run`. NSIS keeps the existing registered path and data and handles relaunch; Cowork does not call `app.relaunch`, elevate, or independently uninstall. An install failure is not retried automatically.
-- A hidden PowerShell bootstrap starts the worker using Windows job breakaway. The bootstrap and worker report startup through files in a private per-attempt LocalAppData directory, not through console pipes. Cowork requires readiness from the worker bound to the current process before committing. Windows CI checks process identity, cancellation, and worker survival after a disposable parent exits, without running an installer.
-- Before enabling on a live catalog, validate two signed builds in a disposable Windows environment: default and custom per-user paths, retained data/shortcuts, one relaunch into the expected version, active work deferral, installer failure, wrong signer, and wrong or withdrawn edition. Unit and synthetic IPC tests do not validate an actual Windows installation.
+The restart-to-update pilot is removed. Save your work, then choose **Open installer** or **Download in browser**. Cowork does not prepare a post-exit worker, run NSIS silently, or quit on your behalf.
+
+Existing Windows releases with `windowsRestart: true` still require an edition and checksum. For these releases, Cowork also verifies the registered per-user installation and the matching Authenticode signer before staging and opening locally. If those checks fail, use the browser download. `bun run dist:win:signed` still builds a signed NSIS installer without publishing it.
 
 ## Behavior
 
