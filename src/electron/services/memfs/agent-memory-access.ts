@@ -1,15 +1,13 @@
 import { promises as fs } from 'node:fs';
 import { isAbsolute, join, relative, resolve, sep } from 'node:path';
-import type { SessionMemoryAccess } from './scoped-memory.js';
+import type { SessionMemoryAccess } from './types.js';
 export const AGENT_MEMORY_PARAMETERS = {
   type: 'object',
   additionalProperties: false,
   required: ['action'],
   properties: {
-    action: { type: 'string', enum: ['status', 'list', 'read', 'search', 'sync', 'push'] },
+    action: { type: 'string', enum: ['status', 'list', 'read', 'search'] },
     repository: { type: 'string' },
-    confirm: { type: 'boolean', description: 'Required true for explicit primary-memory push.' },
-    expectedRevision: { type: 'string', pattern: '^[a-fA-F0-9]{40}([a-fA-F0-9]{24})?$', description: 'Exact committed HEAD from status, required only for supported push. A local revision does not imply push capability; inspect status capabilities first.' },
     path: {
       type: 'string',
       description: 'Relative file/directory in your returned memory repository.',
@@ -19,7 +17,7 @@ export const AGENT_MEMORY_PARAMETERS = {
   },
 };
 export const AGENT_MEMORY_DESCRIPTION =
-  'Inspect your current agent memory checkout and attached shared repositories: status, bounded list/read/search, or safe download/sync. Runtime supplies identity and roots; no arbitrary agentId. For the manual-cache adapter, explicit sync prepares the scoped checkout before reads; otherwise MEMORY_SYNC_REQUIRED is returned. For an active native MemFS adapter, status/list/read/search use the runtime-verified mounted checkout directly. Status explicitly reports adapter capabilities. The current native adapter does not support sync, commit or push; a local HEAD reference is not publication capability, a clean-tree assertion or remote/compiled freshness proof. Check capabilities first; report limitations without a credential, identity or filesystem fallback. Chat never starts a separate manual-cache Git refresh. Sync does not commit, push, reset, stash or enable agents. Explicit push publishes only the current agent primary memory using scoped credentials, requires confirm=true and expectedRevision from status, and never commits, writes shared repos or force-pushes. Read-only transports remain unsupported for push. Do not bypass governance/managed-memory ownership. A local file or verified remote Git ref is not proof current compiled memory was loaded.';
+  'Read the current agent’s verified native primary memory checkout: status, bounded list/read/search. This adapter does not discover shared repositories or sync, commit, or push. A local HEAD reference is not proof of remote freshness, publication, or loaded model context. Do not use another agent, checkout, or credentials as a fallback.';
 const MAX = 256 * 1024;
 function rel(value: unknown) {
   if (value === undefined || value === '') return '';
@@ -110,7 +108,7 @@ export async function childMemoryContext(
   };
   try {
     const access =
-      parent.agentId === agentId ? parent.agentMemory : await parent.prepareAgentMemory?.(agentId);
+      parent.agentId === agentId ? parent.agentMemory : undefined;
     if (access) {
       const snapshot = await access.snapshot();
       if (snapshot.agentId !== agentId) throw Error('MEMORY_IDENTITY_MISMATCH');
@@ -126,48 +124,35 @@ export async function executeAgentMemory(
   args: Record<string, unknown>,
   access: SessionMemoryAccess | undefined,
   agentId: string | undefined,
-  signal?: AbortSignal,
 ): Promise<unknown> {
+  if (args.action === 'sync' || args.action === 'push' || args.action === 'commit')
+    throw Error('NATIVE_MEMFS_READ_ONLY');
   if (
-    Object.keys(args).some((k) => !['action', 'repository', 'path', 'query', 'limit', 'confirm', 'expectedRevision'].includes(k))
+    Object.keys(args).some((k) => !['action', 'repository', 'path', 'query', 'limit'].includes(k))
   )
     throw Error('MEMORY_SCOPE_ARGUMENT_NOT_ALLOWED');
   if (!access || !agentId) throw Error('AGENT_MEMORY_UNAVAILABLE');
-  if (args.action === 'push') {
-    if (args.confirm !== true) throw Error('MEMORY_PUSH_CONFIRMATION_REQUIRED');
-    if (args.repository !== undefined && args.repository !== 'memory') throw Error('SHARED_MEMORY_PUSH_NOT_ALLOWED');
-    if (args.path !== undefined || args.query !== undefined || args.limit !== undefined) throw Error('INVALID_MEMORY_PUSH_ARGUMENT');
-    const before = await access.snapshot(); if (before.agentId !== agentId) throw Error('MEMORY_IDENTITY_MISMATCH');
-    if (before.capabilities?.push === false || !access.push) throw Error('MEMORY_PUSH_UNAVAILABLE');
-    return access.push({ confirm: true, expectedRevision: typeof args.expectedRevision === 'string' ? args.expectedRevision : '', signal });
-  }
-  if (args.confirm !== undefined || args.expectedRevision !== undefined) throw Error('INVALID_MEMORY_ACTION_ARGUMENT');
-  if (!['status', 'list', 'read', 'search', 'sync'].includes(String(args.action)))
+  if (!['status', 'list', 'read', 'search'].includes(String(args.action)))
     throw Error('INVALID_MEMORY_ACTION');
-  if (!['status', 'sync'].includes(String(args.action)) && access.withRead) {
+  if (args.action !== 'status' && access.withRead) {
     const name = args.repository ?? 'memory';
     if (typeof name !== 'string') throw Error('INVALID_MEMORY_REPOSITORY');
     return access.withRead(name, (s) =>
       executeAgentMemory(
         args,
-        { snapshot: async () => s, refresh: () => access.refresh() },
+        { snapshot: async () => s },
         agentId,
       ),
     );
   }
-  const s = await (args.action === 'sync' ? access.refresh() : access.snapshot());
+  const s = await access.snapshot();
   if (s.agentId !== agentId) throw Error('MEMORY_IDENTITY_MISMATCH');
-  if (args.action === 'status' || args.action === 'sync') return s;
+  if (args.action === 'status') return s;
   const name = args.repository ?? 'memory';
   if (typeof name !== 'string') throw Error('INVALID_MEMORY_REPOSITORY');
   const repo = s.repositories.find((r) => r.name === name);
-  if (
-    !repo?.path ||
-    !['ready', 'cached', 'blocked_dirty', 'diverged', 'conflict'].includes(repo.state)
-  )
+  if (!repo?.path)
     throw Error('MEMORY_REPOSITORY_UNAVAILABLE');
-  if (!repo.isPrimary && s.sharedDiscovery !== 'verified')
-    throw Error('MEMORY_REPOSITORY_UNVERIFIED');
   const path = rel(args.path),
     limit = args.limit === undefined ? 20 : Number(args.limit);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw Error('INVALID_MEMORY_LIMIT');
@@ -175,7 +160,6 @@ export async function executeAgentMemory(
     repository: name,
     state: repo.state,
     revision: repo.revision,
-    lastSuccessfulSyncAt: repo.lastSuccessfulSyncAt,
   };
   if (args.action === 'read') {
     if (!path) throw Error('MEMORY_FILE_REQUIRED');

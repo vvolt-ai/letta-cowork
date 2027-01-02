@@ -83,14 +83,9 @@ test('scope changes fail closed and status for a different agent is refused',()=
 
 test('an advertised unavailable publication capability prevents callback dispatch even with a revision',()=>fixture(async({access})=>{
  let pushes=0;const augmented={...access,push:async()=>{pushes++;throw Error('must not execute');}};
- const state=await access.snapshot();await assert.rejects(executeAgentMemory({action:'push',confirm:true,expectedRevision:state.revision},augmented,A),/MEMORY_PUSH_UNAVAILABLE/);
- assert.equal(pushes,0);await assert.rejects(access.refresh(),/NATIVE_MEMFS_SYNC_NOT_SUPPORTED_BY_ADAPTER/);
+ const state=await access.snapshot();await assert.rejects(executeAgentMemory({action:'push',confirm:true,expectedRevision:state.revision},augmented,A),/NATIVE_MEMFS_READ_ONLY/);
+ assert.equal(pushes,0);await assert.rejects(executeAgentMemory({action:'sync'},access,A),/NATIVE_MEMFS_READ_ONLY/);
 }));
-
-test('legacy push-capable adapters without new metadata retain the protected explicit callback contract',async()=>{
- let calls=0;const sha='a'.repeat(40);const access={snapshot:async()=>({agentId:A,state:'cached',repositories:[],sharedDiscovery:'unavailable'}),refresh:async()=>{throw Error('unused');},push:async request=>{calls++;assert.equal(request.confirm,true);assert.equal(request.expectedRevision,sha);return {verified:true};}};
- assert.deepEqual(await executeAgentMemory({action:'push',confirm:true,expectedRevision:sha},access,A),{verified:true});assert.equal(calls,1);
-});
 
 test('direct metadata inspection is bounded for a fake empty Git directory',async()=>{
  const root=await fs.realpath(await fs.mkdtemp(join(tmpdir(),'native-memory-empty-fixture-')));

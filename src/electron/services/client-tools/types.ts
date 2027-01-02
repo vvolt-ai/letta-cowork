@@ -7,7 +7,7 @@
  * tool_call_message; we execute; we send a tool_return back.
  */
 
-import type { SessionMemoryAccess } from '../memfs/scoped-memory.js';
+import type { SessionMemoryAccess } from '../memfs/types.js';
 import type { ChatBrowserExecutor } from './runners/chat-browser.js';
 
 /** JSON Schema parameter spec, the format Letta's `client_tools` array expects. */
@@ -45,7 +45,6 @@ export interface ToolRunContext {
     /** Verified current-agent checkout, separate from process-global secrets. */
     memoryDir?: string;
     agentMemory?: SessionMemoryAccess;
-    prepareAgentMemory?: (agentId: string) => Promise<SessionMemoryAccess>;
     /** Upstream call id used to correlate UI calls, returns, and local traces. */
     toolCallId?: string;
     /**

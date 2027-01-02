@@ -24,9 +24,6 @@ export function MemoryDialog({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [memoryState, setMemoryState] = useState<{ state: string; sharedDiscovery: string } | null>(
-    null,
-  );
   const [truncated, setTruncated] = useState(false);
 
   useEffect(() => {
@@ -37,14 +34,12 @@ export function MemoryDialog({
       setLoading(true);
       setError(null);
       setEntries([]);
-      setMemoryState(null);
       setTruncated(false);
       try {
         if (!agentId) throw new Error('Select an agent conversation before opening memory.');
         const result = await window.electron.listAgentMemoryFiles({ agentId, lettaConnectionId });
         if (!cancelled) {
           setEntries(result.files);
-          setMemoryState(result.memory);
           setTruncated(Boolean(result.truncated));
         }
       } catch (err) {
@@ -52,7 +47,9 @@ export function MemoryDialog({
           console.error('Failed to load memory files:', err);
           setError(
             agentId
-              ? 'Could not load memory for this agent/account. No other account or legacy folder was used.'
+              ? (err instanceof Error && err.message.includes('NATIVE_MEMORY_PANEL_UNAVAILABLE')
+                ? 'No verified native checkout for this agent and account in this app session. Open its conversation and run a local turn first.'
+                : 'Could not verify native memory for this agent and account. No other checkout was used.')
               : 'Select an agent conversation before opening memory.',
           );
         }
@@ -94,12 +91,9 @@ export function MemoryDialog({
             <h2 className='mt-1 text-lg font-semibold text-ink-900'>Agent memory files</h2>
             <p className='mt-1 text-xs text-muted'>
               {agentId || 'No agent selected'}
-              {memoryState
-                ? ` · ${memoryState.state} · shared discovery: ${memoryState.sharedDiscovery}`
-                : ''}
             </p>
             <p className='mt-1 text-xs text-muted'>
-              Local checkout status is separate from loaded system blocks.
+              Read-only preview of the native primary checkout. No Git sync or shared repositories.
               {truncated ? ' Listing/preview is limited.' : ''}
             </p>
           </div>
@@ -138,7 +132,7 @@ export function MemoryDialog({
             </div>
           ) : filteredEntries.length === 0 ? (
             <div className='py-16 text-center text-sm text-muted'>
-              No memory blocks matched your search.
+              No memory files matched your search.
             </div>
           ) : (
             <div className='space-y-3'>

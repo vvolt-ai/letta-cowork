@@ -46,6 +46,11 @@ const retiredModules = [
   'services/client-tools/runners/odooAttachment',
   'services/desktop-updates/windows-restart',
   'services/skill-sync/index',
+  'services/memoryService',
+  'services/memfs/memfsGit',
+  'services/memfs/memory-push',
+  'services/memfs/preCommitHook',
+  'services/memfs/scoped-memory',
 ];
 const artifacts = [
   ...retiredModules.flatMap((name) => [

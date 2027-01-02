@@ -10,10 +10,10 @@ export const agentMemoryTool: ClientToolDefinition = {
   parameters: AGENT_MEMORY_PARAMETERS,
   async run(args, ctx) {
     try {
-      const result = await executeAgentMemory(args, ctx.agentMemory, ctx.agentId, ctx.signal);
+      const result = await executeAgentMemory(args, ctx.agentMemory, ctx.agentId);
       return {
         output: JSON.stringify(result),
-        isError: args.action === 'push' && (!result || typeof result !== 'object' || !('verified' in result) || result.verified !== true),
+        isError: false,
       };
     } catch (error) {
       const message = error instanceof Error ? error.message : '';

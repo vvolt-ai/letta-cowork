@@ -2,10 +2,10 @@ import test from 'node:test';
 import {promises as fs} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {createScopedMemory} from '../dist-electron/services/memfs/scoped-memory.js';
 import assert from 'node:assert/strict';
 import {DesktopSdkSession} from '../dist-electron/libs/runner/sdk/session.js';
 import {executeAgentMemory} from '../dist-electron/services/memfs/agent-memory-access.js';
+import {readNativeMemoryPanel} from '../dist-electron/services/memfs/native-memory-panel.js';
 import {StartupTiming,abortableSetupRead} from '../dist-electron/libs/runner/sdk/startup-timing.js';
 test('session initialization and native process startup each have a 90-second deadline',async()=>{
  for(const [path,code] of [['libs/runner/session-manager.js','SDK_SESSION_INITIALIZATION_TIMEOUT'],['services/letta-runtime/native-host.js','SDK_NATIVE_STARTUP_TIMEOUT']]){
@@ -34,28 +34,51 @@ test('resolved session secrets reach native launch without entering ambient env'
 test('changed model is updated once then re-read and confirmed',async()=>{
  const f=fixture({model:'new-fixture-model'});try{await f.session.initialize();assert.deepEqual(f.calls.filter(c=>c==='lookup'||c==='update'),['lookup','update','lookup']);}finally{await f.session.abort();}
 });
-test('native memory startup does not refresh or wait for the separate manual-cache adapter',async()=>{
+test('native memory startup uses only the verified native checkout',async()=>{
  const root=await fs.realpath(await fs.mkdtemp(join(tmpdir(),'startup-memory-')));await fs.mkdir(join(root,'.git'));
- const memory=defer(),env=defer();let refreshes=0,envStarted=false;
- const f=fixture({inheritedContext:undefined,memoryDisabled:false,fixtureMemoryDirectory:root},{runtimeActor:()=> 'fixture-actor',createMemory:()=>({sync:()=>{refreshes++;return memory.promise;},snapshot:async()=>({agentId:A,state:'unavailable',memoryDir:null,repositories:[]}),notice:()=>'',withRead:async()=>{},push:async()=>{}}),loadRuntimeEnv:async()=>{envStarted=true;return env.promise;}});
- try{const init=f.session.initialize();await tick();assert.equal(refreshes,0);assert.equal(envStarted,true);assert(!f.calls.includes('launch'));env.resolve({FIXTURE_VALUE:'private fixture'});await init;assert(f.calls.includes('launch'));assert.equal(refreshes,0);assert(f.events.some(e=>e.stage==='memory_checkpoint'&&e.outcome==='skipped'));assert.equal(f.session.runtimeEnv.FIXTURE_VALUE,'private fixture');await assert.rejects(f.session.memoryAccess.refresh(),/NATIVE_MEMFS_SYNC_NOT_SUPPORTED_BY_ADAPTER/);assert.equal((await f.session.memoryAccess.snapshot()).memoryDir,root);assert.equal(refreshes,0);assert(!JSON.stringify(f.events).includes('private fixture'));}finally{memory.resolve({});env.resolve({});await f.session.abort();await fs.rm(root,{recursive:true,force:true});}
+ const env=defer();let envStarted=false;
+ const f=fixture({inheritedContext:undefined,memoryDisabled:false,fixtureMemoryDirectory:root},{runtimeActor:()=> 'fixture-actor',loadRuntimeEnv:async()=>{envStarted=true;return env.promise;}});
+ try{const init=f.session.initialize();await tick();assert.equal(envStarted,true);assert.equal(f.session.memoryAccess,undefined);assert(!f.calls.includes('launch'));env.resolve({FIXTURE_VALUE:'private fixture'});assert.equal((await init).memfsEnabled,true);assert.equal(f.session.runtimeEnv.FIXTURE_VALUE,'private fixture');await assert.rejects(executeAgentMemory({action:'sync'},f.session.memoryAccess,A),/NATIVE_MEMFS_READ_ONLY/);assert.equal((await f.session.memoryAccess.snapshot()).memoryDir,root);assert(!JSON.stringify(f.events).includes('private fixture'));}finally{env.resolve({});await f.session.abort();await fs.rm(root,{recursive:true,force:true});}
 });
-test('real memory helper is inert at startup and reports explicit sync required',async()=>{
- const originalFetch=globalThis.fetch;let requests=0;globalThis.fetch=async()=>{requests++;throw Error('No real network permitted');};const access=createScopedMemory({agentId:A,baseURL:'https://fixture.invalid',apiKey:'fixture'});
- try{assert.equal(requests,0);const memory=await access.snapshot();assert.equal(memory.memoryDir,null);assert.equal(memory.errorCode,'MEMORY_SYNC_REQUIRED');await assert.rejects(executeAgentMemory({action:'read',path:'reference/fixture.md'},access,A),/MEMORY_SYNC_REQUIRED/);assert.equal(requests,0);}finally{globalThis.fetch=originalFetch;}
+test('native checkout timeout strips local memory access and admits exactly one input',async()=>{
+ const pending=defer();const root=join(tmpdir(),'unavailable-native-memory-fixture');
+ const f=fixture({memoryDisabled:false,fixtureMemoryDirectory:root,inheritedContext:{signal:new AbortController().signal,runtimeEnv:{MEMORY_DIR:'/wrong-memory-fixture'},agentMemory:{snapshot:async()=>assert.fail('Do not fall back to an inherited checkout')}}},{nativeMemoryWaitMs:20});
+ f.native.getDeviceStatus=()=>pending.promise;
+ const keepAlive=setTimeout(()=>{},1000);
+ try{await f.session.send('Continue without verified local memory.');assert.equal(f.session.memoryAccess,undefined);assert.equal(f.session.runtimeEnv.MEMORY_DIR,undefined);assert.equal(f.calls.filter(c=>c==='send').length,1);}
+ finally{clearTimeout(keepAlive);pending.resolve({memoryDirectory:root});await f.session.abort();}
+});
+test('a verified native turn supplies the scoped panel without starting a model turn',async()=>{
+ const root=await fs.realpath(await fs.mkdtemp(join(tmpdir(),'startup-native-panel-')));
+ await fs.mkdir(join(root,'.git'));
+ await fs.writeFile(join(root,'note.md'),'Native fixture preview.');
+ const f=fixture({inheritedContext:undefined,memoryDisabled:false,fixtureMemoryDirectory:root},{loadRuntimeEnv:async()=>({})});
+ const data={id:C,agent_id:A,model:'fixture-model'};
+ let reads=0;
+ f.scope.client.conversations.retrieve=()=>Object.assign(Promise.resolve(data),{
+   withResponse:async()=>{reads++;return{data,response:new Response()};},
+ });
+ try{
+   await assert.rejects(readNativeMemoryPanel(f.scope.key,A,f.scope.assertCurrent),/PANEL_UNAVAILABLE/);
+   await f.session.initialize();
+   await f.session.abort();
+   const result=await readNativeMemoryPanel(f.scope.key,A,f.scope.assertCurrent);
+   assert.equal(result.files[0]?.preview,'Native fixture preview.');
+   assert.equal(reads,1);assert(!f.calls.includes('send'));
+ }finally{await f.session.abort();await fs.rm(root,{recursive:true,force:true});}
 });
 test('deadline ignores late secret results and does not leak or borrow environment data',async()=>{
  const pending=defer();let observedSignal;const keepAlive=setTimeout(()=>{},1000);
- const f=fixture({inheritedContext:undefined},{runtimeActor:()=> 'fixture-actor',runtimeEnvTimeoutMs:20,createMemory:()=>({sync:async()=>({state:'disabled'}),notice:()=>''}),loadRuntimeEnv:async(_agent,signal)=>{observedSignal=signal;return pending.promise;}});
+ const f=fixture({inheritedContext:undefined},{runtimeActor:()=> 'fixture-actor',runtimeEnvTimeoutMs:20,loadRuntimeEnv:async(_agent,signal)=>{observedSignal=signal;return pending.promise;}});
  try{await f.session.initialize();assert.equal(observedSignal.aborted,true);assert.deepEqual(f.session.runtimeEnv,{});pending.resolve({LEAK:'late private fixture'});await tick();assert.deepEqual(f.session.runtimeEnv,{});assert(f.events.some(e=>e.stage==='runtime_env'&&e.outcome==='error'));}finally{clearTimeout(keepAlive);pending.resolve({});await f.session.abort();}
 });
 test('actor switch cannot apply a completed runtime-env read',async()=>{
- const env=defer();let actor='first-fixture';const f=fixture({inheritedContext:undefined},{runtimeActor:()=>actor,createMemory:()=>({sync:async()=>({state:'ready'}),notice:()=>''}),loadRuntimeEnv:async()=>env.promise});
+ const env=defer();let actor='first-fixture';const f=fixture({inheritedContext:undefined},{runtimeActor:()=>actor,loadRuntimeEnv:async()=>env.promise});
  try{const init=f.session.initialize();await tick();actor='second-fixture';env.resolve({LEAK:'wrong actor data'});await init;assert.deepEqual(f.session.runtimeEnv,{});}finally{env.resolve({});await f.session.abort();}
 });
 test('cancelled setup cannot later launch native host after its reads resolve',async()=>{
- const memory=defer(),env=defer();const f=fixture({inheritedContext:undefined},{runtimeActor:()=> 'fixture-actor',createMemory:()=>({sync:()=>memory.promise,notice:()=>''}),loadRuntimeEnv:async()=>env.promise});
- const init=f.session.initialize();await tick();const stop=f.session.abort();await assert.rejects(init,/SDK_SESSION_CLOSED/);await stop;memory.resolve({});env.resolve({PRIVATE:'late'});await tick();assert(!f.calls.includes('launch'));assert.deepEqual(f.session.runtimeEnv,{});
+ const env=defer();const f=fixture({inheritedContext:undefined},{runtimeActor:()=> 'fixture-actor',loadRuntimeEnv:async()=>env.promise});
+ const init=f.session.initialize();await tick();const stop=f.session.abort();await assert.rejects(init,/SDK_SESSION_CLOSED/);await stop;env.resolve({PRIVATE:'late'});await tick();assert(!f.calls.includes('launch'));assert.deepEqual(f.session.runtimeEnv,{});
 });
 test('display-name lookup does not hold send/stream, and first stream is not confused with first assistant text',async()=>{
  const name=defer(),assistant=defer();const f=fixture();f.scope.client.agents.retrieve=async()=>name.promise;

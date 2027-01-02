@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { constants, promises as fs } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { abortableSetupRead } from '../../libs/runner/sdk/startup-timing.js';
-import type { AgentMemorySnapshot, SessionMemoryAccess, MemoryRevisionEvidence } from '../memfs/scoped-memory.js';
+import type { AgentMemorySnapshot, SessionMemoryAccess, MemoryRevisionEvidence } from '../memfs/types.js';
 // Exact 0.34.140 runtime payload. Upstream Node/Bun installs change only the
 // separate dist/letta.js wrapper. No prologue normalization or hash bypass.
 const PREPARED = new Set([
@@ -135,11 +135,9 @@ export async function readNativeHeadReference(memoryDir: string): Promise<Memory
   }
 }
 
-/** The native checkout is the readable source, not a second manual-cache clone.
- * Publication requires a separate explicitly supported capability; never pretend a GET
- * status refresh synchronized Git, or bypass the protected push protocol. */
+/** Cowork only exposes this native checkout through the read adapter. */
 export function nativeMemoryNotice(snapshot: AgentMemorySnapshot): string {
-  return '<agent_memory>Native MemFS is active for this agent; mounted repositories: ' + snapshot.repositories.length + '. The runtime-reported primary checkout was verified on disk. AgentMemory status/list/read/search inspect that same checkout; it does not need preparation through the separate legacy cache. Git remote freshness and compiled-context revision are not independently certified by a directory check. Do not automatically refresh, commit or push. This AgentMemory adapter supports status/list/read/search only; sync, commit and push are unsupported here. A reported revision is a local HEAD reference only, not remote publication, clean working-tree or compiled-context proof. Check status capabilities rather than inferring support from a missing/present revision. Native-cache sync/publication are separate capabilities; do not bypass unsupported operations with raw credentials, another agent or shared/read-only repositories. Preserve local changes and never put credentials in shell commands.</agent_memory>';
+  return '<agent_memory>Native MemFS is active for this agent; mounted repositories: ' + snapshot.repositories.length + '. The runtime-reported primary checkout was verified on disk. AgentMemory status/list/read/search inspect that same checkout. Adapter sync, commit and push are unsupported here. A reported revision is a local HEAD reference only, not remote publication, clean working-tree or compiled-context proof. Do not use another agent, checkout or credentials to bypass this boundary. Preserve local changes.</agent_memory>';
 }
 export function nativeMemoryAccess(agentId: string, memoryDir: string, assertCurrent: () => void): SessionMemoryAccess {
   const snapshot=async():Promise<AgentMemorySnapshot>=>{
@@ -156,7 +154,6 @@ export function nativeMemoryAccess(agentId: string, memoryDir: string, assertCur
   };
   return {
     snapshot,
-    refresh: async()=>{throw Error('NATIVE_MEMFS_SYNC_NOT_SUPPORTED_BY_ADAPTER');},
     withRead: async(repository,read)=>{
       if(repository!=='memory')throw Error('MEMORY_REPOSITORY_NOT_VISIBLE');
       const current=await snapshot();const result=await read(current);assertCurrent();return result;

@@ -2,7 +2,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { WebSocketServer } from 'ws';
-import { formatMemoryNotice, UNAVAILABLE_MEMORY_NOTICE } from '../dist-electron/services/memfs/memory-notice.js';
 import { DesktopSdkSession } from '../dist-electron/libs/runner/sdk/session.js';
 import { DesktopNativeControls } from '../dist-electron/libs/runner/sdk/native-controls.js';
 import { SdkToolScheduler } from '../dist-electron/libs/runner/sdk/tool-scheduler.js';
@@ -297,11 +296,9 @@ test('actual SDK Handoff tool-call stream admits worker observation under the ow
     assert.equal(observed[0].run, sent.payload.messages[0].client_message_id);
   } finally { session.close(); await f.close(); }
 });
-test('actual SDK input keeps the original user text and compact scoped memory without sync or repository dumps',async()=>{
- const f=await fixture();let syncs=0;const snapshot={agentId:A,state:'cached',sharedDiscovery:'verified',memoryDir:'/private-fixture/primary',sampledAt:'2026-11-28T00:00:00Z',repositories:[{name:'private-fixture-repo',path:'/private-fixture/repo',state:'cached',isPrimary:true,readOnly:false,revision:'a'.repeat(40)}]};
- const memory={notice:()=>formatMemoryNotice(snapshot),snapshot:async()=>snapshot,sync:async()=>{syncs++;throw Error('No automatic sync permitted');},withRead:async()=>{throw Error('No reads needed');}};
- const s=f.make({memoryDisabled:true},{createMemory:()=>memory});
- try{const question='Keep my exact question, including <agent_memory> as quoted data.';await s.send(question);await collect(s);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(input);const raw=JSON.stringify(input.payload.messages);assert.ok(raw.includes(question));assert.ok(raw.includes('Local memory: cached'));assert.ok(!raw.includes('private-fixture'));assert.ok(!raw.includes('a'.repeat(40)));assert.equal(syncs,0);assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}
+test('actual SDK input keeps original user text without exposing a cache when native memory is disabled',async()=>{
+ const f=await fixture(),s=f.make({memoryDisabled:true});
+ try{const question='Keep my exact question, including <agent_memory> as quoted data.';await s.send(question);await collect(s);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(input);const raw=JSON.stringify(input.payload.messages);assert.ok(raw.includes(question));assert.match(raw,/Local memory is disabled for this turn/);assert.doesNotMatch(raw,/Local memory: cached|MEMORY_SYNC_REQUIRED/);assert.equal(s.memoryAccess,undefined);assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}
 });
 test('session capabilities follow the initialized tool grant and preserve multipart user content', async () => {
   const f = await fixture();
@@ -326,8 +323,8 @@ test('session capabilities follow the initialized tool grant and preserve multip
   }
 });
 
-test('inherited memory access is preserved and fallback does not incorrectly call it unavailable',async()=>{const f=await fixture();const access={snapshot:async()=>({agentId:A,state:'cached',memoryDir:null,repositories:[],sharedDiscovery:'verified',sampledAt:'fixture'}),refresh:async()=>{throw Error('No refresh needed');}};const s=f.make({memoryDisabled:true,inheritedContext:{signal:new AbortController().signal,runtimeEnv:{},agentMemory:access}},{createMemory:()=>assert.fail('Use inherited scoped access')});try{await s.send('Keep inherited memory access.');await collect(s);assert.equal(s.memoryAccess,access);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.ok(JSON.stringify(input.payload.messages).includes('Local memory status not reported'));assert.ok(!JSON.stringify(input.payload.messages).includes('Local memory unavailable'));assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}});
-test('required native memory cannot silently fall back to a memoryless input',async()=>{const f=await fixture(),s=f.make({memoryDisabled:false},{createMemory:()=>{throw Error('fixture memory unavailable');}});try{await assert.rejects(s.send('Memory is required.'),/SDK_MEMFS_NOT_LOADED/);assert.equal(f.submissions,0);}finally{await s.abort().catch(()=>undefined);await f.close();}});
+test('inherited scoped memory access stays available without a legacy-cache adapter',async()=>{const f=await fixture();const access={snapshot:async()=>({agentId:A,state:'cached',memoryDir:null,repositories:[],sharedDiscovery:'verified',sampledAt:'fixture'}),refresh:async()=>{throw Error('No refresh needed');}};const s=f.make({memoryDisabled:true,inheritedContext:{signal:new AbortController().signal,runtimeEnv:{},agentMemory:access}});try{await s.send('Keep inherited memory access.');await collect(s);assert.equal(s.memoryAccess,access);const input=f.frames.find(frame=>frame.type==='input'&&frame.payload?.kind==='create_message');assert.match(JSON.stringify(input.payload.messages),/Local memory status not reported/);assert.equal(f.submissions,1);}finally{await s.abort().catch(()=>undefined);await f.close();}});
+test('missing required native binding fails instead of falling back to a legacy checkout',async()=>{const f=await fixture(),s=f.make({memoryDisabled:false});try{await assert.rejects(s.send('Memory is required.'),/SDK_MEMFS_NOT_LOADED/);assert.equal(f.submissions,0);}finally{await s.abort().catch(()=>undefined);await f.close();}});
 test('progressive SDK invocation uses actual target approval, updated args, receipt deduplication and runtime attribution',async()=>{
  for(const update of [false,true]){
  const effects=[];const name='DesktopProgressiveFixture';const unregister=registerClientTool({name,description:'Synthetic progressive target',parameters:{type:'object',properties:{target:{type:'string'}},required:['target'],additionalProperties:false},run:async(args,ctx)=>{effects.push({args,agentId:ctx.agentId,callId:ctx.toolCallId});return{output:'Fixture only'};}});

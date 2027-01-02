@@ -12,6 +12,6 @@ test('memory reads remain read-only but publication needs standard-mode approval
 test('plan mode cannot publish even if action includes confirmation',()=>{
  const mode=new PlanModeManager();mode.setMode('plan');assert.equal(mode.checkPermission('AgentMemory',{action:'push',confirm:true}).decision,'deny');assert.equal(mode.checkPermission('AgentMemory',{action:'status'}).decision,'allow');
 });
-test('an unverified push result is an error receipt, not success inferred from tool completion',async()=>{
- const result=await agentMemoryTool.run({action:'push',confirm:true,expectedRevision:'a'.repeat(40)},{agentId,signal:new AbortController().signal,agentMemory:{snapshot:async()=>({agentId}),refresh:async()=>({agentId}),push:async()=>({agentId,repository:'memory',state:'unverified',revision:'a'.repeat(40),verified:false,errorCode:'MEMORY_PUSH_OUTCOME_UNVERIFIED'})}});assert.equal(result.isError,true);assert.equal(JSON.parse(result.output).verified,false);
+test('the native read tool fails closed on stale callers requesting push',async()=>{
+ const result=await agentMemoryTool.run({action:'push',confirm:true,expectedRevision:'a'.repeat(40)},{agentId,signal:new AbortController().signal,agentMemory:{snapshot:async()=>assert.fail('do not access memory for a stale write call')}});assert.equal(result.isError,true);assert.equal(JSON.parse(result.output).error,'NATIVE_MEMFS_READ_ONLY');
 });

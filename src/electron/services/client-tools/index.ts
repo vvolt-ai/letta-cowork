@@ -135,7 +135,6 @@ export async function runClientTool(name: string, args: Record<string, unknown>,
         conversationId: ctx.conversationId,
         memoryDir: ctx.memoryDir,
         agentMemory: ctx.agentMemory,
-        prepareAgentMemory: ctx.prepareAgentMemory,
         workingDirectory: ctx.workingDirectory ?? getRuntimeContext()?.workingDirectory,
     }, () => executeClientTool(name, args, ctx));
 }

@@ -12,7 +12,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { SessionMemoryAccess } from '../../../memfs/scoped-memory.js';
+import type { SessionMemoryAccess } from '../../../memfs/types.js';
 import { statSync } from "node:fs";
 import { homedir } from "node:os";
 
@@ -35,7 +35,6 @@ export interface RuntimeContextSnapshot {
     permissionMode?: RuntimePermissionMode;
     memoryDir?: string | null;
     agentMemory?: SessionMemoryAccess;
-    prepareAgentMemory?: (agentId: string) => Promise<SessionMemoryAccess>;
 }
 
 const runtimeContextStorage = new AsyncLocalStorage<RuntimeContextSnapshot>();

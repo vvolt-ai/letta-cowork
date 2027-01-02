@@ -57,10 +57,9 @@ export const listSkillsTool: ClientToolDefinition = {
 // Implementation
 // ─────────────────────────────────────────────────────────────────────
 
-type ScopedSkillContext=ToolRunContext&{memorySkillRoots?:Array<{root:string;source:string}>};
-async function scopedSkillContext(ctx?:ToolRunContext):Promise<ScopedSkillContext|undefined>{
+async function scopedSkillContext(ctx?:ToolRunContext):Promise<ToolRunContext|undefined>{
  if(!ctx?.agentId||!ctx.agentMemory)return ctx;
- try{const s=await ctx.agentMemory.snapshot();if(s.agentId!==ctx.agentId)throw Error('MEMORY_IDENTITY_MISMATCH');return{...ctx,memoryDir:s.memoryDir??undefined,memorySkillRoots:s.repositories.filter(r=>r.path&&['ready','cached','blocked_dirty','diverged','conflict'].includes(r.state)&&(r.isPrimary||s.sharedDiscovery==='verified')).map(r=>({root:join(r.path!,'skills'),source:r.isPrimary?'agent-memory':`shared-memory:${r.name}`}))};}catch{return{...ctx,memoryDir:undefined,memorySkillRoots:[]};}
+ try{const s=await ctx.agentMemory.snapshot();if(s.agentId!==ctx.agentId)throw Error('MEMORY_IDENTITY_MISMATCH');return{...ctx,memoryDir:s.memoryDir};}catch{return{...ctx,memoryDir:undefined};}
 }
 function getSkillRoots(ctx?: ToolRunContext): Array<{ root: string; source: string }> {
     const out: Array<{ root: string; source: string }> = [];
@@ -77,7 +76,6 @@ function getSkillRoots(ctx?: ToolRunContext): Array<{ root: string; source: stri
     if (resourcesPath) add(join(resourcesPath, "skills"), "packaged");
     const memoryDir = ctx?.agentId ? ctx.memoryDir ?? '' : process.env.MEMORY_DIR ?? '';
     if (memoryDir) add(join(memoryDir, "skills"), "agent-memory");
-    for(const entry of (ctx as ScopedSkillContext|undefined)?.memorySkillRoots??[])add(entry.root,entry.source);
     add(join(homedir(), ".letta", "skills"), "global");
     return out;
 }

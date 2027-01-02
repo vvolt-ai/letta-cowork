@@ -16,7 +16,7 @@ A desktop application for running Letta Code agents with a visual interface.
 
 Vera Cowork is an Electron desktop GUI for [Letta Code](https://github.com/letta-ai/letta-code) agents, using [`@letta-ai/letta-agent-sdk`](https://www.npmjs.com/package/@letta-ai/letta-agent-sdk) for native execution. It originated as a fork of [Claude-Cowork](https://github.com/DevAgentForge/Claude-Cowork).
 
-See [per-agent memory checkout, shared mounts and freshness](docs/agent-memory-runtime.md) for the current scoped desktop memory behavior and read-only Vera download transport.
+See [native per-agent memory](docs/agent-memory-runtime.md) for checkout verification and desktop read-only previews.
 
 ### Remote-only build
 

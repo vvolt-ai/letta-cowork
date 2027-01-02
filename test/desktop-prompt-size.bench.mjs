@@ -7,10 +7,8 @@ import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import ts from 'typescript';
-import {
-  formatMemoryNotice,
-  UNAVAILABLE_MEMORY_NOTICE,
-} from '../dist-electron/services/memfs/memory-notice.js';
+import { UNAVAILABLE_MEMORY_NOTICE } from '../dist-electron/services/memfs/memory-notice.js';
+import { nativeMemoryNotice } from '../dist-electron/services/letta-runtime/native-memory.js';
 import * as currentReminders from '../dist-electron/libs/runner/plan-mode/reminders.js';
 import {
   AGENT_MEMORY_DESCRIPTION,
@@ -88,16 +86,9 @@ const compare = (before, after) => ({
   reductionPercent: Number((100 * (1 - after.length / before.length)).toFixed(2)),
 });
 const memoryCases = [
-  ['unavailable', 0],
-  ['ready', 1],
-  ['blocked_dirty', 1],
-  ['ready', 20],
-  ['disabled', 0],
-].map(([state, count]) => ({
-  state,
-  repositories: count,
-  ...compare(oldNotice(snapshot(state, count)), formatMemoryNotice(snapshot(state, count))),
-}));
+  { state: 'unavailable', ...compare(oldNotice(snapshot('unavailable', 0)), UNAVAILABLE_MEMORY_NOTICE) },
+  { state: 'primary', ...compare(oldNotice(snapshot('ready', 1)), nativeMemoryNotice(snapshot('ready', 1))) },
+];
 const planFile = '/fixture/workspace/plans/review.md',
   cwd = '/fixture/workspace';
 const reminders = (module, mode) =>
@@ -140,13 +131,13 @@ console.log(
       ),
       ordinaryInjectedContext: compare(
         oldNotice(snapshot('unavailable', 0)) + '\n\n' + reminders(oldReminders, 'unrestricted'),
-        formatMemoryNotice(snapshot('unavailable', 0)) +
+        UNAVAILABLE_MEMORY_NOTICE +
           '\n\n' +
           reminders(currentReminders, 'unrestricted'),
       ),
       planningInjectedContext: compare(
         oldNotice(snapshot('unavailable', 0)) + '\n\n' + reminders(oldReminders, 'plan'),
-        formatMemoryNotice(snapshot('unavailable', 0)) +
+        UNAVAILABLE_MEMORY_NOTICE +
           '\n\n' +
           reminders(currentReminders, 'plan'),
       ),
@@ -154,7 +145,7 @@ console.log(
       memoryToolDescriptorChars: toolAfter.length,
       sourceChecks: unchanged,
       caveat:
-        'Character sizes cover Cowork-added notices/reminders only; unchanged tool schemas, agent/system memory, SDK context, history and user data are separate. No live performance gain is claimed.',
+        'Character sizes cover Cowork-added notices/reminders only; tool schemas, agent/system memory, SDK context, history and user data are separate. No live performance gain is claimed.',
     },
     null,
     2,

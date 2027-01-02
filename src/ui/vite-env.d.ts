@@ -146,7 +146,10 @@ interface Window {
     killLettaCli: (processId: string) => Promise<void>;
     registerLettaCodeTools: (enabled: boolean) => Promise<{ registered: string[]; skipped: string[]; }>;
     attachLettaCodeToolsToAgent: (agentId: string) => Promise<{ attached: string[]; failed: string[]; }>;
-    listAgentMemoryFiles: (scope: { agentId: string; lettaConnectionId?: string }) => Promise<any>;
+    listAgentMemoryFiles: (scope: { agentId: string; lettaConnectionId?: string }) => Promise<{
+      files: Array<{ path: string; description?: string; preview: string; category: 'system' | 'reference' | 'other' }>;
+      truncated: boolean;
+    }>;
     getLivePatchProposal: (proposalId: string) => Promise<LivePatchProposalView>;
     applyLivePatchProposal: (proposalId: string, selection?: { fileIds?: string[]; hunkIds?: string[]; }) => Promise<{ proposal: LivePatchProposalView; output: string; }>;
     undoLivePatchProposal: (proposalId: string) => Promise<{ proposal: LivePatchProposalView; output: string; }>;

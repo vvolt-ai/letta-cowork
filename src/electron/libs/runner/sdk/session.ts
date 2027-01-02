@@ -28,10 +28,8 @@ import {
   type DesktopNativeBinding,
   type DesktopNativeOptions,
 } from '../../../services/letta-runtime/native-host.js';
-import {
-  createScopedMemory,
-  type SessionMemoryAccess,
-} from '../../../services/memfs/scoped-memory.js';
+import type { SessionMemoryAccess } from '../../../services/memfs/types.js';
+import { rememberNativeMemory } from '../../../services/memfs/native-memory-panel.js';
 import { getClientToolsForWire, runClientTool } from '../../../services/client-tools/index.js';
 import { captureChatBrowser } from '../../../services/chat-browser.js';
 import type { ChatBrowserExecutor } from '../../../services/client-tools/runners/chat-browser.js';
@@ -104,7 +102,6 @@ export interface DesktopSdkDependencies {
   createPinnedClient?: typeof createLettaRuntimeClient;
   /** Trusted main-process test/runtime port; never exposed through renderer IPC. */
   admitTarget?:(agentId:string,scope:DesktopSdkScope,connectionId:string|undefined,signal:AbortSignal)=>Promise<LettaRegistryTarget>;
-  createMemory?:typeof createScopedMemory;
   loadRuntimeEnv?:(agentId:string,signal:AbortSignal)=>Promise<Record<string,string>>;
   runtimeEnvTimeoutMs?:number;
   conversationReadTimeoutMs?:number;
@@ -257,7 +254,6 @@ export class DesktopSdkSession {
   private native?: LettaCodeSession;
   private sdk?: LettaAgentClient;
   private controls?: DesktopNativeControls;
-  private memory?: ReturnType<typeof createScopedMemory>;
   private memoryAccess?: SessionMemoryAccess;
   private nativeMemoryNotice?: string;
   private runtimeEnv: Readonly<Record<string, string>> = {};
@@ -292,6 +288,7 @@ export class DesktopSdkSession {
   private _conversationId: string | null;
   private registryRequestedConnection?: string;
   private registryPinnedConnection?: string;
+  private registryConfigurationRevision?: number;
   constructor(
     options: DesktopSdkSessionOptions,
     private readonly dependencies: DesktopSdkDependencies = {},
@@ -338,20 +335,6 @@ export class DesktopSdkSession {
     ]);
   }
   private readonly timing:StartupTiming;
-  private async prepareMemory():Promise<void>{
-    this.timing.begin('memory_checkpoint');
-    try{
-      this.checkOpen();
-      if(this.options.inheritedContext?.agentMemory)this.memoryAccess=this.options.inheritedContext.agentMemory;
-      else{
-        // Construct the scoped capability only. No Git/API refresh on a chat
-        // turn; explicit AgentMemory sync prepares this session's access.
-        this.memory=(this.dependencies.createMemory??createScopedMemory)({agentId:this._agentId!,baseURL:this.scope!.config.baseURL,apiKey:this.scope!.config.apiKey,fetch:this.scope!.config.fetch,connectionId:(this.registryPinnedConnection ?? this.options.lettaConnectionId),disabled:this.options.memoryDisabled,getApiKey:this.scope!.config.source==='vera'?()=>getVeraCoworkApiClient().accessToken||undefined:undefined});
-        this.memoryAccess={snapshot:()=>this.memory!.snapshot(),refresh:()=>this.memory!.sync(),push:request=>this.memory!.push(request),withRead:(name,read)=>this.memory!.withRead(name,read)};
-      }
-      this.timing.finish('memory_checkpoint','skipped');
-    }catch{this.memoryAccess=undefined;this.timing.finish('memory_checkpoint','error');}
-  }
   private async prepareRuntimeEnv():Promise<void>{
     try{await this.timing.measure('runtime_env',async()=>{
       this.checkOpen();const inherited=this.options.inheritedContext?.runtimeEnv;
@@ -507,6 +490,7 @@ export class DesktopSdkSession {
     }
     this.checkOpen();
     if (this.registryPinnedConnection && this.registryPinnedConnection !== target.connectionId) throw Error('SDK_ACCOUNT_SCOPE_CHANGED');
+    this.registryConfigurationRevision = target.configurationRevision;
     if (!this.registryPinnedConnection) {
       this.registryRequestedConnection = connectionId;
       this.registryPinnedConnection = target.connectionId;
@@ -576,7 +560,10 @@ export class DesktopSdkSession {
     else if (reasoningEffort !== undefined && model) this.timing.mark('model_unchanged');
     // Bind scoped setup to the fresh or previously verified agent identity.
     // Native startup independently checks the live conversation before input.
-    await Promise.all([this.prepareMemory(),this.prepareRuntimeEnv()]);
+    // A child may inherit already-verified access for the same agent. Ordinary
+    // turns get their adapter only after the native checkout is verified.
+    this.memoryAccess = this.options.inheritedContext?.agentMemory;
+    await this.prepareRuntimeEnv();
     this.checkOpen();
     this.nativeAuto = usesNativeAuto(this.options);
     for (const name of admittedNativeTools(this.options.nativeTools,this.options.tools)) this.nativeNames.add(name);
@@ -833,7 +820,7 @@ export class DesktopSdkSession {
       if (knownOwner && directOwners.get(ownerKey) === knownOwner) directOwners.delete(ownerKey);
       throw error;
     }
-    return this.finishInitialization(conversation, ownerKey, direct && !knownOwner);
+    return this.finishInitialization(conversation, ownerKey, direct && !knownOwner, codexOwner);
   }
 
   private async approveNativeTool(alias: string, input: Record<string, unknown>, toolCallId?: string): Promise<CanUseToolResponse> {
@@ -894,7 +881,7 @@ export class DesktopSdkSession {
           return decision.behavior==='allow'&&decision.updatedInput?{...decision,updatedInput:wireInput as Record<string,unknown>}:decision;
         }catch(error){return {behavior:'deny',message:this.safe(error instanceof Error?error.message:'Desktop tool target unavailable.')};}
   }
-  private async finishInitialization(conversation: Awaited<ReturnType<DesktopSdkSession['readConversation']>> | undefined, ownerKey: string, rememberDirect: boolean): Promise<SDKInitMessage> {
+  private async finishInitialization(conversation: Awaited<ReturnType<DesktopSdkSession['readConversation']>> | undefined, ownerKey: string, rememberDirect: boolean, runtimeActor: string): Promise<SDKInitMessage> {
     const { model, reasoningEffort } = this.options;
     if (conversation && reasoningEffort !== undefined && model && (conversation.model !== model || readReasoningEffort(conversation.model_settings) !== reasoningEffort)) {
       this.controls!.assertExclusive();
@@ -952,6 +939,29 @@ export class DesktopSdkSession {
         this.checkOpen();
         this.memoryAccess = access;
         this.runtimeEnv = Object.freeze({ ...this.runtimeEnv, MEMORY_DIR: directory });
+        if (!this.options.inheritedContext) {
+          const scope = this.scope!;
+          const agentId = this._agentId!;
+          const conversationId = this._conversationId!;
+          const revision = this.registryConfigurationRevision;
+          if (scope.config.source === 'local' || (this.registryPinnedConnection && revision)) {
+            const key = scope.config.source === 'vera'
+              ? desktopSdkScopeKey(scope.config, runtimeActor, this.registryPinnedConnection)
+              : scope.key;
+            rememberNativeMemory(key, agentId, directory, async (signal) => {
+              scope.assertCurrent();
+              const request = scope.client.conversations.retrieve(conversationId, {
+                signal,
+                ...(scope.config.source === 'vera' ? { headers: { 'x-cowork-native-route': `${agentId}:${revision}` } } : {}),
+              });
+              const { data, response } = await request.withResponse();
+              if (data.id !== conversationId || data.agent_id !== agentId ||
+                (scope.config.source === 'vera' && response.headers.get('x-cowork-native-route-verified') !== '1'))
+                throw Error('MEMORY_IDENTITY_MISMATCH');
+              scope.assertCurrent();
+            });
+          }
+        }
         nativeMemoryVerified = true;
       } catch (error) {
         this.checkOpen(); // Cancellation or account change must never fall back.
@@ -1140,34 +1150,6 @@ export class DesktopSdkSession {
       agentId: this._agentId!,
       memoryDir: (await this.memoryAccess?.snapshot())?.memoryDir ?? undefined,
       agentMemory: this.memoryAccess,
-      prepareAgentMemory: async (agentId) => {
-        if (agentId === this._agentId && this.memoryAccess) return this.memoryAccess;
-        if (!this.memory?.scopeId()) throw Error('CHILD_MEMORY_SCOPE_UNAVAILABLE');
-        const memory = createScopedMemory({
-          agentId,
-          baseURL: this.scope!.config.baseURL,
-          apiKey: this.scope!.config.apiKey,
-          fetch: this.scope!.config.fetch,
-          connectionId: (this.registryPinnedConnection ?? this.options.lettaConnectionId),
-          expectedScopeId: this.memory.scopeId(),
-          getApiKey:
-            this.scope!.config.source === 'vera'
-              ? () => getVeraCoworkApiClient().accessToken || undefined
-              : undefined,
-        });
-        const access = {
-          snapshot: () => memory.snapshot(),
-          refresh: () => memory.sync(),
-          push:(request:import('../../../services/memfs/memory-push.js').MemoryPushRequest)=>memory.push(request),
-          withRead: <T>(
-            name: string,
-            read: (s: Awaited<ReturnType<SessionMemoryAccess['snapshot']>>) => Promise<T>,
-          ) => memory.withRead(name, read),
-        };
-        // Child memory also remains explicit-sync; never download merely
-        // because delegation prepared a tool context.
-        return access;
-      },
     };
     const inherited = await childMemoryContext(parentContext, request.agentId);
     const child = new DesktopSdkSession(
@@ -1235,9 +1217,11 @@ export class DesktopSdkSession {
       this.checkOpen();
       await this.admitRegistryTarget();
       this.checkOpen();
-      const memoryNotice =
-        this.nativeMemoryNotice ?? this.memory?.notice() ??
-        UNAVAILABLE_MEMORY_NOTICE;
+      const memoryNotice = this.nativeMemoryNotice ?? (
+        this.options.memoryDisabled && !this.memoryAccess
+          ? '<agent_memory>Local memory is disabled for this turn. Do not sync or use another checkout. Server memory is separate.</agent_memory>'
+          : UNAVAILABLE_MEMORY_NOTICE
+      );
       const exposedTools = new Set([...this.aliases.values(), ...this.nativeNames]);
       const hasBrowserTools = exposedTools.has('ChatBrowserInspect') ||
         (exposedTools.has(DESKTOP_DISCOVER) && exposedTools.has(DESKTOP_INVOKE) &&

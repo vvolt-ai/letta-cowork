@@ -16,7 +16,7 @@ import {
     getLettaAgent,
     retrieveAgentRunById,
 } from "../services/agents/index.js";
-import { listAgentMemoryFiles } from "../services/memoryService.js";
+import { readNativeMemoryPanel } from "../services/memfs/native-memory-panel.js";
 import { getAgentProfilePicture } from '../services/agents/profile-picture.js';
 import { getConversationUsage } from '../services/agents/conversation-usage.js';
 import { captureDesktopSdkScope } from '../libs/runner/sdk/session.js';
@@ -249,11 +249,15 @@ export function registerAllIpcHandlers(mainWindow: BrowserWindow): void {
 
     // Memory files
     ipcMain.handle("list-agent-memory-files", async (_, scope: {agentId?: string;lettaConnectionId?: string}) => {
+        if (typeof scope?.agentId !== 'string' || !/^agent-[\w-]{1,250}$/.test(scope.agentId) ||
+            (scope.lettaConnectionId !== undefined && typeof scope.lettaConnectionId !== 'string'))
+            throw Error('NATIVE_MEMORY_PANEL_INVALID_TARGET');
         try {
-            return await listAgentMemoryFiles(scope);
+            const selected = captureDesktopSdkScope(scope.lettaConnectionId);
+            return await readNativeMemoryPanel(selected.key, scope.agentId, selected.assertCurrent);
         } catch (error) {
-            console.error("Failed to list agent memory files:", error);
-            throw error;
+            throw Error(error instanceof Error && error.message === 'NATIVE_MEMORY_PANEL_UNAVAILABLE'
+                ? 'NATIVE_MEMORY_PANEL_UNAVAILABLE' : 'NATIVE_MEMORY_PANEL_VERIFICATION_FAILED');
         }
     });
 
