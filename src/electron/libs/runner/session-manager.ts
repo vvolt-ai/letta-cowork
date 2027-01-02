@@ -49,6 +49,7 @@ export function createOrResumeSession(
     timing:options.timing,
     chatBrowserGrant: options.computerDeviceId == null ? options.chatBrowserGrant : undefined,
     onWorkerActivity: options.onWorkerActivity,
+    allowProjectContextJobs: options.interactiveLocalMcp === true && options.computerDeviceId == null,
     reasoningEffort: options.reasoningEffort,
     ...createSessionOptions(
       options.session,

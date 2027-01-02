@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import type { ClientToolDefinition, ToolRunResult } from "../types.js";
 import { getCurrentWorkingDirectory } from "./_shared/runtime-context.js";
 import { resolveProjectScope, projectMemorySummary } from "./_shared/project-scope.js";
+import { detectProjectOverview } from "./_shared/project-overview.js";
 
 const execFileAsync = promisify(execFile);
 const MAX_OUTPUT = 32_000;
@@ -63,31 +64,51 @@ function fail(error: unknown): ToolRunResult {
 
 export const projectContextTool: ClientToolDefinition = {
   name: "ProjectContext",
-  description: "Inspect the current project/repo context: working directory, git branch/root, package scripts, and top-level files. Use before coding or answering repo-specific questions.",
+  description: "Inspect current project facts with action=snapshot (default). For a synthesized overview use action=generate: starts a read-only background subagent and immediately returns a job ID. Do not wait in the current turn. Use status with that jobId to retrieve the result on demand, or cancel to request cancellation.",
   parameters: {
     type: "object",
     properties: {
+      action: { type: "string", enum: ["snapshot", "generate", "status", "cancel"] },
+      jobId: { type: "string", maxLength: 64 },
       path: { type: "string", description: "Optional project path. Defaults to current working directory." },
       includeScripts: { type: "boolean", description: "Include package.json scripts if present. Default true." },
     },
     additionalProperties: false,
   },
-  run: async (args) => {
+  run: async (args, ctx) => {
     try {
-      const scope = await resolveProjectScope(typeof args.path === "string" ? args.path : undefined);
-      const start = scope.directory;
-      const root = scope.repoRoot;
-      let branch = "";
-      try { branch = (await run("git", ["branch", "--show-current"], { cwd: root })).trim(); } catch { /* Detached HEAD or non-Git directory. */ }
-      const entries = (await fs.readdir(scope.projectRoot)).sort().slice(0, 80);
-      const pkgPath = join(scope.projectRoot, "package.json");
-      let scripts: Record<string, string> | undefined;
-      if (args.includeScripts !== false && existsSync(pkgPath)) {
-        const pkg = JSON.parse(await fs.readFile(pkgPath, "utf-8"));
-        scripts = pkg.scripts ?? undefined;
+      const action = args.action ?? "snapshot";
+      if (action === "generate" || action === "status" || action === "cancel") {
+        if (!ctx.projectContextJob) return fail('Background ProjectContext is unavailable on this execution route. No alternate host was used.');
+        if (action !== 'generate' && (typeof args.jobId !== 'string' || args.path !== undefined))
+          return fail('Provide only the jobId for this action.');
+        return ok(JSON.stringify(ctx.projectContextJob({ action,
+          path: typeof args.path === 'string' ? args.path : undefined,
+          id: typeof args.jobId === 'string' ? args.jobId : undefined,
+        })));
       }
-      const projectMemory = await projectMemorySummary(scope);
-      return ok(JSON.stringify({ cwd: start, gitRoot: root, projectRoot: scope.projectRoot, packageRoot: scope.packageRoot, branch, entries, scripts, projectMemory }, null, 2));
+      if (action !== 'snapshot' || args.jobId !== undefined) return fail('Invalid ProjectContext action.');
+      const scope = await resolveProjectScope(typeof args.path === "string" ? args.path : undefined);
+      const [detected, projectMemory, branch] = await Promise.all([
+        detectProjectOverview(scope.projectRoot, scope.repoRoot, args.includeScripts !== false),
+        projectMemorySummary(scope),
+        scope.hasGit
+          ? execFileAsync("git", ["branch", "--show-current"], { cwd: scope.repoRoot, timeout: 5_000 })
+            .then(result => result.stdout.trim(), () => "")
+          : "",
+      ]);
+      return ok(JSON.stringify({
+        cwd: scope.directory,
+        gitRoot: scope.repoRoot,
+        projectRoot: scope.projectRoot,
+        packageRoot: scope.packageRoot,
+        branch,
+        hasGit: scope.hasGit,
+        projectOverview: detected.overview,
+        entries: detected.entries,
+        scripts: detected.scripts,
+        projectMemory,
+      }, null, 2));
     } catch (e) { return fail(e); }
   },
 };

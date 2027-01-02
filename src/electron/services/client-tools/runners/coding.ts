@@ -8,6 +8,7 @@ import { promisify } from "node:util";
 import { redactRuntimeSecrets } from "./_shared/runtime-secrets.js";
 import { getCurrentWorkingDirectory } from "./_shared/runtime-context.js";
 import { resolveProjectScope, projectMemorySummary, resolveProjectMemoryFile } from "./_shared/project-scope.js";
+import { detectPackageManager, inferFrameworks } from "./_shared/project-overview.js";
 
 import type { ClientToolDefinition, ToolRunContext, ToolRunResult } from "../types.js";
 
@@ -202,16 +203,6 @@ async function readPackage(root: string): Promise<Record<string, unknown> | unde
   return JSON.parse(await fs.readFile(pkgPath, "utf-8")) as Record<string, unknown>;
 }
 
-function detectPackageManager(root: string, boundary = root): string {
-  for (let current = root; ; current = dirname(current)) {
-    if (existsSync(join(current, "bun.lock")) || existsSync(join(current, "bun.lockb"))) return "bun";
-    if (existsSync(join(current, "pnpm-lock.yaml"))) return "pnpm";
-    if (existsSync(join(current, "yarn.lock"))) return "yarn";
-    if (existsSync(join(current, "package-lock.json"))) return "npm";
-    if (current === boundary || dirname(current) === current) return "unknown";
-  }
-}
-
 function runCommandForPackageManager(pm: string): string {
   if (pm === "bun") return "bun";
   if (pm === "pnpm") return "pnpm";
@@ -223,22 +214,6 @@ function runArgsForScript(pm: string, script: string, args: string[]): string[] 
   if (pm === "npm") return ["run", script, ...(args.length ? ["--", ...args] : [])];
   if (pm === "yarn") return [script, ...args];
   return ["run", script, ...args];
-}
-
-function inferFrameworks(pkg: Record<string, unknown> | undefined, root: string): string[] {
-  const deps = {
-    ...((pkg?.dependencies as Record<string, string> | undefined) ?? {}),
-    ...((pkg?.devDependencies as Record<string, string> | undefined) ?? {}),
-  };
-  const frameworks = new Set<string>();
-  if (deps["electron"]) frameworks.add("Electron");
-  if (deps["react"]) frameworks.add("React");
-  if (deps["vite"] || existsSync(join(root, "vite.config.ts"))) frameworks.add("Vite");
-  if (deps["@nestjs/core"] || existsSync(join(root, "nest-cli.json"))) frameworks.add("NestJS");
-  if (deps["jest"] || pkg?.jest) frameworks.add("Jest");
-  if (deps["typescript"] || existsSync(join(root, "tsconfig.json"))) frameworks.add("TypeScript");
-  if (deps["typeorm"]) frameworks.add("TypeORM");
-  return Array.from(frameworks);
 }
 
 async function walkFiles(root: string, startDir: string, max = 500): Promise<string[]> {

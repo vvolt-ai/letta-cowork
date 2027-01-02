@@ -109,6 +109,10 @@ Future UI improvements:
 
 Context/detection include bounded saved-profile excerpts, source paths/timestamps and durable-note pointers. These notes are not fresh verification; package files and test results remain authoritative. Prefer one context/detection call, then a focused `ProjectMemorySearch` before broad discovery. Do not repeatedly load the same notes unless their source or task scope changed.
 
+`ProjectContext` generates `projectOverview` on demand from the selected package's files, including its declared identity, detected frameworks, lockfile, key directories/configs and likely entrypoints. A missing or unreadable package manifest does not prevent a partial overview. Saved notes remain separate in `projectMemory`; the tool neither executes scripts nor creates a profile. `includeScripts: false` omits script bodies, and oversized scripts are omitted and flagged. Use explicit `ProjectMemoryBootstrap` only when a saved starter profile is wanted.
+
+In a local desktop workspace chat, `ProjectContext({action:"generate"})` returns a queued job ID immediately. A separate SDK conversation on the same account summarizes bounded detected facts without tooling, native memory, inherited user messages, scripts or saved notes. The parent does not wait for it. No progress or result card appears in chat; use `status` with the returned `jobId` to retrieve the result on demand, or `cancel` to request cancellation. Jobs/results are in memory for this app process only. They do not save a profile or change the selected folder. Server-only and selected-computer execution do not fall back to local generation.
+
 The existing `.cowork/` store is reused: reads/writes select the nearest existing memory root; search includes its ancestor repository notes, with memory results before package docs. If no service-local store exists, repository memory remains the fallback. No profile migration, automatic rewrite, new memory engine, or stale cross-session cache is introduced. Traversal/symlink memory escapes are rejected. Save only distilled verified decisions and gotchas through the existing memory tools, never credentials or transcripts.
 
 Validation: Electron transpilation, seven new package/memory/session regressions, and the desktop Node regression suite. The repaired tool implementation was also exercised against `services/vera-cowork-server`, correctly finding its build/test scripts and running `npm run build`. Reload/restart the desktop runtime to activate rebuilt tools; no deployment or publication is implied by local tests.
@@ -118,7 +122,7 @@ Implemented MVP:
 
 - `ProjectDetect` — detects repo root, package manager, scripts, frameworks, important dirs.
 - `ProjectMap` — compact project map with configs, entrypoints, tests, and important files.
-- `ProjectContext` — existing basic context tool.
+- `ProjectContext` — generates a read-only project overview and reports saved notes separately.
 - `CodeFileOutline` — compact source-symbol outline.
 - `CodeGetDefinition` — TypeScript/JavaScript language-service lookup with declaration-search fallback.
 - `CodeFindReferences` — TypeScript/JavaScript language-service lookup with text-search fallback.

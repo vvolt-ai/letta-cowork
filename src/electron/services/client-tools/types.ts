@@ -9,6 +9,7 @@
 
 import type { SessionMemoryAccess } from '../memfs/types.js';
 import type { ChatBrowserExecutor } from './runners/chat-browser.js';
+import type { ProjectContextJobUpdate } from '../../../shared/project-context-job.js';
 
 /** JSON Schema parameter spec, the format Letta's `client_tools` array expects. */
 export type JsonSchema = Record<string, unknown>;
@@ -62,6 +63,7 @@ export interface ToolRunContext {
     planMode?: unknown;
     /** Main-owned SDK delegation capability, never accepted from model JSON. */
     sdkSubagent?: (request: { agentId: string; conversationId?: string; prompt: string; description: string; signal: AbortSignal }) => Promise<{ conversationId: string; finalText: string; toolCallCount: number; turnCount: number; durationMs: number }>;
+    projectContextJob?: (request: { action: 'generate' | 'status' | 'cancel'; path?: string; id?: string }) => ProjectContextJobUpdate;
 }
 
 export interface ToolRunResult {

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, writeFile, readFile, rm, realpath, symlink } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, readdir, rm, realpath, symlink } from 'node:fs/promises';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
@@ -35,6 +35,9 @@ test('context and detection distinguish repo, package and existing memory roots'
  assert.ok(result.entries.includes('src'));assert.ok(!result.entries.includes('services'));
  assert.ok(result.scripts.probe);assert.equal(result.scripts.rootOnly,undefined);
  assert.equal(result.projectMemory.memoryRoot,root);assert.match(result.projectMemory.profileExcerpt,/Saved architecture/);
+ assert.equal(result.projectOverview.name,'nested-api');assert.equal(result.projectOverview.packageManager,'pnpm');
+ assert.equal(result.projectOverview.packageManagerSource,join(root,'pnpm-lock.yaml'));
+ assert.ok(result.projectOverview.frameworks.includes('NestJS'));
  const detected=await json('ProjectDetect',{path:join(src,'entry.ts')});
  assert.equal(detected.repoRoot,root);assert.equal(detected.projectRoot,service);assert.equal(detected.packageManager,'pnpm');assert.equal(detected.hasGit,true);
  assert.ok(detected.frameworks.includes('NestJS')||detected.frameworks.includes('nestjs')||detected.frameworks.includes('NestJS/Nest'));
@@ -82,4 +85,51 @@ test('bounds profile output and rejects memory symlink escapes',()=>fixture(asyn
 test('non-git directory remains valid and missing paths fail explicitly',async()=>{
  const root=await mkdtemp(join(tmpdir(),'nongit-project-'));
  try{await writeFile(join(root,'package.json'),JSON.stringify({name:'nongit'}));const result=await json('ProjectDetect',{path:root});assert.equal(result.hasGit,false);assert.equal(result.name,'nongit');const missing=await invoke('ProjectContext',{path:join(root,'missing')});assert.equal(missing.isError,true);}finally{await rm(root,{recursive:true,force:true});}
+});
+test('generates project details on the first call without creating notes or running scripts', async () => {
+ const root=await realpath(await mkdtemp(join(tmpdir(),'cowork-first-context-')));
+ try {
+  await mkdir(join(root,'src'));
+  await writeFile(join(root,'src','index.ts'),'export {};');
+  await writeFile(join(root,'bun.lock'),'');
+  await writeFile(join(root,'package.json'),JSON.stringify({
+   name:'new-project',version:'1.0.0',description:'Synthetic Electron app',
+   dependencies:{electron:'1'},scripts:{build:'touch unexpected'},
+  }));
+  const initial=(await readdir(root)).sort();
+  const result=await json('ProjectContext',{path:root});
+  assert.equal(result.projectMemory.hasProjectProfile,false);
+  assert.deepEqual(result.projectOverview,{
+   source:'detected_from_project_files',name:'new-project',version:'1.0.0',description:'Synthetic Electron app',
+   packageManifest:'read',packageManager:'bun',packageManagerSource:join(root,'bun.lock'),
+   frameworks:['Electron'],importantDirs:['src'],configFiles:['package.json'],likelyEntrypoints:['src/index.ts'],
+  });
+  assert.deepEqual(result.scripts,{build:'touch unexpected'});
+  const noScripts=await json('ProjectContext',{path:root,includeScripts:false});
+  assert.equal(noScripts.scripts,undefined);assert.doesNotMatch(JSON.stringify(noScripts),/touch unexpected/);
+  assert.deepEqual((await readdir(root)).sort(),initial);
+ } finally { await rm(root,{recursive:true,force:true}); }
+});
+test('invalid or linked manifests and oversized scripts do not hide the rest of the overview', async () => {
+ const root=await realpath(await mkdtemp(join(tmpdir(),'cowork-partial-context-')));
+ try {
+  const pkg=join(root,'package.json');
+  await writeFile(join(root,'go.mod'),'module fixture');
+  assert.equal((await json('ProjectContext',{path:root})).projectOverview.packageManifest,'missing');
+  await writeFile(pkg,'{not valid');
+  const invalid=await json('ProjectContext',{path:root});
+  assert.equal(invalid.projectOverview.packageManifest,'invalid');
+  assert.ok(invalid.projectOverview.configFiles.includes('go.mod'));
+  await writeFile(pkg,JSON.stringify({scripts:{build:'x'.repeat(301),test:'node --test'}}));
+  const bounded=await json('ProjectContext',{path:root});
+  assert.deepEqual(bounded.scripts,{test:'node --test'});
+  assert.equal(bounded.projectOverview.scriptsTruncated,true);
+  await rm(pkg);
+  await writeFile(join(root,'not-a-manifest.json'),JSON.stringify({name:'do-not-read-via-link'}));
+  await symlink('not-a-manifest.json',pkg);
+  const linked=await json('ProjectContext',{path:root});
+  assert.equal(linked.projectOverview.packageManifest,'skipped');
+  assert.equal(linked.projectOverview.configFiles.includes('package.json'),false);
+  assert.doesNotMatch(JSON.stringify(linked),/do-not-read-via-link/);
+ } finally { await rm(root,{recursive:true,force:true}); }
 });
